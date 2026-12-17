@@ -158,6 +158,8 @@ flowchart TB
    - **Semantic/Hybrid Search ([[AI/RAG/RAG|RAG]])** is fast (~50–200 ms) and ideal for large document corpora.
    - **Agentic Search** (letting the agent navigate folders, run `grep`/keyword filters, and follow links iteratively) is slower and costs more tokens, but is transparent, requires zero index maintenance on small file trees, and can follow multi-hop references across files. Combining both (fast hybrid search tool + targeted section-read tool) gives the best of both worlds.
 
+> **Deep dives:** [[AI/Agents/Context Engineering and Token Economics|Context Engineering and Token Economics]] (quadratic KV-cache token growth, context rot, MCP schema tax, retrieval-mechanism selection) · [[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps|Persistent Memory, Graph Indexes, and Repo-Maps]] (hybrid search + SQLite FTS5 episodic memory + AST repo-maps + wikilink graphs).
+
 ---
 
 ## 5. Two Layers of Tool Use: Connection Protocol vs. Execution Pattern
@@ -189,6 +191,8 @@ flowchart TB
 - **[[AI/Agents/Cloudflare Code Mode|Cloudflare Code Mode]]** — What Code Mode is, context-window math (99.9% schema token reduction on huge APIs), Dynamic Worker sandboxes, client-side vs. server-side deployment, and the durable runtime (approvals, replay, rollback, snippets).
 - **[[AI/Agents/Code Mode vs MCP|Code Mode vs MCP]]** — Side-by-side comparison, what each layer owns, how they compose (including enterprise MCP portals), and a decision tree for choosing the right pattern.
 - **[[AI/Agents/Agentic SDLC|Agentic SDLC — Reinventing the SDLC Around Agents]]** — Redesigning the software development lifecycle around autonomous coding agents: codebase as memory, runtime verification harnesses ("hands and eyes"), formal verification (TLA+, Alloy, Kani, Lean), the Inverted Pyramid of Constraints & rule ablation, graduated closed loops, implementation roadmap, use cases, and cost/ROI economics.
+- **[[AI/Agents/Context Engineering and Token Economics|Context Engineering and Token Economics]]** — The finite attention budget: quadratic token growth across turns, prompt caching, context rot / lost-in-the-middle, the MCP tool-schema tax, and how to choose between retrieval mechanisms (hybrid search, graphs, code mode, memory).
+- **[[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps|Persistent Memory, Graph Indexes, and Repo-Maps]]** — Designing the four-layer agent context stack: hybrid search, SQLite FTS5 episodic memory, AST repo-maps and the wrapper trap, and wikilink graph indexes.
 
 ## Sources
 

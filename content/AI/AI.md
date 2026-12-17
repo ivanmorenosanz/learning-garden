@@ -77,6 +77,8 @@ flowchart TB
 | Change the model's output style, tone, or specialized classification format | **Few-shot prompting** → **Fine-tuning** | RAG alone |
 | Make the bot affordable and predictable under load | **[[AI/Platform/04_Caching_And_Routing\|Caching + Model Routing]]** | Sending every query to the frontier model at full price |
 | Prove who the user is and what they may see | **[[AI/Platform/03_Identity_Roles_And_OAuth\|OAuth + RBAC + ACL filters]]** | Trusting the system prompt for authorization |
+| Recall decisions, root causes, and prior fixes across fresh sessions | **[[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps\|Persistent Memory (SQLite FTS5 episodic memory)]]** | Re-sending stale chat history or an always-loaded `MEMORY.md` |
+| Know which notes/files depend on an item before renaming or changing it | **[[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps\|Wikilink Graph + AST Repo-Map]]** | Blind `glob → grep → full read` sweeps across the whole vault or repo |
 
 ---
 
@@ -119,3 +121,5 @@ Start at **[[AI/Agents/Agents|AI Agents Index]]**:
 | 3 | [[AI/Agents/Cloudflare Code Mode\|Cloudflare Code Mode]] | 25 min | Explain why large tool catalogs blow up context windows, how Dynamic Worker sandboxes run generated TypeScript against typed connectors, and how durable approvals/replay work |
 | 4 | [[AI/Agents/Code Mode vs MCP\|Code Mode vs MCP]] | 15 min | Compare protocol vs. execution pattern side-by-side and decide when to use Direct MCP vs. Client-Side/Server-Side Code Mode |
 | 5 | [[AI/Agents/Agentic SDLC\|Agentic SDLC]] | 20 min | Redesign an SDLC around coding agents: codebase as memory, verification CLIs & evidence artifacts, formal verification (TLA+/Kani/Lean), the Inverted Pyramid of Constraints, rule ablation, rollout phases, use cases, and cost/ROI math |
+| 6 | [[AI/Agents/Context Engineering and Token Economics\|Context Engineering and Token Economics]] | 25 min | Explain KV-cache quadratic token growth, context rot, MCP schema tax, and choose the right retrieval mechanism |
+| 7 | [[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps\|Persistent Memory, Graph Indexes, and Repo-Maps]] | 25 min | Design a four-layer agent context stack combining hybrid search, SQLite FTS5 memory, AST repo-maps, and wikilink graphs |
