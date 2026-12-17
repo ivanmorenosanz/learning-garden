@@ -1,0 +1,337 @@
+---
+tags: [terraform, opentofu, azure, cli, hcl, cheat-sheet, reference, learning, theme-8]
+created: 2026-12-16
+updated: 2026-12-16
+source:
+  - Dhanasekaran and Gowda, HashiCorp Terraform Associate (003) Exam Guide (Packt, 2024), Ch. 3–8, 10
+  - Robert Hafner, Terraform in Depth (Manning, 2025), Ch. 2–6, 9–10
+  - Mark Tinderholt, Mastering Terraform (Packt, 2024), Ch. 1–3, 10–12, 16–17
+  - Robert Glenn, Terraform at Scale (O'Reilly, 2026), Ch. 2–4, 6, 11
+  - Yevgeniy Brikman, Terraform: Up and Running, 3rd ed. (O'Reilly, 2022), Ch. 3–8
+  - https://developer.hashicorp.com/terraform/cli/commands
+---
+
+# 02 — CLI and HCL cheat sheet
+
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 8 — Practice and Reference|Theme 8 — Practice and Reference]] · Prev: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|01 — Hands-on Azure labs]] · Next: [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|03 — Practice exam and objective map]]
+
+**In one sentence:** This desk reference puts every core and state-surgery CLI flag, environment variable, plan symbol, precedence rule, version constraint, top built-in function, and Azure gotcha fix on one scannable page.
+
+If you remember only one thing: run `terraform fmt -check -recursive` and `terraform validate` before you trust code, inspect `terraform plan` summaries before you approve changes, and use `TF_LOG=DEBUG` with `-parallelism=1` whenever a provider error hides behind concurrent output.
+
+> [!info] How to use this cheat sheet
+> Use these tables during incidents, code reviews, and timed exam drills instead of guessing flag names from memory. For the full mental model behind any row, follow the linked Theme note or check [[DevOps/Terraform/03_Engine_And_State/05_Debugging_Logging_And_Troubleshooting|Debugging, logging, and troubleshooting]].
+
+## 1. Core workflow CLI commands
+
+Run these commands in a root module directory during daily development and CI/CD pipelines. Every command accepts `-chdir=<dir>` before the subcommand so automation can target a directory without changing shells.
+
+| Command | Purpose | Essential flags | Common trap |
+|---|---|---|---|
+| `terraform init` | Download providers and modules into `.terraform/`, configure backend, write lock file | `-upgrade`, `-backend-config=<file\|k=v>`, `-reconfigure`, `-migrate-state`, `-force-copy`, `-backend=false`, `-get=false`, `-input=false`, `-lockfile=readonly`, `-plugin-dir=<dir>` | Forgetting `-upgrade` after bumping `version` keeps the locked provider; `-force-copy` auto-approves state migration without prompt |
+| `terraform fmt` | Rewrite `.tf` and `.tfvars` files to canonical HCL2 style | `-check` (non-zero exit if unformatted), `-diff`, `-recursive`, `-list=false`, `-write=false` | Non-recursive by default; checks formatting only and never validates types or references |
+| `terraform validate` | Check HCL syntax, attribute types, and internal references offline | `-json`, `-no-color` | Requires prior `init`; skips state and Azure API calls and does **not** evaluate variable `validation {}` blocks |
+| `terraform plan` | Refresh state, build DAG, and preview changes without mutating Azure | `-out=<file>`, `-destroy`, `-refresh-only`, `-refresh=false`, `-replace=<addr>`, `-target=<addr>`, `-var 'k=v'`, `-var-file=<f>`, `-detailed-exitcode`, `-generate-config-out=<f>`, `-lock=false`, `-lock-timeout=<dur>`, `-parallelism=<n>`, `-json` | Naming a saved plan with `.tf` makes Terraform parse it as config; `-detailed-exitcode` returns `2` when changes exist |
+| `terraform apply` | Execute an auto-generated plan or a saved binary plan file | `<planfile>`, `-auto-approve`, `-compact-warnings`, `-replace=<addr>`, `-target=<addr>`, `-refresh-only`, `-lock-timeout=<dur>`, `-parallelism=<n>`, `-json` | Passing extra `-var` or `-target` flags with a saved `<planfile>` fails; `-auto-approve` skips interactive approval without pausing for plan review |
+| `terraform destroy` | Plan and apply a full teardown of all resources in the current state | `-auto-approve`, `-target=<addr>`, `-lock-timeout=<dur>`, `-parallelism=<n>` | Alias for `apply -destroy`; always preview with `terraform plan -destroy` and verify directory/workspace first |
+
+> [!warning] Production trap: never use `-refresh=false` or `-target` casually
+> Skipping refresh with `-refresh=false` plans against stale state, while `-target` skips downstream dependencies and leaves the state triplet inconsistent. If an emergency forces `-target`, follow immediately with a full `terraform plan` and `terraform apply` to restore consistency.
+
+## 2. Inspection, debugging, and registry CLI commands
+
+Use these commands to inspect binary artifacts, test HCL expressions without modifying state, debug dependency cycles, and manage provider caches.
+
+| Command | Purpose | Essential flags | Notes and caveats |
+|---|---|---|---|
+| `terraform show` | Render current state or a saved binary plan in human text or JSON | `-json`, `-no-color`, `[state\|planfile]` | `terraform show -json <planfile>` outputs sensitive values in plaintext for OPA/Conftest or Infracost |
+| `terraform graph` | Emit the dependency DAG in GraphViz DOT format | `-type=plan\|apply\|plan-refresh-only\|plan-destroy`, `-plan=<file>`, `-draw-cycles` | Pipe to `dot -Tsvg > graph.svg`; use `-draw-cycles` to highlight circular dependencies |
+| `terraform console` | Launch an interactive REPL to evaluate functions and expressions | `-state=<path>` (local only), `-var`, `-var-file` | Evaluates against state read-only but locks non-empty remote state while open; `uuid()` generates a new value per call |
+| `terraform output` | Print root-module outputs recorded in the state file | `[name]`, `-json`, `-raw`, `-no-color` | `-raw` supports primitives only and prints `sensitive = true` values in plaintext |
+| `terraform providers` | Display providers required by config and modules | `lock -platform=<os_arch>`, `mirror <dir>`, `schema -json` | Use `providers lock -platform=linux_amd64 -platform=windows_amd64 -platform=darwin_arm64` for mixed-OS teams |
+| `terraform test` | Run native `.tftest.hcl` suites (Terraform/OpenTofu 1.6+, mocks 1.7+) | `-filter=<file>`, `-test-directory=<dir>`, `-verbose`, `-json` | Defaults to `command = apply` per `run` block; `command = plan` fails assertions on attributes unknown until apply |
+| `terraform version` | Print CLI core version and installed provider versions | `-json` | Checks for newer releases unless disabled via `CHECKPOINT_DISABLE=1` |
+| `terraform login` / `logout` | Store or delete an HCP Terraform / TFE API token locally | `[hostname]` (defaults to `app.terraform.io`) | `logout` only deletes the local `credentials.tfrc.json` entry; revoke the token on the server separately |
+
+### Companion IaC, linting, policy, and FinOps CLI commands
+
+| Command | Role in CI/CD | Essential invocation | Notes |
+|---|---|---|---|
+| `tflint` | Provider-aware linter (invalid SKUs, deprecated syntax) | `tflint --init && tflint --recursive` | Catches `azurerm` errors that `terraform validate` misses |
+| `trivy` | Unified IaC security scanner using OPA/Rego (replaces `tfsec`) | `trivy config --severity HIGH,CRITICAL .` | Suppress false positives inline with `#trivy:ignore:ID` and a reason |
+| `checkov` | Graph-based static compliance scanner | `checkov -d . --framework terraform` | Graph checks apply within one root module only |
+| `conftest` | Evaluate custom OPA Rego policies over plan JSON | `terraform show -json tfplan \| conftest test -` | Portable across Terraform, OpenTofu, and Kubernetes YAML |
+| `infracost` | Estimate monthly Azure/cloud cost delta on PRs | `infracost breakdown --path .` | Reads public pricing catalogs; estimates exclude enterprise discounts |
+| `aztfexport` | Export existing Azure RG or subscription into HCL and state | `aztfexport resource-group rg-legacy-prod` | Generates `azurerm` and `azapi` code; refactor hard-coded output afterward |
+
+```bash
+# Minimal PR check sequence (offline + speculative plan)
+terraform fmt -check -recursive
+terraform init -backend=false
+terraform validate
+tflint --init && tflint --recursive
+trivy config --severity HIGH,CRITICAL .
+```
+
+## 3. State surgery, workspace, and deprecated CLI commands
+
+Prefer declarative `moved`, `import`, and `removed` blocks in HCL over imperative CLI state mutations whenever possible. When CLI state surgery is unavoidable, pull a backup with `terraform state pull > backup.tfstate` first and preview with `-dry-run`.
+
+| Command | Purpose | Essential flags | Deprecated replacement / rule |
+|---|---|---|---|
+| `terraform state list` | List tracked resource addresses in state | `[address_prefix]`, `-id=<provider_id>` | Read-only; filter by module path or exact resource ID |
+| `terraform state show` | Print all stored attributes of one resource instance | `<address>` (required) | Read-only; format is HCL-like for reading, not valid copy-paste config |
+| `terraform state mv` | Rename or relocate an address without destroying the Azure object | `-dry-run`, `<source> <dest>`, `-lock-timeout=<dur>` | Prefer declarative `moved { from = ... to = ... }` blocks for team code reviews |
+| `terraform state rm` | Stop tracking a resource in state without deleting it in Azure | `-dry-run`, `<address>...` | Also delete the resource block from HCL (or use `removed { lifecycle { destroy = false } }`) so next apply does not recreate it |
+| `terraform state replace-provider` | Rewrite provider registry source addresses inside state | `-auto-approve`, `<from_fqn> <to_fqn>` | Creates a mandatory backup; use when migrating namespaces or mirrors |
+| `terraform state pull` / `push` | Download raw state JSON to stdout or upload a local JSON file | `push [-force] <file>` | `push` blocks lower `serial` or mismatched `lineage` unless `-force` is passed; raw JSON contains plaintext secrets |
+| `terraform import` | Bind one existing Azure resource ID to a written HCL block | `<address> <azure_resource_id>`, `-var`, `-var-file` | Prefer `import { to = ... id = ... }` blocks plus `terraform plan -generate-config-out=generated.tf` |
+| `terraform force-unlock` | Clear an orphaned remote lock using the ID printed in the error | `[-force] <LOCK_ID>` | Verify no teammate or CI job is running before unlocking; never bypass locks routinely |
+| `terraform workspace` | Manage CLI state-prefix workspaces (`list`, `show`, `select`, `new`, `delete`) | `select -or-create <name>`, `delete -force <name>` | State blob uses `${key}env:${workspace}` in `backend "azurerm"` (for example, `app-prod.tfstateenv:staging`); use folder/backend isolation instead of workspaces for production |
+| `terraform refresh` *(deprecated)* | Reconcile state with real infrastructure immediately without review | — | **Replaced by:** `terraform plan -refresh-only` followed by `terraform apply -refresh-only` |
+| `terraform taint` / `untaint` *(deprecated)* | Mark a resource in state for forced replacement on next apply | — | **Replaced by:** `terraform apply -replace="<address>"` (single run) or `lifecycle { replace_triggered_by = [...] }` |
+
+> [!tip] Expert corner: the safe state-split sequence
+> Every state split or extraction follows the same five-step rule from [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift|State surgery, refactoring, import, and drift]]: back up both states, `import` or `state mv` into the destination, verify `terraform plan` shows **no changes** in the destination, `state rm` from the source, and verify `terraform plan` shows **no changes** in the source.
+
+## 4. Environment variables (`TF_*`, `ARM_*`, `PKR_VAR_*`)
+
+Automation pipelines pass credentials, debug levels, and input overrides through environment variables so secrets never land in `.tf` or `.tfvars` files.
+
+| Variable | Tool / scope | Purpose | Value / example |
+|---|---|---|---|
+| `TF_LOG` | Terraform / OpenTofu | Set unified diagnostic log verbosity (most to least verbose) or JSON output | `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `JSON` |
+| `TF_LOG_CORE` / `TF_LOG_PROVIDER` | Terraform / OpenTofu | Scope verbose logs separately to the engine or the provider plugin | `TF_LOG_PROVIDER=TRACE` |
+| `TF_LOG_PATH` | Terraform / OpenTofu | Write logs to a file instead of flooding terminal stdout | `./tf-debug.log` (scrub secrets before sharing) |
+| `TF_VAR_<name>` | Terraform / OpenTofu | Supply root input variable `<name>` (HCL syntax for complex types) | `TF_VAR_tags='{"env":"prod"}'` |
+| `TF_IN_AUTOMATION` | Terraform / OpenTofu | Suppress interactive next-step hints in CI logs | `1` or `true` |
+| `TF_INPUT` | Terraform / OpenTofu | Disable interactive prompts (equivalent to `-input=false`) | `0` or `false` |
+| `TF_DATA_DIR` | Terraform / OpenTofu | Override the `.terraform` cache directory per environment/workspace | `.terraform-prod` |
+| `TF_CLI_ARGS` / `TF_CLI_ARGS_<cmd>` | Terraform / OpenTofu | Append default flags globally or to one subcommand | `TF_CLI_ARGS_plan="-lock-timeout=5m"` |
+| `TF_TOKEN_<host_with_underscores>` | Terraform / OpenTofu | Authenticate to HCP Terraform or a private registry without `login` | `TF_TOKEN_app_terraform_io="<token>"` |
+| `TF_ACC` | Provider Go tests | Gate acceptance tests that create real cloud resources | `1` (used with `make testacc`) |
+| `ARM_SUBSCRIPTION_ID` | `azurerm` / backend | Target Azure subscription GUID (mandatory in `azurerm ~> 4.0` if omitted in block) | `00000000-0000-0000-0000-000000000000` |
+| `ARM_TENANT_ID` | `azurerm` / backend | Microsoft Entra ID tenant GUID | `00000000-0000-0000-0000-000000000000` |
+| `ARM_CLIENT_ID` | `azurerm` / backend | Service principal or user-assigned managed identity application ID | App registration GUID |
+| `ARM_CLIENT_SECRET` | `azurerm` / backend | Service principal secret (avoid in CI when OIDC is available) | Masked CI secret |
+| `ARM_USE_OIDC` | `azurerm` / backend | Enable GitHub Actions or Azure DevOps workload identity federation | `true` (paired with `ARM_OIDC_TOKEN` or request token) |
+| `ARM_USE_MSI` | `azurerm` / backend | Authenticate from an Azure VM, VMSS, or self-hosted runner managed identity | `true` |
+| `ARM_USE_AZUREAD` | `azurerm` backend | Authenticate Blob state operations via Entra RBAC instead of storage keys | `true` (matches `use_azuread_auth = true`) |
+| `PKR_VAR_<name>` | HashiCorp Packer | Supply Packer template variables (Azure `azure-arm` builder ignores `ARM_*`) | `PKR_VAR_arm_client_id`, `PKR_VAR_arm_client_secret`, `PKR_VAR_arm_subscription_id`, `PKR_VAR_arm_tenant_id` |
+
+## 5. Plan symbols and output markers
+
+Read every line of the plan diff, not just the summary counter (`Plan: X to add, Y to change, Z to destroy`).
+
+| Symbol / marker | Meaning during `terraform plan` | Operational impact |
+|---|---|---|
+| `+` | Resource will be created | Safe addition; verify naming and tags |
+| `-` | Resource will be destroyed | **Stop and verify** before applying, especially on databases, disks, or VNets |
+| `-/+` | Destroy existing resource, then create replacement (default replacement order) | Causes downtime unless fronted by a load-balanced pool or `create_before_destroy` |
+| `+/-` | Create replacement first, repoint dependents, then destroy old (`create_before_destroy = true`) | Requires unique resource names or Azure will reject the duplicate create |
+| `~` | Update existing resource in place | Lowest risk; verify no unexpected attribute resets |
+| `<=` | Read data source during apply | Occurs when a data source depends on an attribute not known until apply |
+| `# forces replacement` | Specific attribute diff forcing `-/+` or `+/-` | Inspect this line first to understand why Terraform wants to recreate a resource |
+| `(known after apply)` | Value computed by Azure or another resource during `apply` | Cannot be used in `count`, `for_each`, or `terraform test` plan-mode assertions |
+
+## 6. Six-tier variable precedence ladder
+
+Terraform loads root input variables from lowest priority to highest priority, so later sources override earlier ones. If an apply uses an unexpected value or wrong permission scope, check for a higher-precedence source shadowing your environment variable.
+
+```mermaid
+flowchart LR
+  T1["1. variable default<br/>(Lowest)"] --> T2["2. TF_VAR_* env vars"]
+  T2 --> T3["3. terraform.tfvars"]
+  T3 --> T4["4. terraform.tfvars.json"]
+  T4 --> T5["5. *.auto.tfvars and *.auto.tfvars.json<br/>(Lexical order)"]
+  T5 --> T6["6. -var and -var-file CLI flags<br/>(Last flag wins, Highest)"]
+```
+
+- **HCP Terraform workspace variables:** Evaluate at Tier 6 (`-var` / `-var-file` level) during remote runs.
+- **Interactive prompts:** Only fire when a variable has no `default` and no value from Tiers 2–6; `-input=false` converts missing values into an immediate error.
+- **Child module inputs:** Receive values exclusively from the calling `module` block arguments; `.tfvars` files and `TF_VAR_*` never pass automatically into child modules.
+
+## 7. Version constraint operators
+
+The same syntax governs `required_version` (Terraform CLI core), `required_providers` versions, and Registry `module` versions. Comma-separated constraints act as logical **AND**.
+
+| Operator | Meaning | Example | Accepted versions | Rejected versions |
+|---|---|---|---|---|
+| `=` (or bare string) | Exact version match only | `"= 4.14.0"` | `4.14.0` | `4.14.1`, `4.13.9` |
+| `!=` | Exclude a broken release | `"!= 4.12.0, ~> 4.0"` | `4.11.0`, `4.13.0` | `4.12.0`, `5.0.0` |
+| `>`, `>=`, `<`, `<=` | Open or bounded range | `">= 1.10.0, < 2.0.0"` | `1.10.0`, `1.12.1` | `1.9.9`, `2.0.0` |
+| `~>` (2 segments) | Pessimistic constraint allowing **minor** and **patch** increments | `"~> 4.0"` | `4.0.0`, `4.14.2` | `3.9.0`, `5.0.0` |
+| `~>` (3 segments) | Pessimistic constraint allowing **patch** increments only | `"~> 4.14.0"` | `4.14.0`, `4.14.9` | `4.13.0`, `4.15.0` |
+
+> [!warning] Exam trap: count the segments after `~>`
+> Only the **rightmost** specified version component can increment under `~>`. Writing `version = "~> 4.1"` allows `4.99.0` (all minor releases under 5.0), whereas `version = "~> 4.1.0"` locks minor `4.1` and allows only patch updates up to `< 4.2.0`.
+
+## 8. HCL quick syntax and top 25 built-in functions
+
+Terraform has **12 classic top-level block types** (`terraform`, `provider`, `resource`, `data`, `variable`, `locals`, `module`, `output`, `import`, `moved`, `removed`, and `check`), plus `ephemeral` in Terraform 1.10+. Write one argument per line with 2-space indentation, and place `provider "azurerm"` blocks only in root modules.
+
+```hcl
+terraform {
+  required_version = ">= 1.10.0, < 2.0.0"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "~> 4.0"
+    }
+  }
+
+  backend "azurerm" {
+    resource_group_name  = "rg-tfstate-prod-euwe"
+    storage_account_name = "sttfstateprod001"
+    container_name       = "tfstate"
+    key                  = "app-prod.tfstate"
+    use_azuread_auth     = true
+  }
+}
+
+provider "azurerm" {
+  subscription_id                 = var.subscription_id
+  resource_provider_registrations = "core"
+
+  features {
+    key_vault {
+      purge_protection_enabled = true
+    }
+  }
+}
+```
+
+### Core HCL expressions, types, and meta-arguments
+
+- **Type constraints:** Use primitives (`string`, `number`, `bool`), ordered collections (`list(T)`, `tuple([...])`), unordered unique sets (`set(T)`), and keyed structures (`map(T)`, `object({ name = string, tier = optional(string, "Standard") })`). Avoid `any` once a schema stabilizes.
+- **Keyed iteration:** Prefer `for_each = toset(var.subnet_names)` or a typed `map(object(...))` so keys stay stable when items change; reserve `count = var.enabled ? 1 : 0` for binary toggles.
+- **Transformations:** `[for k, v in var.subnets : k if v.public]` builds a filtered list, `{for s in var.items : s.env => s.id...}` groups duplicate keys into lists, and `values(var.subnets)[*].id` projects attributes with splat.
+- **Nested blocks:** Use `dynamic "security_rule"` with `for_each = var.rules` and `content { ... }` to emit repeatable nested blocks, referencing `security_rule.value` (named after the block label, not `each`).
+- **Lifecycle controls:** Use `create_before_destroy`, `prevent_destroy`, `ignore_changes`, `replace_triggered_by`, `precondition`, and `postcondition` inside `lifecycle {}`; use top-level `check "name" {}` blocks for non-blocking warnings.
+
+### `azurerm ~> 4.0` breaking renames and naming conventions
+
+| Component | `azurerm 3.x` legacy form | `azurerm ~> 4.0` current form |
+|---|---|---|
+| Provider subscription | Implicit CLI fallback allowed | `subscription_id` or `ARM_SUBSCRIPTION_ID` required |
+| Provider RP registration | `skip_provider_registration = true` | `resource_provider_registrations = "core"` (or `"none"`) |
+| Key Vault authorization | `enable_rbac_authorization = true` | `rbac_authorization_enabled = true` |
+| Storage container parent | `storage_account_name = ...` | `storage_account_id = azurerm_storage_account.this.id` |
+| Static website hosting | Inline `static_website {}` on storage account | Standalone `azurerm_storage_account_static_website` with `storage_account_id` |
+| Route table BGP propagation | `disable_bgp_route_propagation = false` | `bgp_route_propagation_enabled = true` (inverted boolean) |
+| AKS node pool autoscaling | `enable_auto_scaling = true` | `auto_scaling_enabled = true` |
+| Federated credential / AKS kubelet | `parent_id = ...` (`azurerm_federated_identity_credential`) | `user_assigned_identity_id = azurerm_user_assigned_identity.this.id` (also in `kubelet_identity`) |
+| Function App hosting | `azurerm_function_app` | `azurerm_linux_function_app` / `azurerm_windows_function_app` |
+
+### Canonical folder layout and state JSON fields
+
+```text
+live/                         # Deployable root modules (one state file per folder)
+  global/                     # Backend bootstrap storage account and Entra RBAC
+  stage/                      # Non-prod root modules (network/, data/, services/)
+  prod/                       # Prod root modules (network/, data/, services/)
+modules/                      # Reusable, versioned child modules (no backend/provider blocks)
+```
+
+- **State JSON root keys:** `version` (`4`), `terraform_version`, `serial` (increments on every save to stop stale overwrites), `lineage` (persistent UUID minted at first `init`), `outputs` (root outputs only, plaintext), `resources`, and `check_results`.
+- **Azure naming prefixes:** Prefix standard resources (`rg-`, `vnet-`, `snet-`, `nsg-`, `asg-`, `kv-`, `pip-`, `lb-`, `vm-`, `aks-`) and strip hyphens for globally unique alphanumeric names (`st...` for storage accounts, `acr...` for container registries).
+
+### Operators, templates, and precedence
+
+- **Operator precedence (highest to lowest):** unary (`!`, `-`), multiplicative (`*`, `/`, `%`), additive (`+`, `-`), comparison (`>`, `>=`, `<`, `<=`), equality (`==`, `!=` — never auto-convert types), logical AND (`&&`), logical OR (`||`), and ternary (`cond ? a : b`).
+- **Template directives:** Inside `templatefile()` or heredocs (`<<-EOT ... EOT`), use `${var.name}` for interpolation, `%{ if cond }...%{ else }...%{ endif }` for conditionals, and `%{ for item in list }...%{ endfor }` for loops; strip surrounding whitespace with `~` (`%{~ for ... ~}`).
+
+### Top 25 built-in functions
+
+| Function | Family | What it does | Example / production note |
+|---|---|---|---|
+| `cidrsubnet(prefix, newbits, netnum)` | IP network | Subdivides a VNet CIDR into a subnet CIDR | `cidrsubnet("10.10.0.0/16", 8, 1)` returns `"10.10.1.0/24"` |
+| `cidrhost(prefix, hostnum)` | IP network | Computes a specific host IP inside a subnet | `cidrhost("10.10.1.0/24", 4)` returns `"10.10.1.4"` |
+| `cidrnetmask(prefix)` | IP network | Converts CIDR notation to dotted-decimal netmask | `cidrnetmask("10.10.0.0/16")` returns `"255.255.0.0"` |
+| `templatefile(path, vars)` | Filesystem | Renders a template file with `${}` and `%{ for }`/`%{ if }` | `templatefile("${path.module}/cloud-init.tftpl", { port = 8080 })` |
+| `file(path)` | Filesystem | Reads a UTF-8 file as a raw string at plan time | Always prefix module assets with `${path.module}/` |
+| `fileexists(path)` | Filesystem | Returns `true` if a file exists at plan time | Useful in variable or `precondition` checks |
+| `try(expr, fallback...)` | Safety / type | Returns the first expression that evaluates without error | `try(azurerm_linux_virtual_machine.this[0].id, null)` |
+| `can(expr)` | Safety / type | Returns `true` if `expr` evaluates without error | Standard idiom inside `validation {}` (`can(regex(..., var.name))`) |
+| `coalesce(vals...)` | Collection | Returns the first non-null argument (skipping `""` for strings) | `coalesce(var.custom_name, local.default_name)` |
+| `lookup(map, key, default)` | Collection | Retrieves a map value with a fallback when absent | Prefer `try(map[key], default)` or typed defaults in modern HCL |
+| `merge(maps...)` | Collection | Combines maps cleanly; later maps override matching keys | `merge(local.base_tags, var.extra_tags)` |
+| `flatten(list)` | Collection | Flattens nested lists of lists into one flat list | Essential for building `for_each` maps over `(vnet, subnet)` pairs |
+| `concat(lists...)` | Collection | Joins two or more lists in order | `concat(var.base_cidrs, var.extra_cidrs)` |
+| `distinct(list)` | Collection | Removes duplicate elements while keeping first-seen order | Prevents duplicate role or CIDR errors |
+| `compact(list)` | Collection | Removes empty-string `""` elements from a list | `compact([var.primary_ip, var.secondary_ip])` |
+| `setunion(sets...)` | Collection | Returns the unique union of multiple sets | Used in access-matrix merges (for example combining base and per-app groups) |
+| `length(collection)` | Collection | Returns count of characters, list items, or map keys | Validated at plan time if collection keys are plan-known |
+| `one(list)` | Collection | Unwraps a 0-or-1-item list or set to `null` or the single value (errors if >1) | Cleaner than `length(x) > 0 ? x[0] : null` |
+| `toset(list)` / `tolist()` / `tomap()` | Type | Explicitly converts collections for `for_each` or outputs | `for_each = toset(var.zones)` (deduplicates and drops order) |
+| `format(spec, args...)` | String | Formats strings using `printf`-style verbs (`%s`, `%02d`) | `format("vm-web-%02d", count.index + 1)` |
+| `replace(str, substr, rep)` | String | Replaces substrings or `/regex/` matches | `replace("acr-app-prod", "-", "")` strips dashes for ACR names |
+| `regex(pattern, str)` | String | Extracts capture groups or fails if unmatched | Pair with `can(regex("^[a-z0-9]{3,24}$", var.name))` |
+| `jsonencode(val)` / `yamlencode(val)` | Encoding | Serializes HCL maps/lists into valid JSON or YAML | Always prefer over heredoc string interpolation |
+| `base64encode(str)` / `base64decode(str)` | Encoding | Encodes/decodes UTF-8 strings (e.g. AKS `kube_admin_config` certs) | Required for `custom_data` on Azure VMs and K8s provider blocks |
+| `plantimestamp()` | Date / time | Captures a single plan-wide RFC 3339 timestamp | Never use `timestamp()` in resource arguments (causes perpetual diffs) |
+
+## 9. Top 25 production and Azure gotchas diagnostic matrix
+
+When an `azurerm ~> 4.0` deployment fails, hangs, or drifts unexpectedly, match your symptom below before debugging blindly.
+
+| # | Symptom | Root cause | Exact fix |
+|---|---|---|---|
+| 1 | `Provider "azurerm" requires explicit subscription_id` | `azurerm ~> 4.0` dropped implicit subscription fallback in many setups | Set `subscription_id` in `provider "azurerm"` or export `ARM_SUBSCRIPTION_ID` |
+| 2 | Key Vault secret apply fails with `403 Forbidden` on new vault | Creator has no data-plane rights until role assignment propagates | Add `azurerm_role_assignment` (`Key Vault Secrets Officer`) and `depends_on` (or use `rbac_authorization_enabled = true`) |
+| 3 | `Unsupported argument: enable_rbac_authorization` | `azurerm 4.0` renamed several boolean flags | Use `rbac_authorization_enabled = true` on `azurerm_key_vault` |
+| 4 | `Unsupported argument: storage_account_name` on container | `azurerm 4.0` switched `azurerm_storage_container` to resource ID | Pass `storage_account_id = azurerm_storage_account.this.id` |
+| 5 | `azurerm_resource_provider_registration` error or missing RP | Azure resource provider not registered in subscription | Set `resource_provider_registrations = "core"` (or `"all"`) directly inside `provider "azurerm" {}` |
+| 6 | `Error acquiring the state lock` after canceled CI job | Crashed runner left an Azure Blob lease on the `.tfstate` blob | Confirm no live run exists, then run `terraform force-unlock <LOCK_ID>` |
+| 7 | Destroying one middle item destroys and recreates tail resources | `count` binds state addresses to integer indices `[0]`, `[1]`, `[2]` | Migrate from `count` to `for_each` over a stable map/set using `moved` blocks |
+| 8 | `Invalid count` / `Invalid for_each` unknown until apply | Cardinality or map keys depend on computed resource outputs | Derive `count`/`for_each` keys from input variables or `data` sources known at plan time |
+| 9 | Secret values appear in plaintext inside `.tfstate` and `.tfplan` | `sensitive = true` masks console output only | Encrypt Azure Blob backend, enforce `use_azuread_auth = true` + tight RBAC, and use `ephemeral` values where supported |
+| 10 | `terraform validate` passes, then `apply` rejects bad input | `terraform validate` skips `validation {}` blocks and Azure quotas | Run `terraform plan` (or `terraform test`) to trigger variable `validation {}` blocks |
+| 11 | `terraform fmt -check` passes locally, fails in CI subfolders | `terraform fmt` is non-recursive unless `-recursive` is passed | Always run `terraform fmt -check -recursive` |
+| 12 | `Error reading configuration` on saved plan file | Saved plan file ends with `.tf`, so Terraform parses it as HCL | Name saved plans without `.tf`, such as `-out=tfplan` or `-out=prod.tfplan` |
+| 13 | Every `terraform plan` shows a perpetual timestamp diff | `timestamp()` or `uuid()` used inside a resource attribute | Replace with `plantimestamp()`, `uuidv5()`, or `time_static` / `time_rotating` resources |
+| 14 | Every plan shows perpetual diff on NSG rules or route tables | Mixed inline `security_rule {}` blocks and standalone rule resources | Choose either inline blocks or separate `azurerm_network_security_rule` resources consistently |
+| 15 | `Cycle` error when using `create_before_destroy = true` | Dependent resources inherit `create_before_destroy` and loop | Break the cycle by hoisting shared naming or splitting into two resources/roots |
+| 16 | `check {}` block fails on first plan before resources exist | Scoped `data` source inside `check` has no implicit dependency | Add `depends_on = [module.target]` on the scoped `data` block inside `check` |
+| 17 | `file("script.sh")` works from root, fails inside child module | Relative paths resolve from working directory, not module folder | Always use `${path.module}/script.sh` inside reusable modules |
+| 18 | Teammates on Linux/macOS/Windows fail `init -lockfile=readonly` | `.terraform.lock.hcl` lacks checksums for other OS architectures | Run `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64` and commit |
+| 19 | Teammate's PR silently reverts your recently merged change | Stale PR branch ran `apply` or bypassed main-only deployment | Deploy shared environments exclusively from `main` with short-lived PR branches |
+| 20 | `terraform_remote_state` exposes database passwords to readers | Remote state data source reads the entire root `outputs` map | Prefer `data` source lookups, explicit variables, or minimal non-secret outputs |
+| 21 | Load Balancer / VMs lose zone redundancy silently | `zones = ["1", "2", "3"]` omitted on Public IP or LB frontend | Specify matching `zones` on Public IP, Load Balancer frontend, VMs, and AKS node pools |
+| 22 | Custom Packer Azure VM image fails to boot or hangs during provisioning | Final `waagent -force -deprovision+user` step missing or misordered | Run `waagent` deprovision as the mandatory last Packer `azure-arm` provisioner |
+| 23 | AKS node pool rename fails in place | Changing `default_node_pool.name` requires a temporary pool name | Set `temporary_name_for_rotation = "tmppool"` on `default_node_pool` |
+| 24 | Azure Function App fails apply with OS / plan mismatch | `azurerm_service_plan.os_type` disagrees with Linux/Windows function resource | Match `os_type = "Linux"` with `azurerm_linux_function_app` (or `"Windows"` with Windows) |
+| 25 | Static site on `$web` serves a zip file download instead of HTML | CI uploaded `publish.zip` directly instead of extracted contents | Unzip the build artifact first, then run `az storage blob upload-batch -d '$web'` |
+
+## Key takeaways
+
+- Always pair `terraform fmt -check -recursive` with `terraform validate`, and remember that `validate` does not evaluate `validation {}` blocks or Azure API quotas.
+- Replace deprecated `terraform refresh` and `terraform taint` with `terraform plan/apply -refresh-only` and `terraform apply -replace="<address>"`.
+- Variable precedence runs strictly from `variable` defaults (lowest) up to `-var` / `-var-file` flags in CLI order (highest).
+- `azurerm ~> 4.0` requires explicit `subscription_id` (or `ARM_SUBSCRIPTION_ID`), `resource_provider_registrations` at the provider root, `rbac_authorization_enabled` on Key Vault, and `storage_account_id` on storage containers.
+- Treat state and saved plan files as secret-bearing artifacts because `sensitive = true` masks terminal display only.
+
+## Test yourself
+
+1. **You changed `required_providers` from `version = "~> 4.10.0"` to `version = "~> 4.14.0"`, ran `terraform init`, and Terraform still uses `4.10.2`. Why?**
+
+   ✅ **Answer:** `.terraform.lock.hcl` pins the exact checksum and version from the first `init`. Run `terraform init -upgrade` to resolve `4.14.x` and update the lock file, then commit `.terraform.lock.hcl`.
+
+2. **A CI script sets `TF_VAR_location="northeurope"`, `terraform.tfvars` sets `location = "westeurope"`, and `01-override.auto.tfvars` sets `location = "germanywestcentral"`. Which region deploys?**
+
+   ✅ **Answer:** `germanywestcentral`. Tier 5 (`*.auto.tfvars`) overrides Tier 3 (`terraform.tfvars`) and Tier 2 (`TF_VAR_*`).
+
+3. **Why does `terraform plan -out=dev.tf` fail on the very next command?**
+
+   ✅ **Answer:** Terraform treats any file ending in `.tf` in the working directory as HCL source configuration and tries to parse the binary plan file. Save plans without `.tf`, such as `-out=dev.tfplan`.
+
+4. **During a refactor you want to drop an existing resource group from Terraform management without deleting it in Azure. What happens if you run `terraform state rm` alone?**
+
+   ✅ **Answer:** If the `resource "azurerm_resource_group"` block stays in `.tf` code, the next `terraform apply` tries to recreate it (or fails on name collision). Remove the block from HCL too, or remove the HCL block alongside a `removed { lifecycle { destroy = false } }` block.
+
+5. **Your `terraform plan` creates an `azurerm_key_vault` and an `azurerm_key_vault_secret` in the same apply, and the secret creation returns `403 Forbidden`. What is the root cause?**
+
+   ✅ **Answer:** Creating a Key Vault does not automatically grant data-plane secret permissions to the caller, or the RBAC role assignment ran concurrently without an edge. Create an `azurerm_role_assignment` (e.g., `Key Vault Secrets Officer`) and reference it or add `depends_on` on the secret resource.
+
+**Next chapter:** Test your mastery against every certification objective and 30 scenario questions in [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|03 — Practice exam and objective map]].

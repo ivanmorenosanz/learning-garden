@@ -1,0 +1,238 @@
+---
+tags: [terraform, azure, iac, devops, learning, index]
+created: 2026-12-16
+updated: 2026-12-17
+source:
+  - Kief Morris, Infrastructure as Code (O'Reilly)
+  - Yevgeniy Brikman, Terraform: Up and Running, 3rd ed. (O'Reilly)
+  - Mark Tinderholt, Mastering Terraform (Packt)
+  - Robert Hafner, Terraform in Depth (Manning)
+  - Robert Glenn, Terraform at Scale (O'Reilly)
+  - Dhanasekaran and Gowda, HashiCorp Terraform Associate (003) Exam Guide (Packt)
+  - https://developer.hashicorp.com/terraform/docs
+  - https://opentofu.org/docs/
+  - https://registry.terraform.io/providers/hashicorp/azurerm/latest
+---
+
+# Terraform — infrastructure as code on Azure
+
+> Up: [[DevOps/DevOps|DevOps Hub]] · Related: [[DevOps/Git/Git|Git]] · [[DevOps/GitHub_Actions/GitHub_Actions|GitHub Actions]] · [[Microsoft/Azure/Azure|Microsoft Azure Hub]]
+
+> A complete, beginner-to-expert study vault for Terraform and OpenTofu on Azure, built from six books and current HashiCorp and Microsoft documentation. You will learn the language, the engine, state, modules, and Azure workload patterns, and you will finish with labs, a cheat sheet, and a practice exam map.
+
+## What this is
+
+This folder turns six books into one Azure-first learning path. Each note owns one tight subject, teaches the *why* before the syntax, and shows you the **Bad:** versus **Good:** pattern you will meet in production.
+
+You study Terraform `1.10`–`1.12+` (or OpenTofu) with the `azurerm ~> 4.0` provider throughout. Vendor-neutral placeholder names such as `rg-app-prod-euwe` and `sttfstateprodeuwe01` keep every example portable, so you can reuse the pattern in any subscription.
+
+> [!info] New to Terraform?
+> Think of a recipe card that describes the finished meal, not the individual knife strokes. Terraform reads your desired end state, compares it with reality, and works out the safest order to close the gap.
+
+## Start here
+
+Read this page once for the map, then follow the study plan rather than reading notes at random. The sequence matters because state, modules, and CI/CD each build on the language rules you learn first.
+
+1. Read this page and the 60-second mental model below (10 minutes).
+2. Follow [[DevOps/Terraform/00_Study_Plan|the 10-week study plan]] and complete the setup checklist before your first `terraform apply`.
+3. Work through [[DevOps/Terraform/Terraform#Theme 1 — Foundations|Theme 1 — Foundations]] and each following theme in order, doing the hands-on lab and exercises in each theme.
+4. Finish with Theme 8: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|hands-on labs]], [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet|the CLI and HCL cheat sheet]], [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|the practice exam and objective map]], and [[DevOps/Terraform/08_Practice_And_Reference/04_Glossary|the glossary]].
+
+## 60-second mental model
+
+You declare the desired Azure resources in HCL, and Terraform converges reality toward that declaration. Terraform stores what it believes exists in **state**, so inspect state with the same care you give production data.
+
+```mermaid
+flowchart LR
+  A["You write HCL (desired state)"]
+  B["terraform init (providers and backend)"]
+  C["terraform plan (refresh, DAG, and diff)"]
+  D["terraform apply (execute the DAG)"]
+  E["Azure APIs (create or update resources)"]
+  F["Azure Blob state (backend azurerm, lease lock)"]
+  A --> B
+  B --> C
+  C --> D
+  D --> E
+  C <--> F
+  D <--> F
+```
+
+The **directed acyclic graph (DAG)** is the order Terraform derives from references between resources. If you see a cycle in that graph, you must break the dependency by restructuring resources or splitting state.
+
+> [!important] Plan before you apply, every time
+> Run `terraform plan` and read the summary (`N to add, N to change, N to destroy`) before you approve any apply. Treat an unexpected destroy as a stop signal, especially for disks, databases, and networks.
+
+## Theme map
+
+*Work the themes in order: language first, then the engine and state, then architecture, Azure workloads, safety, and enterprise scale.*
+
+### Theme 1 — Foundations
+
+*Why infrastructure as code exists, how the Terraform workflow runs, and how you authenticate to Azure.*
+
+| Note | What you will be able to do |
+|---|---|
+| [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age\|01 — IaC principles and the Cloud Age]] | Explain snowflake systems, configuration drift, idempotency, and mutable versus immutable infrastructure |
+| [[DevOps/Terraform/01_Foundations/02_Terraform_Workflow_And_Architecture\|02 — Terraform workflow and architecture]] | Run the `init` to `validate` to `plan` to `apply` loop and describe the roles of providers, backend, and state |
+| [[DevOps/Terraform/01_Foundations/03_Setup_Providers_And_Azure_Auth\|03 — Setup, providers, and Azure auth]] | Pin `azurerm ~> 4.0` correctly, configure `features {}`, and authenticate with Entra ID, managed identity, or OIDC |
+
+### Theme 2 — HCL Language
+
+*The HashiCorp Configuration Language you will write every day, from blocks and variables to iteration and utility providers.*
+
+| Note | What you will be able to do |
+|---|---|
+| [[DevOps/Terraform/02_HCL_Language/01_HCL_Blocks_Resources_And_Data_Sources\|01 — HCL blocks, resources, and data sources]] | Write canonical HCL2 with one argument per line, and choose correctly between `resource` and `data` blocks |
+| [[DevOps/Terraform/02_HCL_Language/02_Variables_Types_Locals_And_Outputs\|02 — Variables, types, locals, and outputs]] | Design typed input variables with validation, organize `locals`, and mark sensitive outputs correctly |
+| [[DevOps/Terraform/02_HCL_Language/03_Expressions_Templates_And_Functions\|03 — Expressions, templates, and functions]] | Use conditionals, `for` expressions, string templates, and the core function families without surprising conversions |
+| [[DevOps/Terraform/02_HCL_Language/04_Iteration_For_Each_Count_And_Dynamic_Blocks\|04 — Iteration: for_each, count, and dynamic blocks]] | Choose keyed `for_each` for identity-bearing collections, explain why `count` re-indexes, and emit repeated blocks with `dynamic` |
+| [[DevOps/Terraform/02_HCL_Language/05_Utility_Providers_And_State_Only_Resources\|05 — Utility providers and state-only resources]] | Use `random`, `time`, `null`, `external`, `http`, `local`, `tls`, `archive`, and `cloudinit` providers deliberately |
+
+### Theme 3 — Engine and State
+
+*How Terraform orders work, where state lives, how you isolate it, and how you recover safely when reality drifts.*
+
+| Note | What you will be able to do |
+|---|---|
+| [[DevOps/Terraform/03_Engine_And_State/01_DAG_Dependencies_Lifecycle_And_Checks\|01 — DAG, dependencies, lifecycle, and checks]] | Read the execution graph, control ordering with `depends_on` and `lifecycle`, and assert expectations with `check` blocks |
+| [[DevOps/Terraform/03_Engine_And_State/02_State_Internals_And_Azure_Remote_Backend\|02 — State internals and the Azure remote backend]] | Configure `backend "azurerm"` with Blob lease locking, `use_azuread_auth = true`, versioning, and soft delete |
+| [[DevOps/Terraform/03_Engine_And_State/03_State_Isolation_Workspaces_And_Cross_State\|03 — State isolation, workspaces, and cross-state]] | Isolate state by file layout per environment and component, and consume outputs via remote state without coupling stacks |
+| [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift\|04 — State surgery, refactoring, import, and drift]] | Import existing Azure resources, refactor addresses with `moved` and `removed` blocks, and reconcile drift without destroying data |
+| [[DevOps/Terraform/03_Engine_And_State/05_Debugging_Logging_And_Troubleshooting\|05 — Debugging, logging, and troubleshooting]] | Diagnose failures with `TF_LOG`, plan JSON, and `-refresh-only`, and separate provider errors from Azure API errors |
+
+### Theme 4 — Modules and Architecture
+
+*Reusable modules, multi-provider designs, and the stack boundaries that decide blast radius and team ownership.*
+
+| Note | What you will be able to do |
+|---|---|
+| [[DevOps/Terraform/04_Modules_And_Architecture/01_Module_Design_Composition_And_Versioning\|01 — Module design, composition, and versioning]] | Build small, composable, versioned modules with clean inputs and outputs, and pass aliased providers with `configuration_aliases` |
+| [[DevOps/Terraform/04_Modules_And_Architecture/02_Multi_Provider_Multi_Subscription_And_Multi_Region\|02 — Multi-provider, multi-subscription, and multi-region]] | Design provider aliases across subscriptions and Azure regions without leaking credentials across trust boundaries |
+| [[DevOps/Terraform/04_Modules_And_Architecture/03_IaC_Stack_Architecture_And_Design_Forces\|03 — IaC stack architecture and design forces]] | Apply CUPID, cohesion and coupling, and Morris stack patterns to choose where one state file ends and the next begins |
+
+### Theme 5 — Azure Workloads and Compute
+
+*Production Azure patterns for networking, virtual machines, Kubernetes, and serverless, all expressed with Terraform.*
+
+| Note | What you will be able to do |
+|---|---|
+| [[DevOps/Terraform/05_Azure_Workloads_And_Compute/01_Azure_Networking_And_Security_Patterns\|01 — Azure networking and security patterns]] | Build VNets, subnets, NSGs, private endpoints, and private DNS with `azurerm ~> 4.0` idioms and private-by-default defaults |
+| [[DevOps/Terraform/05_Azure_Workloads_And_Compute/02_Azure_VMs_VMSS_Packer_And_Provisioners\|02 — Azure VMs, VMSS, Packer, and provisioners]] | Bake immutable Packer images, deploy VMs and VM scale sets from them, and treat provisioners as a last resort |
+| [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform\|03 — Azure Kubernetes Service (AKS) with Terraform]] | Deploy AKS with node pools and workload identity, and keep cluster provisioning separate from Kubernetes workload resources |
+| [[DevOps/Terraform/05_Azure_Workloads_And_Compute/04_Azure_Serverless_App_Service_And_Zero_Downtime\|04 — Azure serverless, App Service, and zero downtime]] | Deploy Function Apps and App Service with slots, content-derived naming, and `create_before_destroy` replacement patterns |
+
+### Theme 6 — Security, Testing and CI/CD
+
+*Secrets, static analysis, policy as code, team workflows, and platform options that keep applies safe at team scale.*
+
+| Note | What you will be able to do |
+|---|---|
+| [[DevOps/Terraform/06_Security_Testing_And_CI_CD/01_Secrets_Key_Vault_And_Ephemeral_Terraform\|01 — Secrets, Key Vault, and ephemeral Terraform]] | Fetch secrets from Azure Key Vault with managed identity, mark values `sensitive`, and protect state and plan files as secret-bearing artifacts |
+| [[DevOps/Terraform/06_Security_Testing_And_CI_CD/02_Static_Analysis_Native_Tests_And_Terratest\|02 — Static analysis, native tests, and Terratest]] | Run `fmt`, `validate`, and `tflint`, write `terraform test` suites with mock providers, and verify real stacks with Terratest |
+| [[DevOps/Terraform/06_Security_Testing_And_CI_CD/03_Policy_As_Code_Compliance_And_FinOps\|03 — Policy as code, compliance, and FinOps]] | Enforce tagging, SKU, and network rules over plan JSON with OPA or Conftest and Azure Policy, and attach cost expectations to plans |
+| [[DevOps/Terraform/06_Security_Testing_And_CI_CD/04_CI_CD_GitOps_And_Team_Workflows\|04 — CI/CD, GitOps, and team workflows]] | Review pull request plans, apply saved plans from `main` with OIDC credentials, and enforce the Golden Rule of Terraform |
+| [[DevOps/Terraform/06_Security_Testing_And_CI_CD/05_HCP_Terraform_And_TACOS_Platforms\|05 — HCP Terraform and TACOS platforms]] | Compare `backend "azurerm"` with HCP Terraform, Terragrunt, and Terraform-as-code platforms, and choose based on team size and audit needs |
+
+### Theme 7 — Enterprise Scale and Internals
+
+*Landing-zone layering at estate scale, plus what happens below the HCL surface when you customize or replace providers.*
+
+| Note | What you will be able to do |
+|---|---|
+| [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/01_Enterprise_Azure_Landing_Zones_And_Layering\|01 — Enterprise Azure landing zones and layering]] | Design management-group, subscription, and layer boundaries with separate state per layer so each layer owns a small blast radius |
+| [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/02_Custom_Providers_Alternative_Interfaces_And_OpenTofu\|02 — Custom providers, alternative interfaces, and OpenTofu]] | Explain the provider protocol, evaluate a custom provider, and judge Terraform versus OpenTofu on licensing and compatibility |
+
+### Theme 8 — Practice and Reference
+
+*Labs, fast lookup tables, exam practice, and plain-English definitions for everything you have learned.*
+
+| Note | What you will be able to do |
+|---|---|
+| [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|01 — Hands-on Azure labs]] | Complete Lab 0 through Lab 7 end to end in a sandbox subscription, then clean up every lab resource group |
+| [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet\|02 — CLI and HCL cheat sheet]] | Look up commands, flags, and HCL syntax quickly during an incident or a timed exercise |
+| [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|03 — Practice exam and objective map]] | Test yourself against Terraform Associate objectives and professional scenario questions, and find your weak themes |
+| [[DevOps/Terraform/08_Practice_And_Reference/04_Glossary\|04 — Glossary]] | Define state, DAG, backend, provider, module, and drift in plain English without looking them up |
+
+## Source library and book coverage matrix
+
+This vault synthesizes six books rather than copying any one of them. You get the durable patterns from each book, translated to current `azurerm ~> 4.0` resources and Azure authentication so that older AWS-centric examples do not mislead you.
+
+| Book | Edition / publisher | Themes that extract it |
+|---|---|---|
+| Kief Morris, *Infrastructure as Code* (531 pp.) | O'Reilly Media | Theme 1 (Ch. 1–2 principles); Theme 4 (Ch. 5–10 design and stacks); Theme 5 (Ch. 11–13 servers and environments); Theme 6 (Ch. 14–21 delivery, testing, governance) |
+| Yevgeniy Brikman, *Terraform: Up and Running*, 3rd ed. (460 pp.) | O'Reilly Media | Theme 1 (Ch. 1–2); Theme 3 (Ch. 3 state); Theme 4 (Ch. 4 and 7 modules and providers); Theme 2 and Theme 5 (Ch. 5 loops and zero downtime); Theme 6 (Ch. 6, 8–10 secrets, production code, testing, teams) |
+| Mark Tinderholt, *Mastering Terraform* (494 pp.) | Packt Publishing | Theme 2 (Ch. 2–3 HCL and utility providers); Theme 5 (Ch. 4–5 patterns; Ch. 10 Azure VMs; Ch. 11 AKS; Ch. 12 Azure Functions); Theme 6 (Ch. 6 GitOps and CI/CD); Theme 3 (Ch. 16 import) |
+| Robert Hafner, *Terraform in Depth* (505 pp.) | Manning Publications | Theme 1 and Theme 2 (Part 1 overview and HCL); Theme 4 (Part 2 modules in production); Theme 3 (Part 2 state and operations); Theme 7 (Part 3 advanced topics, custom providers, OpenTofu) |
+| Robert Glenn, *Terraform at Scale* (578 pp.) | O'Reilly Media | Theme 1 and Theme 4 (Ch. 1 anti-patterns); Theme 2 (Ch. 2–4 variables, logic, fields); Theme 4 (Ch. 5 modules); Theme 3 (Ch. 6 state); Theme 6 and Theme 7 (Ch. 7–12 enterprise scale, policy, validation) |
+| Dhanasekaran and Gowda, *HashiCorp Terraform Associate (003) Exam Guide* (684 pp.) | Packt Publishing | Theme 1 (IaC concepts and workflow); Theme 2 and Theme 4 (HCL, providers, modules); Theme 3 (state and backends); Theme 8 (exam drills and objective mapping) |
+
+Older book examples often pin `azurerm` 3.x attributes or use stored client secrets. This vault updates every pattern to current practice: Entra ID or OIDC authentication, `features {}` at the provider level, and `rbac_authorization_enabled = true` on Key Vault.
+
+## Learning path (beginner to expert)
+
+Follow the phases in order and treat the exit criteria as your mastery check for each phase. If you cannot meet an exit criterion, repeat that phase's lab before you continue.
+
+```mermaid
+flowchart LR
+  A["Phase 1<br/>Foundations and HCL<br/>Weeks 1–3"]
+  B["Phase 2<br/>Engine and state<br/>Weeks 4–5"]
+  C["Phase 3<br/>Modules and architecture<br/>Week 6"]
+  D["Phase 4<br/>Azure workloads<br/>Weeks 7–8"]
+  E["Phase 5<br/>Security, testing, CI/CD<br/>Weeks 9-10"]
+  F["Phase 6<br/>Enterprise scale and practice<br/>Week 10"]
+  A --> B
+  B --> C
+  C --> D
+  D --> E
+  E --> F
+```
+
+| Phase | Focus | Exit criteria |
+|---|---|---|
+| 1 | IaC principles, workflow, setup, and the HCL language | Write a typed multi-resource stack with `for_each` and read its plan confidently |
+| 2 | DAG, lifecycle, remote state, isolation, import, and debugging | Configure an `azurerm` backend, import a real resource, and refactor it without a destroy |
+| 3 | Modules, provider aliases, and stack boundaries | Publish a versioned module and consume it from two roots with different subscriptions |
+| 4 | Networking, VMs and VMSS, AKS, App Service, and serverless | Deploy a private-by-default workload and replace it with zero downtime |
+| 5 | Secrets, testing, policy as code, CI/CD, and team workflows | Ship a pull request plan through OIDC CI/CD with policy checks and a saved apply |
+| 6 | Landing zones, custom providers, OpenTofu, labs, and practice exam | Explain a layered landing zone and score at least 80% on the practice exam |
+
+## Progress tracker
+
+If you can state a theme's exit criterion out loud without notes, tick that theme. Partial ticks help you find the exact theme to revisit next.
+
+- [ ] Theme 1 — Foundations
+- [ ] Theme 2 — HCL Language
+- [ ] Theme 3 — Engine and State
+- [ ] Theme 4 — Modules and Architecture
+- [ ] Theme 5 — Azure Workloads and Compute
+- [ ] Theme 6 — Security, Testing and CI/CD
+- [ ] Theme 7 — Enterprise Scale and Internals
+- [ ] Theme 8 — Labs 0–7, cheat sheet, practice exam, and glossary reviewed
+
+## Conventions used in these notes
+
+Learn the five callout types once, and you can scan any note in this collection at speed. The list below is the contract every note in Themes 1–8 follows.
+
+- `> [!info]` — beginner context or an everyday analogy.
+- `> [!important]` — an invariant or architectural rule you must remember.
+- `> [!tip]` — an expert shortcut or production insight.
+- `> [!warning]` — a production or exam trap that can destroy resources or cost money.
+- `> [!example]` — a concrete worked scenario.
+
+Formatting also carries meaning: **bold** marks a key term on first use and the invariant you must remember, and `code font` marks commands, flags, file paths, HCL identifiers, and literal values.
+
+Tables compare options and carry the decision, so read the table before you skim the prose around it. Inside tables, this vault escapes wikilink alias pipes as `\|` so Obsidian renders the link and the cell correctly.
+
+## Official links
+
+Use the official sources below when a book example and current tooling disagree. The registry and provider documentation win, because they describe the version you actually run.
+
+- [Terraform documentation](https://developer.hashicorp.com/terraform/docs)
+- [OpenTofu documentation](https://opentofu.org/docs/)
+- [HashiCorp `azurerm` provider](https://registry.terraform.io/providers/hashicorp/azurerm/latest)
+- [HashiCorp Terraform Associate (003) certification](https://www.hashicorp.com/certification/terraform-associate)
+- [Azure documentation](https://learn.microsoft.com/en-us/azure/)
+- [Terraform on Microsoft Learn](https://learn.microsoft.com/en-us/azure/developer/terraform/)
+
+**Next chapter:** Start Week 1 with [[DevOps/Terraform/00_Study_Plan|the 10-week study plan]], then open [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age|01 — IaC principles and the Cloud Age]].

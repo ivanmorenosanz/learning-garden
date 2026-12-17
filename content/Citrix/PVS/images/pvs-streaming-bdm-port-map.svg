@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 810" width="1440" height="810">
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.08"/></filter>
+    <filter id="shadow-sm" x="-5%" y="-5%" width="110%" height="115%"><feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#0F172A" flood-opacity="0.06"/></filter>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#334155"/></marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#0078D4"/></marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#0D9488"/></marker>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#4F46E5"/></marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#D97706"/></marker>
+    <marker id="arr-crimson" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#DC2626"/></marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#16A34A"/></marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#7C3AED"/></marker>
+    <marker id="arr-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#64748B"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1440" height="810" rx="18" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="2"/>
+  <text x="720.0" y="48" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="27" font-weight="700" fill="#0F172A">Citrix PVS Two-Plane Architecture, BDM Boot &amp; Port Matrix</text>
+  <text x="720.0" y="76" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="500" fill="#475569">Control Plane (SOAP / SQL / LAS) vs. Streaming Data Plane (UDP 6910-6930) for Diskless Workers</text>
+  <rect x="40" y="102" width="1360" height="255" rx="12" fill="#EEF2FF" stroke="#A5B4FC" stroke-width="1.8"/>
+  <path d="M 52 102 H 1388 Q 1400 102 1400 114 V 136 H 40 V 114 Q 40 102 52 102 Z" fill="#4F46E5"/>
+  <text x="56" y="124.5" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">Control &amp; Management Plane (TCP) — Config, Metadata &amp; Licensing</text>
+  <rect x="70" y="165" width="290" height="162" rx="10" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.6" filter="url(#shadow-sm)"/>
+  <path d="M 80 165 H 350 Q 360 165 360 175 V 195 H 70 V 175 Q 70 165 80 165 Z" fill="#4F46E5"/>
+  <text x="84" y="185" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#FFFFFF">PVS Console / SDK / CC</text>
+  <text x="86" y="215" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Citrix Studio &amp; PowerShell</text>
+  <text x="86" y="232.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Cloud Connector proxies commands</text>
+  <text x="86" y="250.0" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Imaging Wizard Phase 1 setup</text>
+  <text x="86" y="267.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Never connects to SQL directly</text>
+  <rect x="465" y="165" width="360" height="162" rx="10" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.6" filter="url(#shadow-sm)"/>
+  <path d="M 475 165 H 815 Q 825 165 825 175 V 195 H 465 V 175 Q 465 165 475 165 Z" fill="#0078D4"/>
+  <text x="479" y="185" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#FFFFFF">PVS Server — SoapServer.exe</text>
+  <text x="481" y="215" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Central PVS management broker</text>
+  <text x="481" y="232.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Ports: TCP 54321 (Primary), 54322 (HA),</text>
+  <text x="481" y="250.0" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">       TCP 54323 (Two-way SSL)</text>
+  <text x="481" y="267.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Handles catalog updates &amp; IPC to Stream</text>
+  <rect x="930" y="165" width="440" height="72" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.6" filter="url(#shadow-sm)"/>
+  <rect x="930" y="173" width="4.5" height="56" rx="2.2" fill="#334155"/>
+  <text x="946" y="187" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Farm SQL Database</text>
+  <text x="946" y="207" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Stores sites, vDisk metadata, MAC mappings, stores (TCP</text>
+  <text x="946" y="224.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">1433)</text>
+  <rect x="930" y="255" width="440" height="72" rx="10" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.6" filter="url(#shadow-sm)"/>
+  <rect x="930" y="263" width="4.5" height="56" rx="2.2" fill="#D97706"/>
+  <text x="946" y="277" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Citrix License Server (LAS)</text>
+  <text x="946" y="297" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Checked at Stream startup &amp; device checkout (TCP 27000 -&gt;</text>
+  <text x="946" y="314.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">7279)</text>
+  <polyline points="360,246 465,246" fill="none" stroke="#4F46E5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-indigo)" marker-end="url(#arr-indigo)"/>
+  <rect x="353.0" y="211.0" width="118.0" height="26" rx="6" fill="#FFFFFF" fill-opacity="0.95" stroke="#A5B4FC" stroke-width="1.1"/>
+  <text x="412" y="226.0" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#4F46E5">TCP 54321-54323</text>
+  <polyline points="825,200 930,200" fill="none" stroke="#334155" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-slate)" marker-end="url(#arr-slate)"/>
+  <rect x="842.8" y="165.0" width="70.4" height="26" rx="6" fill="#FFFFFF" fill-opacity="0.95" stroke="#94A3B8" stroke-width="1.1"/>
+  <text x="878" y="180.0" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#334155">TCP 1433</text>
+  <polyline points="825,290 930,290" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-amber)"/>
+  <rect x="851.0" y="255.0" width="54" height="26" rx="6" fill="#FFFFFF" fill-opacity="0.95" stroke="#FCD34D" stroke-width="1.1"/>
+  <text x="878" y="270.0" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#D97706">27000</text>
+  <rect x="40" y="392" width="1360" height="345" rx="12" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.8"/>
+  <path d="M 52 392 H 1388 Q 1400 392 1400 404 V 426 H 40 V 404 Q 40 392 52 392 Z" fill="#0D9488"/>
+  <text x="56" y="414.5" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">Streaming Data Plane (UDP &amp; SMB) — Real-Time vDisk Block I/O</text>
+  <rect x="70" y="448" width="380" height="262" rx="10" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.6" filter="url(#shadow-sm)"/>
+  <path d="M 80 448 H 440 Q 450 448 450 458 V 478 H 70 V 458 Q 70 448 80 448 Z" fill="#0D9488"/>
+  <text x="84" y="468" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#FFFFFF">Diskless Target Device (VDA Worker)</text>
+  <text x="86" y="498" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">UEFI + BDM-HD Partition (16-50 MB ARDBP32.BIN)</text>
+  <text x="86" y="515.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Boot sequence: DHCP (UDP 67/68) -&gt; Login (UDP</text>
+  <text x="86" y="533.0" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">6910)</text>
+  <text x="86" y="568.0" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Filter Drivers: bnistack6.sys + cvhdmp.sys</text>
+  <text x="86" y="585.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Standard Mode: vDisk = Read-Only C:\</text>
+  <text x="86" y="603.0" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Write Cache: Type 9 (RAM + D:\ Cache Overflow)</text>
+  <rect x="560" y="448" width="365" height="262" rx="10" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.6" filter="url(#shadow-sm)"/>
+  <path d="M 570 448 H 915 Q 925 448 925 458 V 478 H 560 V 458 Q 560 448 570 448 Z" fill="#16A34A"/>
+  <text x="574" y="468" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#FFFFFF">PVS StreamProcess.exe</text>
+  <text x="576" y="498" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Serves 32-64 KB OS/app disk blocks via UDP</text>
+  <text x="576" y="515.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Downstream: UDP 6910-6930</text>
+  <text x="576" y="533.0" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Upstream / Retry / Status: UDP 6901, 6902, 6905</text>
+  <text x="576" y="568.0" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">System File Cache Effect:</text>
+  <text x="576" y="585.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">100 workers hit RAM on PVS server, NOT disk!</text>
+  <rect x="1030" y="448" width="340" height="262" rx="10" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.6" filter="url(#shadow-sm)"/>
+  <path d="M 1040 448 H 1360 Q 1370 448 1370 458 V 478 H 1030 V 458 Q 1030 448 1040 448 Z" fill="#D97706"/>
+  <text x="1044" y="468" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#FFFFFF">PVS vDisk Store</text>
+  <text x="1046" y="498" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Files: *.vhdx (base), *.avhdx (versions),</text>
+  <text x="1046" y="515.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">*.pvp</text>
+  <text x="1046" y="533.0" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">Replicated across PVS servers over SMB 445</text>
+  <text x="1046" y="568.0" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">HA Rule: Target failover works ONLY between</text>
+  <text x="1046" y="585.5" text-anchor="start" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#475569">PVS servers inside the SAME Site.</text>
+  <polyline points="450,540 560,540" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-teal)"/>
+  <rect x="463.0" y="501.0" width="84.0" height="26" rx="6" fill="#FFFFFF" fill-opacity="0.95" stroke="#5EEAD4" stroke-width="1.1"/>
+  <text x="505" y="516.0" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0D9488">Login 6910</text>
+  <polyline points="560,610 450,610" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
+  <rect x="452.8" y="624.0" width="104.39999999999999" height="44" rx="6" fill="#FFFFFF" fill-opacity="0.95" stroke="#86EFAC" stroke-width="1.1"/>
+  <text x="505" y="639.0" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#16A34A">UDP 6910-6930</text>
+  <text x="505" y="655.0" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#16A34A">Block Stream</text>
+  <polyline points="1030,578 925,578" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-amber)"/>
+  <rect x="932.6" y="541.0" width="90.8" height="26" rx="6" fill="#FFFFFF" fill-opacity="0.95" stroke="#FCD34D" stroke-width="1.1"/>
+  <text x="978" y="556.0" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#D97706">SMB / Local</text>
+  <polyline points="645,327 645,448" fill="none" stroke="#334155" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4" marker-start="url(#arr-slate)" marker-end="url(#arr-slate)"/>
+  <rect x="654.8" y="362.0" width="240.4" height="26" rx="6" fill="#FFFFFF" fill-opacity="0.95" stroke="#94A3B8" stroke-width="1.1"/>
+  <text x="775" y="377.0" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#334155">SOAP &lt;-&gt; Stream IPC &amp; Replication</text>
+  <rect x="40" y="754" width="1360" height="34" rx="10" fill="#334155" stroke="#94A3B8" stroke-width="1.5"/>
+  <text x="720.0" y="775.5" text-anchor="middle" font-family="Segoe UI, Inter, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#FFFFFF">Diagnostic Rule: TFTP/PXE failure = boot layer; Error after Windows logo (60s BSOD) = NIC / cvhdmp / BDM / Secure Boot (CA 2023 or CTX691828).</text>
+</svg>
