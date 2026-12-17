@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, study-plan, learning]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-17
 source:
   - https://developer.hashicorp.com/terraform/docs
   - https://opentofu.org/docs/
@@ -11,7 +11,7 @@ source:
 
 # 00 — Terraform study plan (10 weeks)
 
-> Up: [[DevOps/Terraform/Terraform|Terraform index]]
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Playbook: [[DevOps/Terraform/00_How_To_Learn_And_Progress|How to learn and track progress]]
 
 **Goal:** You will go from never having run `terraform plan` to designing, testing, and shipping production-grade Azure infrastructure with Terraform or OpenTofu. You will finish with a layered, policy-checked stack in Git that you can explain and defend in an interview.
 

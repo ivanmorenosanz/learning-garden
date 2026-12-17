@@ -31,12 +31,13 @@ You study Terraform `1.10`–`1.12+` (or OpenTofu) with the `azurerm ~> 4.0` pro
 
 ## Start here
 
-Read this page once for the map, then follow the study plan rather than reading notes at random. The sequence matters because state, modules, and CI/CD each build on the language rules you learn first.
+Read this page once for the map, then use the how-to-learn playbook for daily study and the study plan for scheduling rather than reading notes at random. The sequence matters because state, modules, and CI/CD each build on the language rules you learn first.
 
 1. Read this page and the 60-second mental model below (10 minutes).
-2. Follow [[DevOps/Terraform/00_Study_Plan|the 10-week study plan]] and complete the setup checklist before your first `terraform apply`.
-3. Work through [[DevOps/Terraform/Terraform#Theme 1 — Foundations|Theme 1 — Foundations]] and each following theme in order, doing the hands-on lab and exercises in each theme.
-4. Finish with Theme 8: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|hands-on labs]], [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet|the CLI and HCL cheat sheet]], [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|the practice exam and objective map]], and [[DevOps/Terraform/08_Practice_And_Reference/04_Glossary|the glossary]].
+2. Read [[DevOps/Terraform/00_How_To_Learn_And_Progress|the how-to-learn and progress playbook]] and use its 6-step daily loop and mastery dashboard to run every study session.
+3. Follow [[DevOps/Terraform/00_Study_Plan|the 10-week study plan]] and complete the setup checklist before your first `terraform apply`.
+4. Work through [[DevOps/Terraform/Terraform#Theme 1 — Foundations|Theme 1 — Foundations]] and each following theme in order, doing the hands-on lab and exercises in each theme.
+5. Finish with Theme 8: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|hands-on labs]], [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet|the CLI and HCL cheat sheet]], [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|the practice exam and objective map]], and [[DevOps/Terraform/08_Practice_And_Reference/04_Glossary|the glossary]].
 
 ## 60-second mental model
 
@@ -235,4 +236,4 @@ Use the official sources below when a book example and current tooling disagree.
 - [Azure documentation](https://learn.microsoft.com/en-us/azure/)
 - [Terraform on Microsoft Learn](https://learn.microsoft.com/en-us/azure/developer/terraform/)
 
-**Next chapter:** Start Week 1 with [[DevOps/Terraform/00_Study_Plan|the 10-week study plan]], then open [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age|01 — IaC principles and the Cloud Age]].
+**Next chapter:** Start with [[DevOps/Terraform/00_How_To_Learn_And_Progress|the how-to-learn and progress playbook]] and [[DevOps/Terraform/00_Study_Plan|the 10-week study plan]], then open [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age|01 — IaC principles and the Cloud Age]].
