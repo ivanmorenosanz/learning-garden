@@ -1,7 +1,7 @@
 ---
 tags: [terraform, opentofu, providers, plugin-framework, custom-providers, azure, iac, devops, learning, theme-7]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Robert Hafner, Terraform in Depth (Manning, 2025), Ch. 1 (history and OpenTofu), Ch. 10 (advanced topics and .tofu files), Ch. 11 (alternative interfaces), and Ch. 12 (custom providers)"
   - "https://developer.hashicorp.com/terraform/plugin/framework"
@@ -40,6 +40,9 @@ flowchart LR
 
 **Good:** Using `azapi_resource` for day-zero Azure Resource Manager (ARM) properties, `http` or `external` data sources for lightweight lookups, and building a custom Plugin Framework provider only when you own an internal platform API that needs full CRUD lifecycle management and drift detection.
 
+> [!question]- Think first: Why build a custom Go provider instead of reaching for `azapi_resource` when one ARM property is missing?
+> **Solution:** A custom provider adds ongoing Go maintenance, GPG release signing, and schema migration debt, so `azapi_resource` handles day-zero ARM gaps. A custom provider only pays off when you own an internal platform API that needs full CRUD lifecycle management and drift detection.
+
 ## 2. Provider, resource, data source, and function interfaces
 
 Hafner stresses designing the provider's HCL contract—resource names, attributes, defaults, and import IDs—before writing Go code. Breaking changes in a provider major version disrupt every downstream root module far more severely than refactoring a child module.
@@ -75,6 +78,9 @@ func (f IdentityFunction) Definition(_ context.Context, _ function.DefinitionReq
 	}
 }
 ```
+
+> [!question]- Think first: Why must a provider build its API client once in `Configure` rather than inside each CRUD method?
+> **Solution:** `Configure` runs once per provider instance and assigns the client to `ProviderData`, which resources and data sources then read from `req.ProviderData`. Rebuilding clients per call leaks connections and breaks rate limiting, whereas provider-defined functions are pure and never touch `ProviderData`.
 
 ## 3. Schemas, `tfsdk` tags, diagnostics, and `tflog`
 
@@ -159,6 +165,9 @@ Provider testing splits into two distinct tiers:
 go install .
 TF_ACC=1 go test ./... -v -run TestAccPlatformEndpoint
 ```
+
+> [!question]- Think first: You add a `dev_overrides` block to `~/.terraformrc` and every registry provider disappears. What is missing?
+> **Solution:** `direct {}` inside `provider_installation`. Without it, Terraform treats `dev_overrides` as an exclusive allowlist and refuses to download `azurerm`, `random`, or any other registry provider.
 
 ## 5. Documentation, GPG signing, and GoReleaser publishing
 
@@ -292,6 +301,9 @@ variable "state_passphrase" {
 
 Follow a strict four-step migration sequence: back up the existing state file (`tofu state pull > backup.tfstate`), add the `encryption {}` block above with `enforced = false`, run `tofu apply` (which reads plaintext via `fallback` and writes AES-GCM ciphertext back to `backend "azurerm"`), and immediately delete `method "unencrypted"`, delete `fallback {}`, and set `enforced = true` so plaintext state is rejected forever.
 
+> [!question]- Think first: You enable `encryption {}` on an existing plaintext state behind `backend "azurerm"`. How do you avoid losing it?
+> **Solution:** Back up the state first, temporarily attach a `method "unencrypted"` inside `fallback {}` with `enforced = false`, run `tofu apply` so OpenTofu reads plaintext and writes ciphertext, then delete the fallback and set `enforced = true` to lock the state to ciphertext-only access.
+
 ## 8. Dual-engine CI matrix and decision guide
 
 If you publish internal Azure modules or want low switching costs between Terraform and OpenTofu, validate every pull request against both engines in CI. Because `terraform test` runs suites serially, split test folders with `-filter` or per-directory matrix jobs, pin exact versions via `.terraform-version` and `.opentofu-version` using **`tenv`**, and mark only upcoming prerelease cells with `continue-on-error: true`.
@@ -337,24 +349,57 @@ jobs:
 - Programmatic interfaces include `.tf.json` (generated configs only), CLI wrappers using `TF_IN_AUTOMATION=1` and `-json` JSONL streams, and CDKTF (Terraform-only and archived late 2025).
 - OpenTofu runs under MPL-2.0, adds `.tofu` file shadowing for side-by-side compatibility, supports client-side `encryption {}` with a temporary `method "unencrypted"` migration fallback, and pairs cleanly with a dual-engine CI matrix.
 
-## Test yourself
+## Chapter exam
 
-1. ✅ **Question:** You add `dev_overrides` in `~/.terraformrc` to test a custom provider, and `terraform plan` immediately fails to locate `hashicorp/azurerm`. What caused this?  
-   **Answer:** You omitted `direct {}` inside `provider_installation`. Without `direct {}`, Terraform disables registry lookups for every non-overridden provider.
+Close your notes and AI chat before answering. Aim for at least **6/7** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
 
-2. ✅ **Question:** Why should a Plugin Framework provider call `tflog.MaskFieldValuesWithFieldKeys` and avoid Go's standard `log.Fatal`?  
-   **Answer:** `tflog` integrates with `TF_LOG` levels and scrubs masked secret fields from CI logs, whereas `log.Fatal` terminates the gRPC plugin mid-operation and risks leaving newly provisioned resources unrecorded in state.
+### Question 1
 
-3. ✅ **Question:** Which Go interface method handles `terraform import` and declarative `import {}` blocks, and how do provider-defined functions differ from data sources?  
-   **Answer:** `ImportState` adopts existing remote objects into state by ID; provider-defined functions (`>= 1.8`) execute pure stateless transforms in `Run` with no client access (`ProviderData`) or state persistence, whereas data sources call remote APIs in `Read` and store attributes in state.
+You add `dev_overrides` in `~/.terraformrc` to test a custom provider, and `terraform plan` immediately fails to locate `hashicorp/azurerm`. What caused this?
 
-4. ✅ **Question:** You are building a deployment wrapper around `tofu` or `terraform` in Python. Which environment variable and flag give you clean, parseable streaming errors?  
-   **Answer:** Set `TF_IN_AUTOMATION=1` and pass `-json` to `plan` or `apply` to receive JSONL events, then inspect lines where `@level == "error"` and read the `diagnostic` object (`summary` and `detail`).
+> [!success]- Show solution
+> You omitted `direct {}` inside `provider_installation`. Without `direct {}`, Terraform disables registry lookups for every non-overridden provider.
 
-5. ✅ **Question:** Why is CDKTF no longer recommended for new multi-language IaC platforms?  
-   **Answer:** HashiCorp archived and deprecated CDKTF in late 2025; additionally, it supports Terraform only (not OpenTofu) and carries BSL `>= 1.6` commercial hosting limits.
+### Question 2
 
-6. ✅ **Question:** You enable OpenTofu client-side state `encryption {}` on an existing `azurerm` backend and `tofu plan` fails because the existing blob is plaintext. How do you migrate without losing state?  
-   **Answer:** Back up the state first, temporarily add `method "unencrypted" "migration_fallback" {}`, attach it inside `state { fallback { ... } enforced = false }`, run `tofu apply` to encrypt the state in place, and then delete the unencrypted fallback and set `enforced = true`.
+Why should a Plugin Framework provider call `tflog.MaskFieldValuesWithFieldKeys` and avoid Go's standard `log.Fatal`?
+
+> [!success]- Show solution
+> `tflog` integrates with `TF_LOG` levels and scrubs masked secret fields from CI logs, whereas `log.Fatal` terminates the gRPC plugin mid-operation and risks leaving newly provisioned resources unrecorded in state.
+
+### Question 3
+
+Which Go interface method handles `terraform import` and declarative `import {}` blocks, and how do provider-defined functions differ from data sources?
+
+> [!success]- Show solution
+> `ImportState` adopts existing remote objects into state by ID. Provider-defined functions (`>= 1.8`) run pure stateless transforms in `Run` with no client access (`ProviderData`) or state persistence, whereas data sources call remote APIs in `Read` and store attributes in state.
+
+### Question 4
+
+You are building a deployment wrapper around `tofu` or `terraform` in Python. Which environment variable and flag give you clean, parseable streaming errors?
+
+> [!success]- Show solution
+> Set `TF_IN_AUTOMATION=1` and pass `-json` to `plan` or `apply` to receive JSONL events, then inspect lines where `@level == "error"` and read the `diagnostic` object (`summary` and `detail`).
+
+### Question 5
+
+Why is CDKTF no longer recommended for new multi-language IaC platforms?
+
+> [!success]- Show solution
+> HashiCorp archived and deprecated CDKTF in late 2025; additionally, it supports Terraform only (not OpenTofu) and carries BSL `>= 1.6` commercial hosting limits.
+
+### Question 6
+
+You enable OpenTofu client-side state `encryption {}` on an existing `azurerm` backend and `tofu plan` fails because the existing blob is plaintext. How do you migrate without losing state?
+
+> [!success]- Show solution
+> Back up the state first, temporarily add `method "unencrypted" "migration_fallback" {}`, attach it inside `state { fallback { ... } enforced = false }`, run `tofu apply` to encrypt the state in place, and then delete the unencrypted fallback and set `enforced = true`.
+
+### Question 7
+
+A module folder must work for both Terraform and OpenTofu callers, but OpenTofu needs an encryption block in its backend configuration. How does `.tofu` shadowing solve this?
+
+> [!success]- Show solution
+> Place the OpenTofu backend configuration in `backend.tofu` next to `backend.tf`. Terraform ignores `.tofu` files entirely, while OpenTofu shadows `backend.tf` whenever a same-basename `.tofu` file exists, so both engines read their own version from the same directory.
 
 **Next chapter:** [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|01 — Hands-on Azure labs]] — work through eight progressive Azure sandbox labs from your first `apply` to a three-layer production capstone.

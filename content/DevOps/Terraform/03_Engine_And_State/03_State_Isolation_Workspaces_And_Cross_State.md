@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, state-isolation, workspaces, remote-state, file-layout]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Terraform: Up and Running (Brikman), Ch. 3 — state file isolation, workspaces versus file layout, and the terraform_remote_state data source; Ch. 10 — the Golden Rule and live folder layout"
   - "Terraform at Scale (Glenn), Ch. 6 — state sizing and splitting, five approaches to one codebase many states, tightly coupled and uneven states; Ch. 7 — wildcard jobs and coordinating multiple states"
@@ -78,6 +78,9 @@ The wrong-folder mistake that workspaces invite becomes structurally difficult h
 
 **Bad:** One `live/prod` root holding the VNet, the database, and twelve application services, converging on a single 2,000-line plan nobody reads end to end. **Good:** `live/prod/networking`, `live/prod/data`, and `live/prod/app` as separate roots with separate backend keys and pipeline identities, each plan short enough to review line by line. The one typo in staging then destroys at most the staging app compartment — never the production network.
 
+> [!question]- Think first: One root holds the VNet, the database, and twelve services. A service-only release takes a 2,000-line plan and locks the network state for approval. Which isolation principle is violated?
+> **Solution:** Lifecycle and component alignment: resources that change together belong together, while networking (rarely changed) and application services (frequently changed) need separate roots and backend keys so blast radius and review scope stay small.
+
 ## 2. CLI workspaces and HCP workspaces: the trade-offs
 
 Terraform CLI **workspaces** fork state behind a name: the same code and the same backend configuration address multiple state objects by suffixing the workspace name onto the backend key. On the `azurerm` backend, a workspace named `prod` against `key = "app.tfstate"` stores its state in the blob `app.tfstateenv:prod` — the pattern `` `${key}env:${workspace}` `` — while the `default` workspace uses the key verbatim. The active workspace is invisible unless you run `terraform workspace show`, the value `terraform.workspace` (a plain string such as `"default"`) is usable in names, `count`/`for_each` keys, and locals, and every workspace shares one backend identity.
@@ -106,6 +109,9 @@ terraform plan                     # operates on app.tfstateenv:staging
 terraform workspace select default
 terraform workspace delete staging # refuses non-empty workspaces without -force
 ```
+
+> [!question]- Think first: With `key = "app.tfstate"` on the `azurerm` backend, where does workspace `staging` keep its state, and what happens when you forget `workspace select`?
+> **Solution:** CLI workspaces suffix the key as `app.tfstateenv:staging` (the `default` workspace uses the key verbatim), and the active workspace is invisible unless you run `terraform workspace show` — so a forgotten selection can plan, apply, or destroy the wrong environment under one shared backend identity.
 
 HCP workspaces replace that entire local dance with the `cloud` block, which delegates execution itself — not just state storage — to the platform. The block is mutually exclusive with any `backend` block (Note 02), names an organization and a workspace selector, and supports either a fixed `name` or tag-based `tags` matching that `terraform workspace` can switch between:
 
@@ -159,6 +165,9 @@ Separate roots still need each other's values — the app tier needs the databas
 | Input variables (pipeline-injected) | CI reads producer outputs and passes them as `-var` to the consumer run | Explicit, testable, decouples apply order in code | Pipeline plumbing owns the hand-off; stale values possible if wiring lags |
 | External parameter registry | A store (configuration service, CDN-published JSON, CMDB) records provided values with owners | Decoupled, discoverable, auditable; works across tools and teams | Another system to keep truthful; freshness depends on publish discipline |
 | `terraform_remote_state` data source | Consumer reads the producer root's `outputs` directly from its backend | Explicit output contract; tool-native; zero lookup conventions | Temporal coupling (producer must apply first); **security sting below** |
+
+> [!question]- Think first: A consumer root needs the subnet ID and reads `terraform_remote_state` on the networking root. What access does that grant, and what is the safer ranking?
+> **Solution:** It grants read access to every producer output, including sensitive values; Hafner ranks native data-source lookups first, input variables second, and remote state last. Minimize outputs, split secrets into a separate root, and scope the consumer's read identity to that one state object.
 
 The `terraform_remote_state` data source is the built-in bridge: declare the producer's backend type and coordinates, and Terraform reads that root's outputs into your configuration. Hafner names its security sting plainly: **remote-state readers receive every output of the producer root, including sensitive ones**, because the data source reads the whole outputs map through one identity with state-read access. A consumer that needs one subnet ID thereby gains read access to every secret the producer ever exported. Mitigations are architectural, not syntactic: keep producer outputs minimal and deliberate, split secret-bearing outputs into their own tightly-scoped root, and grant the consumer identity read-only access to that one state object.
 
@@ -234,6 +243,9 @@ flowchart LR
     P -->|"One-way outputs"| W2["Workload root B (batch jobs)"]
 ```
 
+> [!question]- Think first: Plans fail until you apply networking, then app, then networking again. What failure shape is this, and where does the shared value belong?
+> **Solution:** Tightly coupled (circular) states — each root consumes the other's outputs; hoist the shared value into the foundational layer's outputs so dependencies flow one way and no double-apply ritual remains.
+
 **Bad:** Letting the app root write a firewall rule into the networking root's state "temporarily," creating a two-way dependency nobody diagrams. **Good:** The networking root publishes subnet IDs and NSG names as outputs; the app root consumes them via `terraform_remote_state` or injected variables, and any rule change the app needs becomes a reviewed networking-root change. One-way contracts keep blast radius at the compartment boundary the file layout promised you.
 
 > [!warning] Production/Exam trap
@@ -249,13 +261,62 @@ flowchart LR
 - Remote-state reads expose *all* producer outputs, including sensitive ones — minimize outputs and scope read identities to single state objects.
 - Keep the tree balanced, environment-aligned, and acyclic: foundational layers publish, workloads consume, and no compartment's runbook needs a double-apply ritual.
 
-## Test yourself
+## Chapter exam
 
-1. Your team proposes CLI workspaces to isolate staging and production. Give Brikman's verdict and two reasons. ✅ **"Workspaces are not a suitable mechanism for isolating one environment from another": the active workspace is invisible without `terraform workspace show`, and all workspaces share one backend identity, so there is no per-environment access control and one forgotten `select` destroys the wrong environment.**
-2. With `key = "app.tfstate"` and workspace `prod` on the azurerm backend, which blob holds state? ✅ **`app.tfstateenv:prod` — the backend appends `env:<workspace>` directly to the key; the `default` workspace uses the key verbatim.**
-3. Name Glenn's five approaches to one-codebase-many-states and the default pairing. ✅ **Backend-key variation, distinct `.tfvars` files, graduated environments, versioned environment modules, and wildcard jobs — with backend-key variation plus distinct variable files as the everyday default pair.**
-4. A consumer root reads `terraform_remote_state` for one subnet ID. What security property must you audit? ✅ **The data source exposes every producer output, including sensitive values, to the consumer's identity; minimize producer outputs, split secret outputs into their own root, and scope read access to that single state object.**
-5. Rank Hafner's three cross-state mechanisms and state when remote state still wins. ✅ **Data-source lookups > input variables > remote state; remote state wins for structured, one-way output contracts between team-owned layers (Conway's-law estates) where the producer is stable and authentically upstream.**
-6. Plans keep failing until you apply networking, then app, then networking again. Diagnose and fix. ✅ **Tightly coupled (circular) states: each root needs the other's outputs, forcing double-apply rituals; break the cycle by hoisting shared values into the foundational layer's outputs so dependencies flow one way.**
+Close your notes and AI chat before answering. Aim for at least **5/6** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+Your team proposes CLI workspaces to isolate staging and production. Give Brikman's verdict and two reasons.
+
+> [!success]- Show solution
+> **Answer:** "Workspaces are not a suitable mechanism for isolating one environment from another": the active workspace is invisible without `terraform workspace show`, and all workspaces share one backend identity, so there is no per-environment access control and one forgotten `select` destroys the wrong environment.
+>
+> **Why:** One backend credential and one code copy govern every workspace, so bulkheads collapse at the exact boundary production needs.
+
+### Question 2
+
+With `key = "app.tfstate"` and workspace `prod` on the azurerm backend, which blob holds state?
+
+> [!success]- Show solution
+> **Answer:** `app.tfstateenv:prod` — the backend appends `env:<workspace>` directly to the key; the `default` workspace uses the key verbatim.
+>
+> **Why:** CLI workspace separation is purely a key-suffix convention behind one backend block, not a separate backend identity.
+
+### Question 3
+
+Name Glenn's five approaches to one-codebase-many-states and the default pairing.
+
+> [!success]- Show solution
+> **Answer:** Backend-key variation, distinct `.tfvars` files, graduated environments, versioned environment modules, and wildcard jobs — with backend-key variation plus distinct variable files as the everyday default pair.
+>
+> **Why:** Partial backend configuration chooses which state object, `.tfvars` choose the values, and the remaining three cover piloted rollout and governed surgery.
+
+### Question 4
+
+A consumer root reads `terraform_remote_state` for one subnet ID. What security property must you audit?
+
+> [!success]- Show solution
+> **Answer:** The data source exposes every producer output, including sensitive values, to the consumer's identity; minimize producer outputs, split secret outputs into their own root, and scope read access to that single state object.
+>
+> **Why:** The data source reads the entire outputs map through the consumer's identity, so one network ID request also reads every secret the producer exported.
+
+### Question 5
+
+Rank Hafner's three cross-state mechanisms and state when remote state still wins.
+
+> [!success]- Show solution
+> **Answer:** Data-source lookups > input variables > remote state; remote state wins for structured, one-way output contracts between team-owned layers (Conway's-law estates) where the producer is stable and authentically upstream.
+>
+> **Why:** Native lookups avoid temporal coupling and pipeline plumbing, while remote state's explicit typed outputs pay off only when the hand-off is a lasting interface rather than a one-off value.
+
+### Question 6
+
+Plans keep failing until you apply networking, then app, then networking again. Diagnose and fix.
+
+> [!success]- Show solution
+> **Answer:** Tightly coupled (circular) states: each root needs the other's outputs, forcing double-apply rituals; break the cycle by hoisting shared values into the foundational layer's outputs so dependencies flow one way.
+>
+> **Why:** Two-way cross-state references cannot be satisfied by topological apply order; one-way foundational outputs restore acyclic dependence.
 
 **Next chapter:** Clean state boundaries only hold while nobody touches them — and sooner or later reality drifts, code refactors, and resources arrive pre-created by hand. Continue to [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift|State surgery, refactoring, import, and drift]] to learn the safe procedures — `moved`/`removed`/`import` blocks, state commands, and refresh-only reconciliation — that repair the triplet without destroying data.

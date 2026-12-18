@@ -1,7 +1,7 @@
 ---
 tags: [terraform, opentofu, azure, azurerm, devops, learning, auth, providers]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 1 and Ch. 10"
   - "Robert Hafner, Terraform in Depth, Ch. 1-2"
@@ -39,6 +39,9 @@ Commit exactly one version file per engine you use. A `.terraform-version` file 
 **Bad:** Every developer installs whatever `apt` or Homebrew served this month, and bugs appear on one laptop only.
 
 **Good:** The repository pins the engine version, tenv or tfenv installs it on demand, and CI asserts the same version before it runs a single plan.
+
+> [!question]- Think first: Your laptop has Terraform 1.12 and CI has OpenTofu 1.9, and both run the same root. What file or tool keeps the engines aligned, and where does each engine read its version?
+> **Solution:** Commit a version file per engine — `.terraform-version` for Terraform and `.opentofu-version` for OpenTofu — and let tenv or tfenv install the pinned binary. Each engine reads its own file, so both files must exist and stay in the repository.
 
 Install the HashiCorp Terraform VS Code extension for HCL syntax highlighting, completion driven by provider schemas, and inline `terraform init` support. The extension improves editing speed, but it never replaces `terraform fmt` and `terraform validate` in CI.
 
@@ -90,6 +93,9 @@ Treat tier as a risk input, not a verdict. Community providers power legitimate 
 
 Private registries exist for exactly this governance reason. HCP Terraform and self-hosted mirrors let an organization publish vetted providers and modules internally, so teams consume approved versions instead of whatever the public registry served yesterday.
 
+> [!question]- Think first: A team wants to use a community provider for a niche Azure API. What extra due diligence should they perform, and what governance option keeps the estate on vetted versions?
+> **Solution:** Community providers are unverified, so inspect the source repository, check recent releases and maintenance activity, and test upgrades in a sandbox. A private registry mirroring vetted providers and modules lets teams consume approved versions instead of public latest releases.
+
 ## 4. Version constraint math
 
 Constraints look friendly and bite precisely. Master the operators, then master the one operator — the pessimistic operator `~>` — because it counts segments.
@@ -140,6 +146,9 @@ Multi-OS teams need one extra step. By default `init` records hashes only for th
 **Bad:** A developer runs `init -upgrade` on a Friday, commits only the `.tf` change, and CI resolves a different provider on Monday.
 
 **Good:** The lock file and the constraint change land in the same pull request, reviewers read the version diff, and CI runs with `-lockfile=readonly`.
+
+> [!question]- Think first: A pull request adds a new provider without regenerating `.terraform.lock.hcl`, and CI runs `terraform init -lockfile=readonly`. What happens, and why is that the intended behavior?
+> **Solution:** `init` fails because resolving the new provider would change the lock file, which readonly mode forbids. That gate forces the author to commit the resolved lock and hashes in the same reviewed pull request, so unreviewed provider versions cannot enter the pipeline.
 
 ## 6. `azurerm` 4.x anatomy
 
@@ -198,6 +207,9 @@ flowchart TD
 | 2. Service principal | Entra application registration with a client secret in `ARM_CLIENT_SECRET` | Legacy CI that cannot federate yet | Yes — a long-lived secret to rotate and guard | Works everywhere, weakest rung in CI |
 | 3. Managed identity | Azure-hosted identity issued to a VM, App Service, or pipeline runner with no secret | Workloads and runners deployed on Azure | No secret exists to store | Excellent inside Azure |
 | 4. OIDC federation | CI presents a short-lived OpenID Connect token; Entra exchanges it for access | GitHub Actions and Azure DevOps on hosted runners | No — tokens live for minutes | The production target |
+
+> [!question]- Think first: A team runs Terraform from a self-hosted GitHub Actions runner hosted on an Azure VM. Which rung can they use for that runner, and why is it better than a service-principal secret?
+> **Solution:** Rung 3, managed identity: Azure issues and rotates the identity for the Azure-hosted runner, so no secret is stored anywhere. A service principal still requires a long-lived client secret to create, store, and rotate.
 
 ### Rung 1: Azure CLI for humans
 
@@ -342,19 +354,90 @@ terraform plan
 - Climb the auth ladder deliberately: Azure CLI for humans, service principals only as a legacy bridge, managed identity on Azure, and OIDC federation for passwordless CI.
 - Your first deployment proves the whole loop: `init`, `validate`, plan to a saved file, apply that file, verify with an empty plan, and destroy through a reviewed plan.
 
-## Test yourself
+## Chapter exam
 
-1. Your laptop runs provider 4.44 while CI runs 4.20 against the same code. Which file or command discipline failed?
-   ✅ **Answer:** The committed `.terraform.lock.hcl` was ignored or not shared. Commit the lock file, honor it with plain `init`, and gate CI with `-lockfile=readonly` so selections cannot drift silently.
-2. Which `azurerm` constraint accepts 4.57.0 but rejects 5.0.0, and which accepts only 4.20.x patches?
-   ✅ **Answer:** `~> 4.0` accepts 4.57.0 and rejects 5.0.0, because the rightmost of two segments may rise. `~> 4.20.0` accepts only versions at least 4.20.0 and below 4.21.0.
-3. A pipeline fails with "features block is required" after a provider upgrade. What is missing?
-   ✅ **Answer:** The mandatory `features {}` block in the `azurerm` provider configuration. Add the empty block — with your `subscription_id` and top-level `resource_provider_registrations` — and re-run `init` and `validate`.
-4. Rank these for a hosted GitHub Actions production pipeline: stored service-principal secret, `az login` token, OIDC workload identity federation.
-   ✅ **Answer:** OIDC federation is strongest because it stores no secret and binds trust to repo and branch. The service principal works but stores a rotatable secret, and `az login` is for interactive human use only.
-5. A teammate on Windows cannot `init` from the committed lock file that works on macOS. What command fixes it?
-   ✅ **Answer:** `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64` for every platform in use, then commit the regenerated lock file.
-6. Your first lab applies cleanly, but next month the storage account name collides on a rebuild. Which design element prevented this, and how does it stay stable?
-   ✅ **Answer:** The `random_string` suffix makes the globally unique name collision-resistant, and state stores the suffix so later plans reuse it instead of minting a new name each run.
+Close your notes and AI chat before answering. Aim for at least **6/8** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+Your laptop runs provider 4.44 while CI runs 4.20 against the same code. Which file or command discipline failed?
+
+> [!success]- Show solution
+> **Answer:** The committed `.terraform.lock.hcl` was ignored or not shared. Commit the lock file, honor it with plain `init`, and gate CI with `-lockfile=readonly` so selections cannot drift silently.
+>
+> **Why:** Constraints define a range, while the lock file records the exact selected version and hashes; without it each machine resolves its own match.
+
+### Question 2
+
+Which `azurerm` constraint accepts 4.57.0 but rejects 5.0.0, and which accepts only 4.20.x patches?
+
+> [!success]- Show solution
+> **Answer:** `~> 4.0` accepts 4.57.0 and rejects 5.0.0, because the rightmost of two segments may rise. `~> 4.20.0` accepts only versions at least 4.20.0 and below 4.21.0.
+>
+> **Why:** With `~>`, only the rightmost written segment may increment, so the segment count changes the promise entirely.
+
+### Question 3
+
+A pipeline fails with "features block is required" after a provider upgrade. What is missing?
+
+> [!success]- Show solution
+> **Answer:** The mandatory `features {}` block in the `azurerm` provider configuration. Add the empty block — with your `subscription_id` and top-level `resource_provider_registrations` — and re-run `init` and `validate`.
+>
+> **Why:** Modern `azurerm` releases use `features {}` to opt into default provider behaviors and fail validation when the block is absent.
+
+### Question 4
+
+Rank these for a hosted GitHub Actions production pipeline: stored service-principal secret, `az login` token, OIDC workload identity federation.
+
+> [!success]- Show solution
+> **Answer:** OIDC federation is strongest because it stores no secret and binds trust to repo and branch. The service principal works but stores a rotatable secret, and `az login` is for interactive human use only.
+>
+> **Why:** The authentication ladder ranks rungs by how long a credential survives theft; OIDC tokens live for minutes, service-principal secrets live until rotated, and an interactive token is tied to a person.
+
+### Question 5
+
+A teammate on Windows cannot `init` from the committed lock file that works on macOS. What command fixes it?
+
+> [!success]- Show solution
+> **Answer:** `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64` for every platform in use, then commit the regenerated lock file.
+>
+> **Why:** `init` records provider hashes only for the platform that ran it, so a lock generated on macOS lacks the Windows hashes and fails readonly verification.
+
+### Question 6
+
+Your first lab applies cleanly, but next month the storage account name collides on a rebuild. Which design element prevented this, and how does it stay stable?
+
+> [!success]- Show solution
+> **Answer:** The `random_string` suffix makes the globally unique name collision-resistant, and state stores the suffix so later plans reuse it instead of minting a new name each run.
+>
+> **Why:** Azure storage account names share one global namespace; persisting the random value in state keeps plans idempotent while still giving each new lab root a unique name.
+
+### Question 7
+
+Write the `azurerm` provider block skeleton for a passwordless GitHub Actions pipeline using OIDC, including the mandatory pieces.
+
+> [!success]- Show solution
+> **Answer:** Configure `tenant_id`, `subscription_id`, `client_id`, `use_oidc = true`, and `features {}`:
+>
+> ```hcl
+> provider "azurerm" {
+>   tenant_id       = "00000000-0000-0000-0000-000000000000"
+>   subscription_id = "00000000-0000-0000-0000-000000000000"
+>   client_id       = "00000000-0000-0000-0000-000000000000"
+>   use_oidc        = true
+>   features {}
+> }
+> ```
+>
+> **Why:** `use_oidc` tells the provider to exchange the runner's short-lived OIDC token for Azure access, so no client secret is stored; `features {}` and the subscription identity remain mandatory in 4.x.
+
+### Question 8
+
+Your root creates a resource group and a storage account with `random_string`. A colleague deletes the local `terraform.tfstate` and runs `terraform apply` again. What happens and why?
+
+> [!success]- Show solution
+> **Answer:** Terraform forgets the prior suffix and resource IDs, generates a new random suffix, and targets a new storage account name while the existing resources become unmanaged orphans. The rebuild is not a clean replacement and leaves the original account behind.
+>
+> **Why:** State is the mapping between code addresses and real Azure IDs; losing it removes Terraform's memory of what exists, which is why production state lives in a locked remote backend.
 
 **Next chapter:** [[DevOps/Terraform/02_HCL_Language/01_HCL_Blocks_Resources_And_Data_Sources|4. HCL blocks, resources, and data sources]] opens the language itself — block anatomy, resource and data-source semantics, meta-arguments, and the reference rules that turn the workflow you just ran into precise, graph-aware code.

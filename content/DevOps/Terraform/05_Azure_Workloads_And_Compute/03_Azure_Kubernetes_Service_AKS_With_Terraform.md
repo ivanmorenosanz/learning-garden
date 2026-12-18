@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, aks, kubernetes, acr, workload-identity, devops, learning]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 5 and Ch. 11, pp. 314-335"
   - "Robert Hafner, Terraform in Depth, Ch. 10"
@@ -28,6 +28,9 @@ Three facts shape every Terraform decision in this note. First, deployment order
 The book chooses the Kubenet overlay network for its worked examples. Kubenet gives pods their own overlay network, so pod-to-pod security needs Kubernetes NetworkPolicies, because network security groups only govern the node network. Azure CNI instead assigns pods addresses from the virtual network, which changes your subnet sizing and your IP planning, so choose the mode before you size subnets.
 
 Subnets follow infrastructure boundaries in AKS, not application boundaries. One subnet for all node pools is the simplest start, but it limits scale and isolation as workloads grow. Segment subnets per node pool or workload class when isolation matters, and size them for the node and pod growth you actually expect.
+
+> [!question]- Think first: A team sizes one `/24` subnet for all AKS node pools using Azure CNI, expecting 250 pods. What did they forget, and how does Kubenet differ?
+> **Solution:** With Azure CNI, every pod consumes a real VNet address, so nodes plus pods quickly exhaust a `/24`; size subnets for both projected node and pod growth, or segment per node pool. Kubenet uses an overlay for pods and only assigns node addresses from the VNet, so NSGs cover nodes only and pod-to-pod security requires Kubernetes NetworkPolicies.
 
 ## 2. Azure Container Registry on the Premium tier
 
@@ -67,6 +70,9 @@ Mastering Ch. 11 deliberately uses `count` for these assignments and says the dr
 **Bad:** You enable the ACR admin account, store its password in pipeline secrets, and share it between developers, CI, and the cluster.
 
 **Good:** You disable the admin account, grant `AcrPush` to the CI identity, grant `AcrPull` to the kubelet identity, and let Entra ID authorize every push and pull.
+
+> [!question]- Think first: `azurerm_container_registry` fails validation with a name containing dashes. How does the chapter's expression build a valid name, and why does the registry disable the admin account?
+> **Solution:** ACR names must be globally unique and alphanumeric only, so `replace("acr${var.application_name}${var.environment_name}", "-", "")` strips dashes; add a random suffix if the compact name is taken. `admin_enabled = false` forces Entra ID role assignments (`AcrPush` for CI, `AcrPull` for the kubelet identity) instead of a shared admin password.
 
 ## 3. The cluster resource and its second resource group
 
@@ -152,6 +158,9 @@ The taint is the enforcement mechanism. `node_taints = ["workload=true:NoSchedul
 **Good:** You taint the user pool with `workload=true:NoSchedule`, add matching tolerations only to workload deployments, and keep system services on their reserved nodes.
 
 For ingress, remember the Azure difference from Mastering Ch. 8. On AWS, the NGINX ingress controller annotates the application load balancer into shape. On Azure, AKS can provision a basic load balancer or an Application Gateway behind `LoadBalancer` services, but when you front NGINX with an Application Gateway you provision the gateway yourself and forward traffic to NGINX yourself, or you adopt the Application Gateway Ingress Controller instead.
+
+> [!question]- Think first: Production workloads run in a `mode = "User"` node pool tainted `workload=true:NoSchedule`. A deployment with no toleration stays `Pending`. What must the deployment add, and why keep a separate user pool at all?
+> **Solution:** The deployment must carry a matching toleration for `workload=true:NoSchedule` (and typically a node selector for the `role = workload` label). A separate user pool with taints prevents tenant workloads from starving system components such as CoreDNS on the default pool.
 
 ## 5. Three managed identities, three different jobs
 
@@ -256,6 +265,9 @@ resource "kubernetes_service_account" "main" {
 ```
 
 In your deployment manifest, set the pod label `"azure.workload.identity/use" = "true"` and set `service_account_name` in the pod spec to the account above. Mastering Ch. 11 shows the same three-part pattern on AWS EKS in Ch. 8, where an IAM role, an OIDC provider, and a service account annotation play identical roles.
+
+> [!question]- Think first: The `kubelet_identity` block is written as `object_id = azurerm_user_assigned_identity.cluster_kubelet.object_id`, and plan fails. Which identity attribute does `object_id` map to, and which of the three identities is this?
+> **Solution:** The `kubelet_identity` block asks for `client_id`, `object_id`, and `user_assigned_identity_id`, while the user-assigned identity exports `client_id`, `principal_id`, and `id`. So map `object_id = ...principal_id` and `user_assigned_identity_id = ...id`; this is the kubelet identity that needs `AcrPull` on the registry.
 
 ## 6. Key Vault secrets through the CSI driver
 
@@ -386,19 +398,57 @@ Apply the boundary test whenever you reach for a `kubernetes_*` resource. If the
 - Deliver Key Vault values through `key_vault_secrets_provider` and a `SecretProviderClass`, so secret values never enter your manifests or Terraform state.
 - Split roots with `data "azurerm_kubernetes_cluster"` and let Terraform own cluster plus cloud glue while Helm, kubectl, or Argo CD own application deployments.
 
-## Test yourself
+## Chapter exam
 
-1. Your AKS cluster exists, but load balancers and disks land in a resource group with a generated name and no tags. Which attribute did you omit?
-   ✅ **Answer:** `node_resource_group`. AKS creates a second resource group for internal resources, so set the name deliberately beside the cluster resource group.
-2. Nodes join the cluster and pods stay `ImagePullBackOff` with authorization errors. Which identity or grant is missing?
-   ✅ **Answer:** The kubelet identity needs `AcrPull` on the container registry. Without it, kubelet authenticates to ACR with no permission to pull.
-3. The plan fails with an attribute error mapping the kubelet identity. You wrote `object_id = azurerm_user_assigned_identity.kubelet.object_id`. What is the correct mapping?
-   ✅ **Answer:** Use `object_id = azurerm_user_assigned_identity.kubelet.principal_id`, `client_id = ...client_id`, and `user_assigned_identity_id = ...id`, because the kubelet block renames the identity outputs.
-4. Pods run but calls to Key Vault return authentication failures after you enabled workload identity. Name the three pod-side pieces that must agree.
-   ✅ **Answer:** The federated credential subject `system:serviceaccount:<namespace>:<service-account>`, the `azure.workload.identity/client-id` annotation on that service account, and the pod's `azure.workload.identity/use = "true"` label with the matching `service_account_name`.
-5. A noisy tenant workload starves system pods on the default pool. How should production node pools be arranged?
-   ✅ **Answer:** Keep system services on the default pool and run workloads in a separate `azurerm_kubernetes_cluster_node_pool` with `mode = "User"` and `node_taints = ["workload=true:NoSchedule"]`, tolerating that taint only in workload deployments.
-6. A teammate proposes modeling every Deployment and Service in Terraform because the `kubernetes` provider exists. How do Mastering and Hafner resolve this?
-   ✅ **Answer:** Terraform, per Hafner Ch. 10, should own the cluster and the cloud-coupled glue such as service account federation and `SecretProviderClass`, while Helm, kubectl, or Argo CD own application deployments, which matches Mastering's narrow second-root usage.
+Close your notes and AI chat before answering. Aim for at least **6/7** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+Your AKS cluster deploys, but load balancers and managed disks appear in a generated `MC_...` resource group with no tags. Which attribute was omitted, and what is the fix?
+
+> [!success]- Show solution
+> `node_resource_group` was omitted, so AKS invented a name for the second resource group that holds internal resources. Set `node_resource_group` explicitly beside the cluster resource group so naming, tagging, and cost reporting stay coherent.
+
+### Question 2
+
+Nodes join the cluster, but pods stay in `ImagePullBackOff` with authorization errors pulling from ACR. Which identity and role assignment are missing?
+
+> [!success]- Show solution
+> The kubelet identity needs `AcrPull` scoped to the container registry, with `principal_id` set to the kubelet user-assigned identity's `principal_id`. Without that grant, image pulls fail authorization even though nodes are healthy.
+
+### Question 3
+
+Terraform plan fails while defining `kubelet_identity`. You wrote `object_id = azurerm_user_assigned_identity.kubelet.object_id`. What is the correct mapping for all three fields?
+
+> [!success]- Show solution
+> Map `client_id = azurerm_user_assigned_identity.kubelet.client_id`, `object_id = azurerm_user_assigned_identity.kubelet.principal_id`, and `user_assigned_identity_id = azurerm_user_assigned_identity.kubelet.id`, because the cluster block renames the identity outputs.
+
+### Question 4
+
+Workload identity is enabled, pods run, and calls to Key Vault fail authentication. Name the pieces that must match for federation to work, plus the RBAC role the workload identity needs.
+
+> [!success]- Show solution
+> The `azurerm_federated_identity_credential` subject `system:serviceaccount:<namespace>:<service-account>` must match the Kubernetes service account exactly; the service account needs the `azure.workload.identity/client-id` annotation with the identity's client ID; the pod needs the `azure.workload.identity/use = "true"` label and matching `service_account_name`; and the workload identity needs `Key Vault Secrets User` on the vault.
+
+### Question 5
+
+A noisy tenant workload starves CoreDNS on the default node pool. How should node pools be arranged, and what field repels unintended pods?
+
+> [!success]- Show solution
+> Keep system services on the default pool and run production workloads in a separate `azurerm_kubernetes_cluster_node_pool` with `mode = "User"`, `node_taints = ["workload=true:NoSchedule"]` (or a matching taint), and `node_labels` for scheduling. Only deployments with the matching toleration schedule onto the workload pool.
+
+### Question 6
+
+A colleague wants to model every Deployment, Service, and Ingress in Terraform because the `kubernetes` provider exists. How do the two-root design and Hafner's boundary answer this?
+
+> [!success]- Show solution
+> Root one owns Azure infrastructure (`azurerm`: VNet, ACR, AKS, node pools, identities, RBAC). Root two, reading the live cluster via `data "azurerm_kubernetes_cluster"`, narrowly owns cloud-coupled glue such as service account annotations, federated credentials, and `SecretProviderClass`. Application workloads belong to Helm, kubectl, or Argo CD.
+
+### Question 7
+
+You deploy a pod that reads `db-admin-password` from Key Vault. Explain why the `SecretProviderClass` pattern keeps the secret value out of Terraform state, and what two cluster/provider elements make it work.
+
+> [!success]- Show solution
+> `SecretProviderClass` declares only object names and identity wiring, never secret values, so Terraform state contains references only. The `key_vault_secrets_provider` add-on on the cluster (with `secret_rotation_enabled = true`) plus the Secrets Store CSI driver fetch current values at mount time using workload identity, which needs `Key Vault Secrets User`.
 
 **Next chapter:** [[DevOps/Terraform/05_Azure_Workloads_And_Compute/04_Azure_Serverless_App_Service_And_Zero_Downtime|Azure serverless, App Service, and zero downtime]] flips the deployment order once more, then gives you the safe-change patterns that keep live systems serving traffic while they change.

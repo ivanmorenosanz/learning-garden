@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, workflow, state]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 1-2 and Ch. 10"
   - "Robert Hafner, Terraform in Depth, Ch. 1-2 and Ch. 5-6"
@@ -66,6 +66,9 @@ Run `plan` before the group exists and Terraform proposes a create. Run it again
 > The exam describes Terraform as declarative and idempotent. Idempotent here means re-running `apply` with unchanged code converges to the same state instead of creating duplicates. A raw procedural script without state checks is the classic non-example.
 
 Hafner adds an honest caveat. Terraform's HCL is declarative at the resource level, but you can still write procedural-flavored logic inside provisioners and scripts. Treat that logic as a last resort, because it weakens the very reconciliation that makes Terraform safe.
+
+> [!question]- Think first: You add a second `azurerm_resource_group` block to a root that already manages one group, then run `terraform apply`. Why does Terraform create only the new group instead of duplicating the existing one?
+> **Solution:** State records the first group's address and real resource ID, so the plan compares desired code with state and reality and marks only the new block as `+`. A procedural script without memory would have no way to know the first group already exists.
 
 ## 2. The state triplet: code, state, and cloud reality
 
@@ -164,6 +167,9 @@ Each provider can expose several kinds of objects to Core. **Resources** manage 
 
 **Functions**, offered by providers built on recent framework versions (including `azurerm` 4.0), expose pure data transforms such as parsing an Azure resource ID. **Ephemeral resources** read short-lived values without storing them in state.
 
+> [!question]- Think first: A plan fails with `Unsupported argument` on a resource attribute. Should you suspect Terraform Core or the provider plugin, and why?
+> **Solution:** Suspect the provider plugin. Resource attributes are provider vocabulary passed over gRPC to Core, so check the provider's documentation and version for that resource before considering Core behavior.
+
 ## 4. The core workflow, step by step
 
 The Associate (003) objectives name this sequence the core workflow: write, then plan, then apply. In daily CLI practice you run six verbs in a disciplined order.
@@ -189,6 +195,9 @@ terraform apply tfplan
 ```
 
 Conditions matter inside the sequence. If you changed provider or backend configuration, you re-run `init` before anything else. If you only edited a resource attribute, you may go straight to `plan`, but running `fmt -check` and `validate` costs almost nothing.
+
+> [!question]- Think first: You only renamed a variable in a `.tf` file and want the fastest safe loop before `plan`. Which commands do you run, and what does `validate` still not prove?
+> **Solution:** Run `terraform fmt -check` and `terraform validate`, then `terraform plan`. `validate` checks syntax and internal references only; it does not call Azure, confirm values exist, or prove quotas allow your sizes.
 
 `terraform destroy` is `plan -destroy` followed by applying that destroy plan. Preview it with `terraform plan -destroy` whenever the target matters, confirm you are in the right directory and workspace, and remember that destroy is irreversible for most resources.
 
@@ -279,6 +288,9 @@ Save plans with care in a second sense. Saved plans contain the same sensitive v
 
 If you need to inspect a saved plan programmatically, run `terraform show -json tfplan` and pipe the JSON to your policy or review tooling. If the current directory has moved on, `apply` of a stale saved plan fails by design — re-plan, re-review, and apply the fresh file instead of forcing the old one.
 
+> [!question]- Think first: A saved plan from yesterday is applied today after a teammate merged new HCL, and the apply fails. Was the saved plan tampered with, and what should happen next?
+> **Solution:** No. The saved plan freezes the configuration and state it was computed from, so a stale plan fails by design when the directory has moved on. Re-plan from the new code, review that fresh plan, and apply the new file.
+
 ## 7. Brikman's Golden Rule of Terraform
 
 Brikman Ch. 10 closes the workflow story with the rule that governs team behavior:
@@ -308,19 +320,80 @@ The rule has three corollaries worth memorizing:
 - A valid plan can still fail at apply time, so you keep names unique, operations idempotent, and retries harmless.
 - Brikman's Golden Rule makes `main` a 1:1 map of production, verified by an empty plan in every live root.
 
-## Test yourself
+## Chapter exam
 
-1. A bash script creates ten servers, and you edit it to create fifteen and re-run it. Why does this fail, and what does Terraform do differently?
-   ✅ **Answer:** The script has no memory, so it creates fifteen new servers instead of five more. Terraform compares code with state and reality, so changing the count from 10 to 15 plans exactly five creates.
-2. A portal edit changed a storage account tag, and your next plan wants to revert it. Which triplet members disagree, and what are your two honest options?
-   ✅ **Answer:** State and reality disagree because Azure moved without code moving. You either encode the tag change in code or deliberately apply the revert — both are decisions, never accidents.
-3. Why can one Terraform root mix `azurerm`, `random`, and `kubernetes` resources without three engines?
-   ✅ **Answer:** Terraform Core is cloud-agnostic and orchestrates provider plugins over gRPC. Each provider binary carries its own cloud knowledge while Core owns graph, state, and ordering.
-4. Your plan summary reads "Plan: 1 to add, 1 to change, 1 to destroy" with a `-/+` on a storage account. What happened?
-   ✅ **Answer:** One attribute forced replacement, shown as destroy-then-create, so that single resource accounts for the one destroy and the one add. The remaining `~` update is the one change — always read the per-resource blocks before approving.
-5. A pipeline runs `terraform plan -out=prod.tf` and later steps fail mysteriously during module loading. What went wrong?
-   ✅ **Answer:** The `.tf` suffix made Terraform treat the binary plan as configuration. Save plans without a `.tf` extension, such as `-out=tfplan`, then apply that exact file.
-6. A feature branch applies a network change to shared production state for two weeks. Which Golden Rule corollary does this break, and what is the correct flow?
-   ✅ **Answer:** Shared environments apply only from `main`. The branch should produce a speculative plan for review, merge through a pull request, and apply from `main` via the pipeline.
+Close your notes and AI chat before answering. Aim for at least **6/8** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A bash script creates ten servers, and you edit it to create fifteen and re-run it. Why does this fail, and what does Terraform do differently?
+
+> [!success]- Show solution
+> **Answer:** The script has no memory, so it creates fifteen new servers instead of five more. Terraform compares code with state and reality, so changing the count from 10 to 15 plans exactly five creates.
+>
+> **Why:** Declarative reconciliation adjusts the difference between desired and actual state, while procedural code only replays steps and duplicates what it cannot recognize.
+
+### Question 2
+
+A portal edit changed a storage account tag, and your next plan wants to revert it. Which triplet members disagree, and what are your two honest options?
+
+> [!success]- Show solution
+> **Answer:** State and reality disagree because Azure moved without code moving. You either encode the tag change in code or deliberately apply the revert — both are decisions, never accidents.
+>
+> **Why:** `plan` refreshes state from Azure, so it sees the hand edit as a diff against your declared code; ignoring the diff leaves the triplet inconsistent.
+
+### Question 3
+
+Why can one Terraform root mix `azurerm`, `random`, and `kubernetes` resources without three engines?
+
+> [!success]- Show solution
+> **Answer:** Terraform Core is cloud-agnostic and orchestrates provider plugins over gRPC. Each provider binary carries its own cloud knowledge while Core owns graph, state, and ordering.
+>
+> **Why:** Core speaks only the plugin protocol and state/plan lifecycle; each plugin translates resource blocks into its provider API, so new clouds are added as plugins rather than engines.
+
+### Question 4
+
+Your plan summary reads "Plan: 1 to add, 1 to change, 1 to destroy" with a `-/+` on a storage account. What happened?
+
+> [!success]- Show solution
+> **Answer:** One attribute forced replacement, shown as destroy-then-create, so that single resource accounts for the one destroy and the one add. The remaining `~` update is the one change — always read the per-resource blocks before approving.
+>
+> **Why:** Immutable Azure attributes such as a storage account name cannot be updated in place, so Terraform schedules a replacement and the summary counts both the destroy and the create.
+
+### Question 5
+
+A pipeline runs `terraform plan -out=prod.tf` and later steps fail mysteriously during module loading. What went wrong?
+
+> [!success]- Show solution
+> **Answer:** The `.tf` suffix made Terraform treat the binary plan as configuration. Save plans without a `.tf` extension, such as `-out=tfplan`, then apply that exact file.
+>
+> **Why:** Terraform loads every `.tf` file in the directory as HCL, so a binary plan with that extension corrupts later `init`, `fmt`, and `validate` runs.
+
+### Question 6
+
+A feature branch applies a network change to shared production state for two weeks. Which Golden Rule corollary does this break, and what is the correct flow?
+
+> [!success]- Show solution
+> **Answer:** Shared environments apply only from `main`. The branch should produce a speculative plan for review, merge through a pull request, and apply from `main` via the pipeline.
+>
+> **Why:** One state maps to one real world, so competing branches applying to the same state silently revert each other's intent on the next plan.
+
+### Question 7
+
+You run `terraform validate` in CI and it passes, but the pipeline fails during `plan` because the chosen VM size is unavailable in the region. Explain why `validate` did not catch this.
+
+> [!success]- Show solution
+> **Answer:** `validate` checks HCL syntax and internal references without calling Azure. `plan` refreshes state and queries the provider and cloud APIs, so it is the first step that detects unavailable values, quotas, or unknown names.
+>
+> **Why:** A green `validate` proves only that your code is structurally consistent; only a real plan against the target subscription exposes external constraints.
+
+### Question 8
+
+Write the CLI sequence that plans to a saved file, inspects it, and applies exactly that file. Why apply the file instead of a fresh `terraform apply`?
+
+> [!success]- Show solution
+> **Answer:** `terraform plan -out=tfplan`, then `terraform show tfplan`, then `terraform apply tfplan`. Applying the file guarantees that the plan you reviewed is the plan that executes.
+>
+> **Why:** A fresh `terraform apply` recomputes a plan and may silently include changes merged or drifted between review and execution, while the saved binary plan freezes the exact reviewed actions.
 
 **Next chapter:** [[DevOps/Terraform/01_Foundations/03_Setup_Providers_And_Azure_Auth|3. Setup, providers, and Azure auth]] installs and pins the toolchain, decodes version constraints and the lock file, dissects the `azurerm` provider, and climbs the four-rung Azure authentication ladder to your first real deployment.

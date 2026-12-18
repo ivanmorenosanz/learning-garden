@@ -1,7 +1,7 @@
 ---
 tags: [terraform, hcl, azure, iac, devops, learning]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - Robert Hafner, Terraform in Depth, Ch. 2 (HCL components and block anatomy)
   - Robert Glenn, Terraform at Scale, Ch. 4 (built-in fields and clean Terraform style)
@@ -84,6 +84,9 @@ locals {
 }
 ```
 
+> [!question]- Think first: Which block type would you use to declare a generated database password that must never be written to state?
+> **Solution:** Use an `ephemeral` resource block such as `ephemeral "random_password" "database"`. The `ephemeral` block type declares a short-lived value that exists only during the run and is never persisted to state or plan files, which is different from the `ephemeral = true` argument that merely flags a `variable` or `output`.
+
 ## 3. Arguments, nested subblocks, and computed attributes
 
 Inside any block body you will meet three kinds of names, and telling them apart explains most "unknown attribute" confusion in Azure configurations. You write an **argument** once as `name = value` to pass a value into the object. You write a **nested subblock** as a repeatable mini-block with its own arguments. A provider or Azure computes a **computed attribute** after creation, so you can read it but never set it.
@@ -113,6 +116,9 @@ resource "azurerm_network_security_group" "app" {
   }
 }
 ```
+
+> [!question]- Think first: In the network security group example above, why can you write `location = azurerm_resource_group.main.location` but never `id = "..."` inside the same resource?
+> **Solution:** `location` is an argument you supply, and referencing `azurerm_resource_group.main.location` reads an argument from another block, whereas `id` on the network security group is a computed attribute that Azure assigns after creation. Computed attributes are read-only, so assigning them fails validation and you must read them by reference instead.
 
 You cannot read a nested subblock back as if it were a plain argument in most cases, and you cannot assign to a computed attribute at all. When a plan shows `id = (known after apply)`, Terraform is telling you that the provider will learn that value from Azure during apply and then store it in state for later references.
 
@@ -196,6 +202,9 @@ provider "azurerm" {
 }
 ```
 
+> [!question]- Think first: You move the `resource "azurerm_subnet" "app"` block into `outputs.tf` while leaving the virtual network in `main.tf`. Does that change the order in which Terraform plans the two objects?
+> **Solution:** No. Terraform merges every `.tf` file in a module into one configuration and derives order from reference edges in the dependency graph, so the file split is a readability convention rather than an execution order. The subnet still depends on the virtual network only because its `virtual_network_name` references it.
+
 Clean HCL style comes from team standards and tooling, not from the parser, and `terraform fmt` keeps it uniform. Run `terraform fmt` to canonicalize indentation and alignment. Run `terraform fmt -check -recursive` in continuous integration so that unformatted code fails the build.
 
 Adopt these style rules from day one: snake_case for every local name, one argument per line, related arguments grouped with blank lines, and consistent placement of meta-arguments and `lifecycle` subblocks at the end of a block. `terraform fmt` aligns equals signs and fixes indentation, but it never reorders your arguments and never renames anything, so grouping remains your responsibility.
@@ -274,6 +283,9 @@ Plural data sources behave differently, because they return collections. A data 
 
 Data sources also participate in the graph through their arguments. If a data source's arguments reference a managed resource, Terraform defers the read until after that resource exists. Terraform shows those attributes as unknown during the first plan, and that behavior is correct rather than an error.
 
+> [!question]- Think first: A `data "azurerm_subnet" "app"` block references `azurerm_virtual_network.main.name`, and the virtual network does not exist yet. Does the first plan fail while Terraform tries to look up the subnet?
+> **Solution:** No. Because the data source's arguments reference a managed resource, Terraform defers the read until after that resource is created, so the lookup's attributes show as unknown in the first plan. That deferral is expected behavior, not an error.
+
 ## 6. Azure resource IDs and the mandatory `name`
 
 Every Azure object you manage has a fully qualified **resource ID**, and Terraform stores that ID in state as the `id` attribute of the corresponding resource. The ID is a structured path that encodes the subscription, resource group, provider namespace, resource type, and resource name, so it can be deconstructed at sight and fed directly to `import` blocks later.
@@ -331,13 +343,80 @@ resource "azurerm_virtual_network" "main" {
 - A `resource` block owns an Azure object's lifecycle, while a `data` block only reads an existing object and fails the plan when a singular lookup finds nothing.
 - Every Azure ID follows `/subscriptions/{id}/resourceGroups/{rg}/providers/{namespace}/{type}/{name}`, and almost every `azurerm` resource demands an explicit, convention-shaped `name` plus `tags`.
 
-## Test yourself
+## Chapter exam
 
-1. A module declares `data "azurerm_subnet" "app"` but no subnet with that name exists in the referenced virtual network, so what does the plan do? ✅ **The plan fails with a not-found error.** A singular data source cannot return null attributes for its references, so Terraform stops instead of guessing, unlike a plural data source that would return an empty list.
-2. You move the `azurerm_subnet.app` block above the `azurerm_virtual_network.main` block in `main.tf`, so will the next apply now try to create the subnet first? ✅ **No, the apply order is unchanged.** The subnet's `virtual_network_name` argument references the virtual network, and that reference edge, not file position, forces the virtual network to be created first.
-3. Which of these can you set inside a resource block: `id`, `name`, or a `security_rule` subblock? ✅ **Only `name` as an argument and `security_rule` as a subblock.** The `id` attribute is computed by Azure and stored in state, so you read it by reference and never assign it yourself.
-4. Your `data "azurerm_shared_image_version"` uses `name = "latest"` and a new gallery version was published last night, so why does the morning plan propose replacing production virtual machines? ✅ **Because resolve-at-plan-time means the data source now returns a different image ID.** That changed ID flows into `source_image_id`, and a changed image forces replacement unless you pin an explicit version.
-5. An exam option says `azurerm_subnet.app` is the Azure resource ID of your subnet, so what is wrong with that statement? ✅ **It confuses a Terraform address with an Azure ID.** `azurerm_subnet.app` addresses a block in configuration, while the Azure ID is the full `/subscriptions/.../providers/Microsoft.Network/virtualNetworks/.../subnets/...` path stored in state.
-6. A storage account name `st-shop-prod-euwe` fails at apply time even though the configuration validated, so what Azure rule did it break? ✅ **Storage account names must be globally unique and may contain only lowercase letters and digits, with no hyphens.** Deriving the name from a compact convention such as `stshopprodeuwe01` avoids the rejected characters entirely.
+Close your notes and AI chat before answering. Aim for at least **6/8** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A module declares `data "azurerm_subnet" "app"` but no subnet with that name exists in the referenced virtual network. What does the plan do, and how does a plural data source such as `azurerm_subnets` differ?
+
+> [!success]- Show solution
+> **Answer:** The plan fails with a not-found error.
+>
+> **Why:** A singular data source cannot return null attributes for the references that consume them, so Terraform stops instead of guessing. A plural data source returns an empty collection, which a `for` expression or a length check can handle gracefully.
+
+### Question 2
+
+You move the `azurerm_subnet.app` block above the `azurerm_virtual_network.main` block in `main.tf`. Will the next apply now try to create the subnet first?
+
+> [!success]- Show solution
+> **Answer:** No, the apply order is unchanged.
+>
+> **Why:** The subnet's `virtual_network_name` argument references the virtual network, and that reference edge in the dependency graph, not file position, forces the virtual network to be created first.
+
+### Question 3
+
+Which of these can you set inside a resource block: `id`, `name`, or a `security_rule` subblock?
+
+> [!success]- Show solution
+> **Answer:** Only `name` as an argument and `security_rule` as a nested subblock.
+>
+> **Why:** The `id` attribute is computed by Azure and stored in state, so you read it by reference and never assign it yourself. Arguments and nested subblocks are the values you supply.
+
+### Question 4
+
+Your `data "azurerm_shared_image_version"` uses `name = "latest"` and a new gallery version was published last night. Why does the morning plan propose replacing production virtual machines?
+
+> [!success]- Show solution
+> **Answer:** Because the data source resolves at plan time and now returns a different image ID.
+>
+> **Why:** That changed ID flows into `source_image_id`, and a changed image forces VM replacement unless you pin an explicit version such as `1.4.0` or gate upgrades behind a reviewed variable.
+
+### Question 5
+
+An exam option says `azurerm_subnet.app` is the Azure resource ID of your subnet. What is wrong with that statement?
+
+> [!success]- Show solution
+> **Answer:** It confuses a Terraform address with an Azure resource ID.
+>
+> **Why:** `azurerm_subnet.app` addresses a block in configuration, whereas the Azure resource ID is the full `/subscriptions/.../providers/Microsoft.Network/virtualNetworks/.../subnets/...` path that Azure assigns and Terraform stores in state.
+
+### Question 6
+
+A storage account name `st-shop-prod-euwe` fails at apply time even though the configuration validated. What Azure rule did it break?
+
+> [!success]- Show solution
+> **Answer:** Storage account names must be globally unique and may contain only lowercase letters and digits, with no hyphens.
+>
+> **Why:** The name is syntactically valid HCL, so validation passes, but Azure rejects the hyphenated name during the API call. Deriving the name from a compact convention such as `stshopprodeuwe01` avoids the rejected characters entirely.
+
+### Question 7
+
+Your CI pipeline passes a short-lived database password into a module, and the module also generates a bootstrap password that must exist only during a run. Which two Terraform 1.10 features keep each value out of state?
+
+> [!success]- Show solution
+> **Answer:** Declare the CI input with `ephemeral = true` (and `sensitive = true`), and declare the generated value with an `ephemeral` resource block such as `ephemeral "random_password" "bootstrap"`.
+>
+> **Why:** Both mark values as short-lived so Terraform uses them during the run without writing them to state or plan files. The variable argument flags an existing input, while the block type declares a whole generated ephemeral value.
+
+### Question 8
+
+Which of these four blocks is rejected for having the wrong number of labels: `terraform "core" { ... }`, `provider "azurerm" { ... }`, `variable "name" { ... }`, or `resource "azurerm_subnet" { ... }`?
+
+> [!success]- Show solution
+> **Answer:** `terraform "core" { ... }` and `resource "azurerm_subnet" { ... }` are rejected.
+>
+> **Why:** A `terraform` block takes no labels, and a `resource` block requires two labels: the provider type name and your local name. `provider` takes one local provider name and `variable` takes one variable name, so those two are valid.
 
 **Next chapter:** You will learn how values enter those blocks in the first place in [[DevOps/Terraform/02_HCL_Language/02_Variables_Types_Locals_And_Outputs|Variables, types, locals, and outputs]], where typed inputs, defaults, validation, and the exact precedence ladder turn raw configuration into a governed module contract.

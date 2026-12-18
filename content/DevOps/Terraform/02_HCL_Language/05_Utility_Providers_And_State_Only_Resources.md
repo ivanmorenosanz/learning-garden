@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, hcl, utility-providers, state-only, random, time, tls, terraform-data]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Mastering Terraform (Tinderholt), Ch. 3 — Leveraging HashiCorp Utility Providers (random, time, external, http, local, archive, tls, cloudinit)"
   - "Terraform in Depth (Hafner), Ch. 6 — state-only resources, random, time, null, terraform_data; Ch. 10 — external and local providers"
@@ -98,6 +98,9 @@ flowchart LR
 
 Use the table as your checklist: if a second evaluation changes the value, store the value in a state-only resource instead of calling a function in an argument.
 
+> [!question]- Think first: Why does putting `uuid()` into a resource name argument create a perpetual diff, and what should replace it?
+> **Solution:** `uuid()` is impure and returns a new value on every evaluation, so every plan sees a change. Replace it with a state-only resource such as `random_string` or `random_id` with `keepers`, so the value is generated once and stored in state until a keeper changes.
+
 ## 2. The random provider: unique names and generated passwords
 
 The `random` provider generates values once and persists them in state, regenerating only when an input changes or when you replace the resource. Most of its resources expose the result as `result` (the pet generator uses `id`), and most accept a `keepers` map: if any keeper value changes, Terraform recreates the resource and generates a fresh result. Keepers are your deliberate regeneration switch, for example when a resource group is recreated and the old suffix must not be reused.
@@ -185,6 +188,9 @@ resource "azurerm_key_vault_secret" "database_password" {
 
 **Good:** You gate the secret on a `time_sleep` that depends on the assignment, so the graph itself encodes the propagation wait. Use the smallest delay that your measurements justify, and remove the sleep when you move secrets into a later apply layer where propagation has already completed.
 
+> [!question]- Think first: A Key Vault secret write fails intermittently with `403` right after its role assignment is created. What graph pattern fixes the race?
+> **Solution:** Insert a `time_sleep` that depends on the role assignment and gate the secret on the `time_sleep`, so the dependency graph encodes the Entra ID propagation wait. Keep the delay as small as your measurements justify and remove it once secrets move to a later apply layer.
+
 ## 4. The tls provider: SSH keys and certificates that live in state
 
 The `tls` provider performs cryptography locally, without any network call, which is why Hafner uses it to build a miniature certificate authority: generate a key, create a certificate signing request, then sign certificates with `tls_self_signed_cert` or `tls_locally_signed_cert`. On Azure the everyday uses are narrower: an RSA or ED25519 keypair whose public key becomes a Linux VM `admin_ssh_key`, and lab-grade self-signed certificates for internal endpoints. Prefer a real certificate authority for production workloads, and use `tls` where *Mastering Terraform* recommends it most comfortably, in short-lived dev and lab environments.
@@ -248,6 +254,9 @@ resource "local_file" "ansible_inventory" {
 ```
 
 Two details repay attention. First, the data sources expose precomputed encodings and hashes (`content_base64`, `content_sha256`, `content_md5`, and related attributes), and `local_sensitive_file` marks content sensitive for key material. Second, since Terraform 1.8, providers can ship their own functions, and the `local` provider ships `provider::local::direxists()` as the directory counterpart to the long-standing `fileexists()` function, so you can guard a generated-file workflow with it when a directory may not exist on a fresh runner.
+
+> [!question]- Think first: A generated inventory file must be consumed later in the same apply. Why does `file()` fail the job while a `local_file` resource succeeds?
+> **Solution:** Functions such as `file()` do not participate in the dependency graph, so they cannot rely on a file created earlier in the run. The `local_file` resource creates a graph node with explicit ordering, so the consuming step waits until the file exists.
 
 ## 6. The archive, http, and cloudinit providers: packaging, asking, and booting
 
@@ -371,6 +380,9 @@ resource "azurerm_linux_virtual_machine" "app" {
 }
 ```
 
+> [!question]- Think first: Why can't `replace_triggered_by` point at `local.size_family` directly, and what is the bridge?
+> **Solution:** The lifecycle argument accepts only resource references and attributes, never variables or locals, so wrap the local in a `terraform_data` resource with `triggers_replace` and point `replace_triggered_by` at `terraform_data.size_family.output`. That gives the computed local a resource identity the lifecycle rule can observe.
+
 Treat `terraform_data` with provisioners as a last resort, exactly as both books treat `null_resource`. A `terraform_data` with a `local-exec` or `remote-exec` provisioner is legitimate for a one-off registration step, but the durable alternatives are first-boot cloud-init, immutable images, and cloud APIs. If you find three provisioners in one module, stop and redesign the handoff instead of adding a fourth trigger.
 
 > [!warning] Production and exam trap
@@ -388,13 +400,80 @@ Treat `terraform_data` with provisioners as a last resort, exactly as both books
 - Package Function Apps with `data "archive_file"`, query simple endpoints with `data "http"`, and configure first boot with `data "cloudinit_config"`.
 - Reserve `data "external"` for JSON stdin/stdout wrappers around tools with no provider, and prefer `terraform_data` with `triggers_replace` over legacy `null_resource`.
 
-## Test yourself
+## Chapter exam
 
-1. A tag set to `timestamp()` shows a diff on every plan. Why, and what is the fix if the tag must record creation time? ✅ **Because `timestamp()` is impure and returns a new value per evaluation; record the moment once with `time_static` (or `time_offset`) and reference its stored `rfc3339` instead.**
-2. Your storage account name collides across subscriptions. Which resource and arguments fix it, and when does the suffix change? ✅ **`random_string` with `lower`/`numeric` enabled, `special = false`, and a `keepers` map; the suffix regenerates only when a keeper changes or the resource is replaced.**
-3. A Key Vault secret write fails intermittently with `403` right after its role assignment is created. What graph pattern fixes the race? ✅ **Insert `time_sleep` with `depends_on = [azurerm_role_assignment...]` and gate the secret with `depends_on = [time_sleep...]`, absorbing Entra ID propagation delay inside the graph.**
-4. Why is `tls_private_key` acceptable in a lab but sensitive in production? ✅ **The private key is stored in state in plaintext even after you copy it to Key Vault; production needs a secured backend and ideally keys generated outside Terraform.**
-5. A generated inventory file must be consumed later in the same apply. Why does `file()` fail the job when `local_file` succeeds? ✅ **Functions do not participate in the dependency graph, so `file()` cannot rely on a file created earlier in the run; the `local_file` resource creates a graph node with explicit ordering.**
-6. You need to replace a VM whenever a computed local changes size family. Why can't `replace_triggered_by` point at the local, and what is the bridge? ✅ **The lifecycle argument accepts only resource references or attributes; wrap the local in `terraform_data` with `triggers_replace` and point `replace_triggered_by` at `terraform_data.<name>.output`.**
+Close your notes and AI chat before answering. Aim for at least **6/8** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A tag set to `timestamp()` shows a diff on every plan. Why, and what is the fix if the tag must record creation time?
+
+> [!success]- Show solution
+> **Answer:** Because `timestamp()` is impure and returns a new value on every evaluation.
+>
+> **Why:** Record the moment once with `time_static` (or `time_offset`) and reference its stored `rfc3339` value, so later plans read the persisted value and compare equal.
+
+### Question 2
+
+Your storage account name collides across subscriptions. Which resource and arguments fix it, and when does the suffix change?
+
+> [!success]- Show solution
+> **Answer:** Use `random_string` with `lower` and `numeric` enabled, `special = false`, and a `keepers` map.
+>
+> **Why:** The suffix is generated once and stored in state, and it regenerates only when a keeper value changes or the resource is replaced. Singular alphanumeric suffixes also satisfy Azure's naming rules.
+
+### Question 3
+
+A Key Vault secret write fails intermittently with `403` right after its role assignment is created. What graph pattern fixes the race?
+
+> [!success]- Show solution
+> **Answer:** Insert `time_sleep` with `depends_on = [azurerm_role_assignment...]` and gate the secret with `depends_on = [time_sleep...]`.
+>
+> **Why:** That absorbs the Entra ID propagation delay inside the dependency graph, so the secret write waits for the assignment to take effect instead of racing it.
+
+### Question 4
+
+Why is `tls_private_key` acceptable in a lab but sensitive in production?
+
+> [!success]- Show solution
+> **Answer:** The private key is stored in state in plaintext even after you copy it to Key Vault.
+>
+> **Why:** Production needs a secured backend and ideally keys generated outside Terraform, because anyone who can read state can read the private key.
+
+### Question 5
+
+A generated inventory file must be consumed later in the same apply. Why does `file()` fail the job when `local_file` succeeds?
+
+> [!success]- Show solution
+> **Answer:** Functions do not participate in the dependency graph, so `file()` cannot rely on a file created earlier in the run.
+>
+> **Why:** The `local_file` resource creates a graph node with explicit ordering, so the consuming step waits until the file has been written.
+
+### Question 6
+
+You need to replace a VM whenever a computed local changes size family. Why can't `replace_triggered_by` point at the local, and what is the bridge?
+
+> [!success]- Show solution
+> **Answer:** The lifecycle argument accepts only resource references or attributes; wrap the local in `terraform_data` with `triggers_replace` and point `replace_triggered_by` at `terraform_data.<name>.output`.
+>
+> **Why:** The wrapper gives the computed local a resource identity the lifecycle rule can observe, so the replacement logic becomes expressible without moving logic into the VM resource.
+
+### Question 7
+
+You need a database password rotated every 90 days. Which resources and lifecycle link accomplish the rotation, and what limitation must the pipeline account for?
+
+> [!success]- Show solution
+> **Answer:** Use a `time_rotating` resource with `rotation_days = 90`, then tie the `random_password` to it through `keepers` or `replace_triggered_by` referencing the rotating resource's `id`.
+>
+> **Why:** When the rotating resource is replaced after 90 days, the dependent credential resource is recreated too. Terraform is not a scheduler, though, so nothing rotates until someone runs a plan and apply, which the pipeline schedule must guarantee.
+
+### Question 8
+
+What contract must an `external` data source's program satisfy on stdin and stdout, and what is the right escalation when shell logic outgrows a wrapper script?
+
+> [!success]- Show solution
+> **Answer:** The program receives a JSON query on stdin and must exit with code zero while printing one pure JSON object on stdout, sending any logging to stderr.
+>
+> **Why:** The `external` provider parses that stdout object into `result`, so stray output breaks the contract. When the computation grows beyond a script, the honest escalation is a custom provider written in Go, not a larger shell program.
 
 **Next chapter:** You can now iterate, transform, and persist side effects, but you have not yet seen how Terraform turns references into an execution order or how lifecycle rules override defaults. Continue to [[DevOps/Terraform/03_Engine_And_State/01_DAG_Dependencies_Lifecycle_And_Checks|DAG, dependencies, lifecycle, and checks]] to learn the engine these language features feed into.

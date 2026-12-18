@@ -1,7 +1,7 @@
 ---
 tags: [terraform, hcl, variables, azure, iac, devops, learning]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - Robert Glenn, Terraform at Scale, Ch. 2 (input variables, types, validation, and precedence pitfalls)
   - Robert Hafner, Terraform in Depth, Ch. 3 (types, optional object attributes, and validation)
@@ -92,6 +92,9 @@ The table below compresses the system into the distinctions you will actually ch
 | `tuple([...])` | fixed length, heterogeneous per position | index by fixed position | a frontend and backend CIDR pair |
 | `object({...})` | fixed named schema, heterogeneous | access by attribute `.name` | one VM or one App Service plan config |
 | `any` | unconstrained | inspect with `type()` when forced to use it | placeholder only, never a finished contract |
+
+> [!question]- Think first: You need one variable for Azure tags and another for subnet names that a `for_each` will iterate. Which narrowest type should you declare for each?
+> **Solution:** Use `map(string)` for tags, because they are named values that all share one element type, and `set(string)` for subnet names, because a set is unordered and deduplicated and is iterated rather than indexed. Choosing `list(string)` for the subnet names would force a `toset` conversion at every `for_each` and invite position-based mistakes.
 
 Glenn's warnings about types in *Terraform at Scale* deserve to be quoted as policy in any serious team. Overusing `any` defers every modeling decision to the worst possible moment, building one giant composite object forces callers to mirror a third-party module's internal validation in an unreadable mega-expression, and mixing essential fields with optional fields in that same object makes the essential data harder to see and easier to omit.
 
@@ -220,6 +223,9 @@ variable "allowed_subnet_cidrs" {
 }
 ```
 
+> [!question]- Think first: Since Terraform 1.9, can a `validation` block on `app_subnet_cidr` reference another variable such as `allowed_subnet_cidrs`?
+> **Solution:** Yes, provided the variable being validated appears somewhere in its own condition expression. That cross-variable ability lets you express rules such as "the subnet CIDR must be one of the allowed ranges" directly on the input contract instead of duplicating the check in a resource precondition.
+
 The `error_message` must read as a complete sentence that starts with a capital letter and ends with a period or a question mark, and it should be written for the module consumer who must fix the value. Teams that write terse codes such as `"invalid"` force every caller into guesswork, while a full sentence such as the examples above tells the caller exactly what to change.
 
 > [!warning] Exam trap
@@ -246,6 +252,9 @@ flowchart TD
 | 4 | `terraform.tfvars.json` | overrides tier 3 when both files exist |
 | 5 | `*.auto.tfvars` and `*.auto.tfvars.json` | lexical filename order, later file wins |
 | 6 | `-var` and `-var-file` command-line options | order given on the command line, last one wins |
+
+> [!question]- Think first: A variable has `default = "dev"`, `TF_VAR_environment=prod`, a `terraform.tfvars` that sets `environment = "stage"`, and `-var environment=qa` on the command line. Which value wins, and where does `terraform.tfvars.json` rank?
+> **Solution:** `-var environment=qa` wins because command-line options sit at tier 6, the top of the ladder. `terraform.tfvars.json` ranks at tier 4, above `terraform.tfvars` and `TF_VAR_*` but below every `*.auto.tfvars` file and every command-line option.
 
 Consider a concrete auth-shadowing failure that wastes real hours. You export `TF_VAR_subscription_id` with the production subscription GUID and run `terraform plan`, yet Terraform authenticates against your old development subscription and then fails with permission errors on `kv-shop-prod-euwe`.
 
@@ -316,6 +325,9 @@ output "key_vault_uri" {
 }
 ```
 
+> [!question]- Think first: Can an `output` block declare a `postcondition` to verify its own value, or only a `precondition`?
+> **Solution:** Only a `precondition`, because the output value already exists by the time the output is evaluated. Use the precondition to assert an invariant such as an HTTPS URI at the exact boundary where another team consumes the value.
+
 An output can also carry `depends_on`, which creates an explicit ordering edge for values that carry no natural attribute dependency. The canonical case is a whole-module output consumed by a sibling module, where Terraform must not read the producing module's values before that module has finished applying.
 
 > [!tip] Expert corner
@@ -342,13 +354,80 @@ terraform output -json app_subnet_id
 - Precedence runs from lowest to highest as `default`, then `TF_VAR_*`, then `terraform.tfvars`, then `terraform.tfvars.json`, then `*.auto.tfvars` in lexical order, then `-var` and `-var-file` in command-line order.
 - Locals decompose logic into named, inspectable values, while outputs with `description`, `sensitive`, `precondition`, and `depends_on` form the stable contract other modules and pipelines consume.
 
-## Test yourself
+## Chapter exam
 
-1. A caller passes an object with an extra `debug_mode` key into your `object({ name = string, size = string })` variable, so what happens to that extra key? ✅ **Terraform drops the unknown key silently.** Object types have a fixed schema and excess attributes supplied by the caller are discarded, which is why precise object modeling matters more than permissive `any` modeling.
-2. You mark a password variable `sensitive = true` and a teammate later reads the raw state file, so is the password protected? ✅ **No, it is stored in plain text in state.** Sensitivity only masks console output, so backend encryption and tight access control, not the flag, are your real protections.
-3. `TF_VAR_subscription_id` points at production, yet the plan still targets development and fails on Key Vault permissions, so what is the most likely cause? ✅ **A higher-tier source is shadowing the environment variable.** A leftover `terraform.tfvars` or `*.auto.tfvars` file outranks `TF_VAR_*` in the six-tier ladder, so list the variable files before you touch any credentials.
-4. Your virtual machine object needs `patch_mode` to default to `"AutomaticByPlatform"` when callers omit it, so which type expression achieves that? ✅ **Use `optional(string, "AutomaticByPlatform")` for that attribute.** The two-argument form supplies a concrete fallback, while plain `optional(string)` would leave the attribute `null` and push null handling into your locals.
-5. A child module output is sensitive and you re-export it from the root without `sensitive = true`, so what breaks? ✅ **The root output must also be declared sensitive.** Sensitivity propagates across module boundaries, and omitting it at any hop either errors or prints the secret in plain console output.
-6. Which command prints exactly one string output for use in a shell script, and what is its caveat? ✅ **Use `terraform output -raw <name>`.** It is shell-friendly for string, number, and boolean outputs, but it prints sensitive values in plain text, so it belongs only in trusted pipelines.
+Close your notes and AI chat before answering. Aim for at least **6/8** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A caller passes an object with an extra `debug_mode` key into your `object({ name = string, size = string })` variable. What happens to that extra key?
+
+> [!success]- Show solution
+> **Answer:** Terraform drops the unknown key silently.
+>
+> **Why:** Object types have a fixed schema, and excess attributes supplied by the caller are discarded, which is why precise object modeling matters more than permissive `any` modeling. If the caller needed `debug_mode` to take effect, it must be declared in the type.
+
+### Question 2
+
+You mark a password variable `sensitive = true` and a teammate later reads the raw state file. Is the password protected?
+
+> [!success]- Show solution
+> **Answer:** No, it is stored in plain text in state.
+>
+> **Why:** Sensitivity only masks console output and does not encrypt state, so backend encryption and tight access control, not the flag, are your real protections.
+
+### Question 3
+
+`TF_VAR_subscription_id` points at production, yet the plan still targets development and fails on Key Vault permissions. What is the most likely cause?
+
+> [!success]- Show solution
+> **Answer:** A higher-tier source is shadowing the environment variable.
+>
+> **Why:** A leftover `terraform.tfvars` or `*.auto.tfvars` file outranks `TF_VAR_*` in the six-tier ladder, so list the variable files in the directory before you rotate credentials or touch role assignments.
+
+### Question 4
+
+Your virtual machine object needs `patch_mode` to default to `"AutomaticByPlatform"` when callers omit the attribute. Which type expression achieves that?
+
+> [!success]- Show solution
+> **Answer:** Use `optional(string, "AutomaticByPlatform")` for that attribute.
+>
+> **Why:** The two-argument form supplies a concrete fallback when the caller omits the attribute, while plain `optional(string)` leaves the attribute `null` and pushes null handling into your locals.
+
+### Question 5
+
+A child module output is sensitive and you re-export it from the root without `sensitive = true`. What breaks?
+
+> [!success]- Show solution
+> **Answer:** The root output must also be declared sensitive.
+>
+> **Why:** Sensitivity propagates across module boundaries, so omitting it at any hop either fails validation or prints the secret in plain console output depending on the Terraform version.
+
+### Question 6
+
+Which command prints exactly one string output for use in a shell script, and what is its caveat?
+
+> [!success]- Show solution
+> **Answer:** Use `terraform output -raw <name>`.
+>
+> **Why:** It is shell-friendly for string, number, and boolean outputs, but it prints sensitive values in plain text, so it belongs only in trusted pipelines and never in shared logs or committed output.
+
+### Question 7
+
+Your module validates `storage_account_name` so a hyphenated or uppercase name fails before any Azure call. Which `validation` block condition and message satisfy the rule?
+
+> [!success]- Show solution
+> **Answer:** Use `condition = can(regex("^[a-z0-9]{3,24}$", var.storage_account_name))` with a full-sentence `error_message` such as `"The storage_account_name must be 3 to 24 lowercase letters or digits with no hyphens."`
+>
+> **Why:** `can()` turns the regex evaluation into a boolean, and the validation runs at plan time before any Azure API call, so a malformed name fails cheaply and names the exact input to fix.
+
+### Question 8
+
+Why should a fixed value shared by every caller live in a `locals` block rather than a `variable` default?
+
+> [!success]- Show solution
+> **Answer:** Because any caller can override a variable default through a variable file or `-var`.
+>
+> **Why:** A default is the lowest-precedence tier in the six-tier ladder, not a constant, so a value that must be identical for every consumer belongs in `locals`, where no caller input can reach it.
 
 **Next chapter:** You will put those values to work inside blocks in [[DevOps/Terraform/02_HCL_Language/03_Expressions_Templates_And_Functions|Expressions, templates, and functions]], where operators, conditionals, string templates, and the full built-in function catalog turn typed inputs into concrete Azure configuration.

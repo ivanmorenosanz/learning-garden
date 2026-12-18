@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, state, backend, azurerm, blob-storage, locking, encryption]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Terraform in Depth (Hafner), Ch. 6 — why state exists, the three storage bars, state JSON anatomy, backends, partial configuration, cloud block, and migration"
   - "Terraform: Up and Running (Brikman), Ch. 3 — remote backends, locking, encryption, and the bootstrap problem; Ch. 6 — secrets in state and plan files"
@@ -29,6 +29,9 @@ You left the previous note controlling execution order. Every plan you reviewed,
 State solves an identity problem that naming conventions cannot. Azure resources carry immutable IDs assigned by the platform, and not every resource type is reliably searchable by tags or names at the speed and completeness a plan requires, so Terraform stores the authoritative linkage — code address to real object ID — in state instead of rediscovering it by guessing. That single decision buys three things Hafner calls out: **correct targeting** (updates and deletes hit the exact object Terraform created, even after renames in Azure), **performance** (steady-state plans read stored attributes instead of re-querying every API for every resource), and **simpler engine logic** (the diff between configuration and stored attributes is computed locally, with refresh narrowing the gap to reality).
 
 State also carries resources that exist nowhere in the cloud. The `random`, `time`, `tls`, and `terraform_data` resources from Theme 2 have no Azure object at all; their entire existence is a generated password, a recorded timestamp, or a trigger value persisted in state. Delete that state and you do not merely lose track of infrastructure — you lose the passwords, keys, and timestamps themselves, which is why state-only resources make backend hygiene non-negotiable even in small stacks. Glenn formalizes the relationship as the **state triplet**: codebase, state object in the backend, and running resources must agree, and every recovery procedure in this theme is ultimately "restore triplet agreement, then verify with a no-change plan."
+
+> [!question]- Think first: You delete the state file for a stack that includes a `random_password`. Azure resources survive, but what else is permanently lost?
+> **Solution:** The generated password stored only in state — state-only resources like `random_password`, `time`, `tls`, and `terraform_data` exist nowhere in Azure, so losing state loses the secret and any persisted timestamps or triggers, not just the code-to-ID mapping.
 
 ## 2. The three bars every backend must clear
 
@@ -105,6 +108,9 @@ State is a single JSON document per root module, and reading it once teaches you
   ]
 }
 ```
+
+> [!question]- Think first: `sensitive = true` is set on an output, yet the secret still appears in `terraform state show`. Why, and is there a state edit that fixes it?
+> **Solution:** State stores the live `value` in plaintext for every output and every attribute; `sensitive = true` only masks CLI console output. The defense is backend encryption plus restricted access, not scrubbing JSON by hand — hand edits break `serial` and `lineage` invariants.
 
 Six fields carry the semantics. `version: 4` is the state-format schema version, upgraded transparently by newer releases (Hafner's copy reads 1.5.4 as the writer; the format version is what matters, not the writer). `terraform_version` records which release wrote the file and is informational only. **`serial`** increments by one on every save and acts as the overwrite guard: `terraform state push` refuses a file whose serial is not newer than the backend's, so stale copies cannot silently rewind history (the documented manual-edit trick bumps the serial by one to pass that check deliberately). **`lineage`** is a UUID minted at first `init` that never changes; it identifies one state family, and `state push` refuses lineage mismatches, which stops you from pushing one project's state over another's by accident.
 
@@ -205,6 +211,9 @@ resource "azurerm_role_assignment" "tfstate_pipeline" {
 
 **Bad:** Committing a storage account `access_key` in the backend block and rotating it by hand when a laptop is lost. **Good:** `use_azuread_auth = true` with `use_oidc = true`, `shared_access_key_enabled = false` on the account, and a container-scoped Storage Blob Data Contributor assignment for the pipeline identity. The key never exists, so it never leaks, and Entra ID conditional access and audit logging govern every state read.
 
+> [!question]- Think first: A security review asks why the `azurerm` backend block has no access key and why storage account key auth is disabled. What three settings make that work?
+> **Solution:** `use_azuread_auth = true` routes backend access through Entra ID, `use_oidc = true` exchanges a short-lived federated token for it, and `shared_access_key_enabled = false` removes key authentication at the account. The pipeline identity gets only a container-scoped Storage Blob Data Contributor assignment.
+
 ## 5. Bootstrap, partial configuration, and migration
 
 The backend itself faces a chicken-and-egg problem: the storage account and container that will hold state must exist before any `backend "azurerm"` block can use them, yet that storage infrastructure is itself Terraform-managed. The standard answer is a small **bootstrap root** — Brikman's `global/` folder — that runs with local state (or a temporary backend) precisely once to create the state resource group, storage account, container, versioning, soft delete, locks, and RBAC assignments. You then migrate the real roots onto the new backend and keep the bootstrap root's local state file protected like any other state (ideally migrated into the backend it created, under its own key).
@@ -246,6 +255,9 @@ Only after the storage posture verifies does migration begin, and migration alwa
 terraform init -migrate-state   # copy current state to the new azurerm backend
 terraform plan                  # must report: No changes.
 ```
+
+> [!question]- Think first: A root must move to a different backend while keeping its resources tracked, and its committed backend block is empty. How are the coordinates supplied, and which `init` flag copies state?
+> **Solution:** Commit `backend "azurerm" {}` — backend blocks forbid `var.*` because they run at `init` — and pass coordinates via `-backend-config` flags or a `*.tfbackend` file; `terraform init -migrate-state` copies state, verified by a `No changes.` plan. `-reconfigure` would adopt the backend with empty state instead.
 
 Partial configuration has two hard rules the exam loves. First, **a `backend` block forbids `var.*`, `local.*`, and data references**, because the backend is configured during `init` before variables are evaluated — the empty-block-plus-`-backend-config` pattern exists precisely to work around that constraint. Second, **`backend {}` XOR `cloud {}`**: a configuration carries exactly one backend, and the HCP Terraform `cloud` block (which replaces plan/apply with remote runs, not just storage) is mutually exclusive with every `backend` block (including `backend "azurerm"` and `backend "local"`). Hafner adds the practical corollary: prefer `-backend-config` files over inline `key=value` strings, because inline secrets land in shell history.
 
@@ -306,13 +318,62 @@ Read the block carefully before you adopt it. The `key_provider` derives key mat
 - `backend {}` and `cloud {}` are mutually exclusive; `-migrate-state` copies state to a new backend while `-reconfigure` starts fresh.
 - Client-side `encryption {}` blocks are OpenTofu-only and break Terraform portability; Terraform's answer remains encrypted, RBAC-locked backends.
 
-## Test yourself
+## Chapter exam
 
-1. Why does Terraform need state at all if Azure resources have names and tags? ✅ **Names and tags are neither unique nor reliably searchable across all resource types; state stores the authoritative code-address-to-real-ID mapping (plus last-known attributes), which enables exact targeting, fast steady-state plans, and state-only resources like generated passwords.**
-2. `terraform state push` refuses your file citing serial. What changed, and what is the deliberate override? ✅ **`serial` increments on every save and acts as an overwrite guard, so a file older than the backend's serial is refused; the documented manual-edit path bumps `serial` by one (with backup and JSON validation) instead of reaching for `-force`.**
-3. What are the four triangulation coordinates of `backend "azurerm"`, and what locks concurrent writers? ✅ **`resource_group_name`, `storage_account_name`, `container_name`, and `key`; writers serialize on a native Azure Blob lease — wait with `-lock-timeout`, release a dead owner's lease with `terraform force-unlock <LOCK_ID>`.**
-4. Why does the backend block forbid `var.*` references, and what pattern replaces them? ✅ **Backends are configured at `init` before variables evaluate, so references are illegal; commit an empty `backend "azurerm" {}` and pass coordinates via `-backend-config` flags or a `*.tfbackend` file.**
-5. Production config contains both a `cloud {}` block and `backend "azurerm" {}`. What happens? ✅ **Error: exactly one backend per configuration, and `cloud {}` (remote runs on HCP) is mutually exclusive with local backends; choose one integration style.**
-6. A colleague proposes an `encryption {}` block to satisfy a Terraform-only security review. What is wrong with the plan? ✅ **Client-side state encryption is OpenTofu-only; Terraform rejects the block, so the reviewable production answer under Terraform is encrypted, RBAC-only backend storage with short-lived Entra ID credentials.**
+Close your notes and AI chat before answering. Aim for at least **5/6** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+Why does Terraform need state at all if Azure resources have names and tags?
+
+> [!success]- Show solution
+> **Answer:** Names and tags are neither unique nor reliably searchable across all resource types; state stores the authoritative code-address-to-real-ID mapping (plus last-known attributes), which enables exact targeting, fast steady-state plans, and state-only resources like generated passwords.
+>
+> **Why:** Discovery by name is slow and ambiguous at scale; an immutable stored object ID keeps diffs deterministic and local.
+
+### Question 2
+
+`terraform state push` refuses your file citing serial. What changed, and what is the deliberate override?
+
+> [!success]- Show solution
+> **Answer:** `serial` increments on every save and acts as an overwrite guard, so a file older than the backend's serial is refused; the documented manual-edit path bumps `serial` by one (with backup and JSON validation) instead of reaching for `-force`.
+>
+> **Why:** The serial prevents a stale local copy from silently rewinding state history, and the documented override makes an intentional hand edit pass the same guard.
+
+### Question 3
+
+What are the four triangulation coordinates of `backend "azurerm"`, and what locks concurrent writers?
+
+> [!success]- Show solution
+> **Answer:** `resource_group_name`, `storage_account_name`, `container_name`, and `key`; writers serialize on a native Azure Blob lease — wait with `-lock-timeout`, release a dead owner's lease with `terraform force-unlock <LOCK_ID>`.
+>
+> **Why:** All four coordinates must match to identify one state blob, and the blob lease provides mutual exclusion with no side table to provision.
+
+### Question 4
+
+Why does the backend block forbid `var.*` references, and what pattern replaces them?
+
+> [!success]- Show solution
+> **Answer:** Backends are configured at `init` before variables evaluate, so references are illegal; commit an empty `backend "azurerm" {}` and pass coordinates via `-backend-config` flags or a `*.tfbackend` file.
+>
+> **Why:** Backend configuration runs during initialization, before the variable and data evaluation phases exist; partial configuration moves those values to `init` time.
+
+### Question 5
+
+Production config contains both a `cloud {}` block and `backend "azurerm" {}`. What happens?
+
+> [!success]- Show solution
+> **Answer:** Error: exactly one backend per configuration, and `cloud {}` (remote runs on HCP) is mutually exclusive with local backends; choose one integration style.
+>
+> **Why:** The `cloud` block replaces the local backend with HCP-managed remote runs, so the two backend declarations conflict at configuration validation.
+
+### Question 6
+
+A colleague proposes an `encryption {}` block to satisfy a Terraform-only security review. What is wrong with the plan?
+
+> [!success]- Show solution
+> **Answer:** Client-side state encryption is OpenTofu-only; Terraform rejects the block, so the reviewable production answer under Terraform is encrypted, RBAC-only backend storage with short-lived Entra ID credentials.
+>
+> **Why:** Naming `encryption {}` in Terraform configuration is an error, not a no-op, and the OpenTofu functionality breaks Terraform portability.
 
 **Next chapter:** You now know what one state file contains and how to store it safely — but a single state holding every environment and component of a serious estate becomes a blast-radius and locking liability. Continue to [[DevOps/Terraform/03_Engine_And_State/03_State_Isolation_Workspaces_And_Cross_State|State isolation, workspaces, and cross-state]] to learn how file layout, CLI workspaces, and HCP workspaces trade off, and how roots safely consume each other's outputs.

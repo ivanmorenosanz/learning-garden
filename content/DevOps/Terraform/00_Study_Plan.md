@@ -1,219 +1,224 @@
 ---
 tags: [terraform, azure, iac, devops, study-plan, learning]
 created: 2026-12-16
-updated: 2026-12-17
+updated: 2026-12-18
 source:
   - https://developer.hashicorp.com/terraform/docs
   - https://opentofu.org/docs/
-  - https://www.hashicorp.com/certification/terraform-associate
+  - https://registry.terraform.io/providers/hashicorp/azurerm/latest
   - https://learn.microsoft.com/en-us/azure/developer/terraform/
+  - https://www.hashicorp.com/certification/terraform-associate
 ---
 
-# 00 — Terraform study plan (10 weeks)
+# 00 — Terraform study plan (30 daily skills)
 
-> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Playbook: [[DevOps/Terraform/00_How_To_Learn_And_Progress|How to learn and track progress]]
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Labs: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|Hands-on Azure labs]] · Exam: [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|Practice exam]]
 
-**Goal:** You will go from never having run `terraform plan` to designing, testing, and shipping production-grade Azure infrastructure with Terraform or OpenTofu. You will finish with a layered, policy-checked stack in Git that you can explain and defend in an interview.
+**Goal:** Go from never having run `terraform plan` to designing, testing, and shipping production-grade Azure infrastructure with Terraform or OpenTofu. You will finish with a layered, policy-checked stack in Git that you can explain and defend in an interview.
 
-**Time budget:** Invest 6–8 hours per week for 10 weeks (about 60–80 hours total). If you already work in Azure and DevOps every week, you can compress the plan to 5–6 weeks by combining the day rows. If Azure identities and networking are new to you, take 12 weeks and repeat the lab in any week that feels rushed.
+**Time budget:** 45–90 minutes per day for 30 days, or a 25-minute busy-day sprint when life is loud. If Azure identities and networking are new to you, keep the daily order and repeat the lab rather than skipping a day.
 
 ## Before you start
 
-Complete every item below before your first `terraform apply`, because setup mistakes here waste billed hours later. If you have verified an item in a terminal, tick its box; do not tick a box merely because you installed the tool.
+Complete every item below before your first `terraform apply`. Tick a box only after you verify it in a terminal or portal, not merely because you installed something.
 
 - [ ] You have a dedicated sandbox Azure subscription, separate from production and personal subscriptions.
-- [ ] You have a cost budget with email alerts at a low threshold, and you know how to delete a resource group.
-- [ ] You have installed Azure CLI and signed in, and `az account show` shows your sandbox subscription as active.
-- [ ] `tenv` is installed, and Terraform `1.10`–`1.12+` (or OpenTofu) is pinned and selectable with `tenv use`.
-- [ ] You have installed VS Code with the HashiCorp Terraform extension, and HCL syntax highlighting plus `terraform fmt` on save work.
-- [ ] You have installed and configured Git, and you have a GitHub account with a private repository ready for your lab code.
-- [ ] You use a password manager with MFA on both your Azure and GitHub accounts.
-- [ ] You have blocked calendar time: either 2 × 3-hour sessions or 4 × 90-minute sessions per week.
+- [ ] You have a monthly cost budget with email alerts at a low threshold, and you know how to delete a resource group.
+- [ ] You have installed Azure CLI and signed in, and `az account show` lists your sandbox subscription as active.
+- [ ] You have installed `tenv`, and Terraform `1.10`–`1.12+` (or OpenTofu) is pinned and selectable with `tenv use`.
+- [ ] You have installed VS Code with the HashiCorp Terraform extension, and HCL highlighting plus `terraform fmt` on save work.
+- [ ] You have configured Git and created a private GitHub repository for your lab code.
+- [ ] You use a password manager with MFA enabled on both your Azure and GitHub accounts.
 
 > [!warning] Use a dedicated sandbox subscription
 > Do not learn in a production subscription, because a single mistaken `terraform destroy` can delete real workloads. Create or request a sandbox subscription (or a tightly scoped sandbox resource group if you cannot create subscriptions), set the budget alert first, and delete each lab resource group when you finish.
 
-## Weekly plan
+## How to run each day
 
-Work the weeks in order and meet the mastery check before you move on. State safety in Weeks 4–5 and policy checks in Week 9 protect every later week, so do not skip them to reach the workload chapters faster.
+Each day owns one small skill. Keep the order; the cold drill is the point of the day, not an optional extra.
 
-### Week 1 — Foundations and tools
+1. **Try the cold drill first (5–10 min):** write the HCL or predict the plan summary before opening the chapter, using `azurerm ~> 4.0` and Terraform `1.10`–`1.12+` semantics.
+2. **Read the chapter and answer its collapsed `Think first` checkpoints (20–30 min):** commit to an answer before opening the solution or the next note.
+3. **Complete the note's lab or HCL in your sandbox (20–40 min):** run `terraform fmt`, `validate`, `plan -out`, and `apply` from the saved plan; read the plan summary before you approve.
+4. **Take the chapter's hidden-solution `Chapter exam` closed-book (10 min):** mark each answer pass or fail, not "almost", and record misses in the weak-spot log.
+5. **Clean up and schedule (5 min):** run `terraform destroy` (then `az group delete` if needed), tick today's skill, and schedule reviews for D+1, D+3, D+7, and D+16.
 
-| Day | Focus | Deliverable |
-|---|---|---|
-| 1 | [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age\|IaC principles and the Cloud Age]] | Explain snowflake systems, drift, and immutable infrastructure with one Azure example each |
-| 2 | [[DevOps/Terraform/01_Foundations/02_Terraform_Workflow_And_Architecture\|Terraform workflow and architecture]] | Run `init`, `validate`, `plan`, and `apply` on a single resource group and destroy it cleanly |
-| 3 | [[DevOps/Terraform/01_Foundations/03_Setup_Providers_And_Azure_Auth\|Setup, providers, and Azure auth]] | Pin `azurerm ~> 4.0`, configure `features {}`, and authenticate without a stored client secret |
-| 4 | Review and setup drills | Score at least 70% on the Theme 1 exercises and verify every setup checklist item |
+**Busy-day sprint (25 min):** review 10 flashcards and run one cold drill. Do not skip the cleanup check if anything is still deployed.
 
-**Lab:** [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 0 — Sandbox setup and first apply]].
+## Daily skill roadmap (Days 1–30)
 
-**Mastery check:** You can explain, in 60 seconds, why a snowflake server is a liability and what Terraform state actually records.
+Work the phases in order. Each row links the chapter and lab that carry the day's skill, and every solo check is binary: pass means you can do it without notes.
 
-### Week 2 — HCL language, part 1
+### Phase 1 — Foundations (Days 1–3)
 
-| Day | Focus | Deliverable |
-|---|---|---|
-| 1 | [[DevOps/Terraform/02_HCL_Language/01_HCL_Blocks_Resources_And_Data_Sources\|HCL blocks, resources, and data sources]] | Write formatted HCL2 with one argument per line and look up an existing resource with a `data` block |
-| 2 | [[DevOps/Terraform/02_HCL_Language/02_Variables_Types_Locals_And_Outputs\|Variables, types, locals, and outputs]] | Define typed variables with validation, derive names in `locals`, and mark secret outputs `sensitive = true` |
-| 3 | [[DevOps/Terraform/02_HCL_Language/03_Expressions_Templates_And_Functions\|Expressions, templates, and functions]] | Build a conditional resource and a templated name with `for` expressions and core functions |
-| 4 | Drills and review | Refactor a messy one-line block into canonical `terraform fmt` output and pass `terraform validate` |
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 1 | IaC principles and the Cloud Age | [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age\|01 — IaC principles and the Cloud Age]] | Name one Azure snowflake VM, one drift signal, and one immutable replacement in 3 lines. | PASS if you define snowflake, drift, idempotency, and immutable infrastructure with an Azure example for each. |
+| 2 | Terraform workflow and architecture | [[DevOps/Terraform/01_Foundations/02_Terraform_Workflow_And_Architecture\|02 — Terraform workflow and architecture]] · [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 0 — Sandbox setup and first apply]] | Write the 4-command core loop from memory and predict the plan summary for one new `azurerm_resource_group`. | PASS if Lab 0 reaches `1 to add, 0 to change, 0 to destroy`, a saved plan applies, and destroy leaves `No changes` and no resource group. |
+| 3 | Setup, providers, and Azure auth | [[DevOps/Terraform/01_Foundations/03_Setup_Providers_And_Azure_Auth\|03 — Setup, providers, and Azure auth]] | Pin `hashicorp/azurerm` to `~> 4.0`, add `features {}`, and choose an auth rung that uses no stored client secret. | PASS if `init` locks `azurerm ~> 4.0`, `validate` passes with `features {}`, and you can compare Entra ID, managed identity, and OIDC in one line each. |
 
-**Mastery check:** You can write a complete root module from memory and predict its plan summary before you run `terraform plan`.
+### Phase 2 — HCL Language (Days 4–9)
 
-### Week 3 — HCL language, part 2
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 4 | HCL blocks, resources, and data sources | [[DevOps/Terraform/02_HCL_Language/01_HCL_Blocks_Resources_And_Data_Sources\|01 — HCL blocks, resources, and data sources]] | Write one `resource "azurerm_resource_group" "this"` and one `data "azurerm_client_config" "current"` with one argument per line. | PASS if `terraform fmt -check` is clean, the resource group is referenced by `id` or `name`, and you can say when a `data` block beats a `resource`. |
+| 5 | Variables, types, locals, and outputs | [[DevOps/Terraform/02_HCL_Language/02_Variables_Types_Locals_And_Outputs\|02 — Variables, types, locals, and outputs]] | Add a typed `variable "environment"` with a `validation` block for `dev` and `test`, one `locals` map, and a `sensitive = true` output. | PASS if `environment = "prod"` fails validation, resource names come from `local.*`, and the sensitive output is redacted in the CLI plan. |
+| 6 | Expressions, templates, and functions | [[DevOps/Terraform/02_HCL_Language/03_Expressions_Templates_And_Functions\|03 — Expressions, templates, and functions]] | Write a `for` expression mapping subnet keys through `cidrsubnet("10.20.0.0/16", 8, 1)`, plus one ternary and one string template. | PASS if the plan shows the expected subnet CIDRs, the ternary picks the right value, and you can list 5 core functions from memory. |
+| 7 | Iteration: for_each, count, and dynamic blocks | [[DevOps/Terraform/02_HCL_Language/04_Iteration_For_Each_Count_And_Dynamic_Blocks\|04 — Iteration: for_each, count, and dynamic blocks]] | Switch a 2-item `count` list of `azurerm_subnet` blocks to keyed `for_each = var.subnets`, add a third key, and predict the diff first. | PASS if `terraform state list` shows `azurerm_subnet.tier["app"]`-style addresses and adding a key changes zero existing subnets. |
+| 8 | Utility providers and state-only resources | [[DevOps/Terraform/02_HCL_Language/05_Utility_Providers_And_State_Only_Resources\|05 — Utility providers and state-only resources]] | Use `random_string` with `numeric = true` for a Storage Account suffix, then write a `time_sleep` and a `terraform_data` trigger. | PASS if the storage name is valid, the dependency edge appears in `terraform graph`, and you can name what each provider stores in state. |
+| 9 | HCL synthesis, Lab 1, and cheat sheet | [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 1 — HCL, variables, random_string, and iteration]] · [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet\|02 — CLI and HCL cheat sheet]] | Build the Lab 1 VNet, `cidrsubnet` subnets, keyed NSG rules, and a `numeric = true` Storage Account without opening the solution; verify flags in the cheat sheet. | PASS if `terraform state list` shows keyed subnet and NSG-rule addresses, the `mgmt` key adds one subnet only, and every command you used is in the cheat sheet. |
 
-| Day | Focus | Deliverable |
-|---|---|---|
-| 1 | [[DevOps/Terraform/02_HCL_Language/04_Iteration_For_Each_Count_And_Dynamic_Blocks\|Iteration: for_each, count, and dynamic blocks]] | Replace a `count` collection with keyed `for_each` and explain why insertion no longer re-indexes resources |
-| 2 | [[DevOps/Terraform/02_HCL_Language/04_Iteration_For_Each_Count_And_Dynamic_Blocks\|Dynamic blocks]] | Emit repeated NSG rules or tags with a `dynamic` block instead of copy-pasted sub-blocks |
-| 3 | [[DevOps/Terraform/02_HCL_Language/05_Utility_Providers_And_State_Only_Resources\|Utility providers and state-only resources]] | Generate a random suffix and a local file with utility providers, and state exactly what lands in state |
-| 4 | Review and exercises | Score at least 80% on the Theme 2 exercises, including `for_each` versus `count` scenarios |
+### Phase 3 — Engine and State (Days 10–15)
 
-**Lab:** [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 1 — HCL, variables, and iteration]].
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 10 | DAG, dependencies, lifecycle, and checks | [[DevOps/Terraform/03_Engine_And_State/01_DAG_Dependencies_Lifecycle_And_Checks\|01 — DAG, dependencies, lifecycle, and checks]] | Predict the order of a resource group, VNet, and subnet; add one `depends_on`, one `lifecycle` rule, and a `check` block. | PASS if `terraform graph` shows the edges, the `check` block warns rather than fails on a bad SKU, and you can justify one `create_before_destroy` use. |
+| 11 | State internals and the Azure remote backend | [[DevOps/Terraform/03_Engine_And_State/02_State_Internals_And_Azure_Remote_Backend\|02 — State internals and the Azure remote backend]] | Write a partial `backend "azurerm" {}` plus a `.tfbackend` file containing `use_azuread_auth = true`, and predict what state JSON records. | PASS if `init -backend-config` moves state to Blob, a second terminal hits the lease lock during a paused apply, and you name the three backend bars. |
+| 12 | State isolation, workspaces, and cross-state | [[DevOps/Terraform/03_Engine_And_State/03_State_Isolation_Workspaces_And_Cross_State\|03 — State isolation, workspaces, and cross-state]] | Sketch one folder per environment and component with separate state keys, then add one `data "terraform_remote_state"` consumer. | PASS if each environment uses its own state key, the consumer reads only declared outputs, and you can explain why workspaces are weaker than separate roots. |
+| 13 | State surgery, refactoring, import, and drift | [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift\|04 — State surgery, refactoring, import, and drift]] | Create a resource group in the CLI, adopt it with an `import {}` block, then rename its address with a `moved {}` block; predict each plan first. | PASS if both transitions end in `No changes`, `terraform state list` shows the new address, and you can separate `moved` from `removed` and `state mv`. |
+| 14 | Debugging, logging, and troubleshooting | [[DevOps/Terraform/03_Engine_And_State/05_Debugging_Logging_And_Troubleshooting\|05 — Debugging, logging, and troubleshooting]] | Force a bad `azurerm` argument, then inspect it with `TF_LOG=DEBUG` and `terraform show -json` before editing code. | PASS if you isolate the failing address in plan JSON, quote the root error in the log, and explain why `-refresh-only` separates drift from config bugs. |
+| 15 | State consolidation and Lab 2 | [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 2 — Entra azurerm remote backend, import, and moved]] · [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift\|04 — State surgery, refactoring, import, and drift]] | Run Lab 2 end to end: `backend "azurerm"` with `use_azuread_auth = true`, Entra Blob RBAC, `import {}`, `moved {}`, and a portal tag change to reconcile. | PASS if the follow-up plan is `No changes`, the lock blocks a concurrent plan, and code wins the drift without destroying the resource group. |
 
-**Mastery check:** You can choose `for_each`, `count`, or a `dynamic` block for a new requirement and defend the choice in one sentence.
+### Phase 4 — Modules and Architecture (Days 16–18)
 
-### Week 4 — Engine and state, part 1
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 16 | Module design, composition, and versioning | [[DevOps/Terraform/04_Modules_And_Architecture/01_Module_Design_Composition_And_Versioning\|01 — Module design, composition, and versioning]] | Extract a `./modules/network` child module with typed inputs, outputs, and a `required_providers` block; pin its source to a Git tag. | PASS if `terraform init` pulls the pinned tag, one root calls the module twice, and the child has no `provider` block of its own. |
+| 17 | Multi-provider, multi-subscription, and multi-region | [[DevOps/Terraform/04_Modules_And_Architecture/02_Multi_Provider_Multi_Subscription_And_Multi_Region\|02 — Multi-provider, multi-subscription, and multi-region]] · [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 3 — Reusable modules and multi-subscription aliases]] | Add an aliased `azurerm.hub` provider, `configuration_aliases = [azurerm.hub]` in the child, and `providers = { azurerm.hub = azurerm.hub }` in the root. | PASS if the plan targets two provider configurations, the child embeds no credentials, and Lab 3's `spoke_vnet_id` output survives destroy and re-apply. |
+| 18 | IaC stack architecture and design forces | [[DevOps/Terraform/04_Modules_And_Architecture/03_IaC_Stack_Architecture_And_Design_Forces\|03 — IaC stack architecture and design forces]] | Mark one stack layout with each state boundary, its owner, and its consumer; decide where a new component belongs. | PASS if you justify every split with cohesion and coupling plus CUPID, and you can name one split signal and one merge signal. |
 
-| Day | Focus | Deliverable |
-|---|---|---|
-| 1 | [[DevOps/Terraform/03_Engine_And_State/01_DAG_Dependencies_Lifecycle_And_Checks\|DAG, dependencies, lifecycle, and checks]] | Read a visualized graph, break a deliberate cycle, and add a `check` block that fails on a bad SKU |
-| 2 | [[DevOps/Terraform/03_Engine_And_State/02_State_Internals_And_Azure_Remote_Backend\|State internals and the Azure remote backend]] | Bootstrap `backend "azurerm"` with a dedicated state container, Blob versioning, soft delete, and lease locking |
-| 3 | [[DevOps/Terraform/03_Engine_And_State/02_State_Internals_And_Azure_Remote_Backend\|Backend authentication]] | Switch the backend to `use_azuread_auth = true` and prove a second terminal respects the state lock |
-| 4 | [[DevOps/Terraform/03_Engine_And_State/03_State_Isolation_Workspaces_And_Cross_State\|State isolation, workspaces, and cross-state]] | Split one root into per-environment roots with separate state keys and consume an output through remote state |
+### Phase 5 — Azure Workloads (Days 19–23)
 
-**Mastery check:** You can explain why state locking prevents corruption but cannot prevent two branches from reversing each other's intent.
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 19 | Azure networking and security patterns | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/01_Azure_Networking_And_Security_Patterns\|01 — Azure networking and security patterns]] | Design a VNet with private subnets, separate NSG rules, a Private Endpoint, and a matching Private DNS zone; set `public_network_access_enabled = false` where supported. | PASS if storage reports public access disabled, private DNS resolves from the VNet, and every NSG rule is its own resource rather than an inline block. |
+| 20 | Azure VMs, VMSS, Packer, and provisioners | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/02_Azure_VMs_VMSS_Packer_And_Provisioners\|02 — Azure VMs, VMSS, Packer, and provisioners]] · [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 4 — Private networking and immutable VMs with Packer]] | Write a Packer `azure-arm` build ending in `waagent -force -deprovision+user`, then plan a zonal VM from the image lookup without `remote-exec`. | PASS if Lab 4's Storage Account is private behind a Private Endpoint and DNS link, the baked image boots with no runtime provisioning, and no provisioner runs at apply time. |
+| 21 | Azure Kubernetes Service (AKS) with Terraform | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform\|03 — Azure Kubernetes Service (AKS) with Terraform]] | Declare an AKS cluster with `oidc_issuer_enabled = true`, `workload_identity_enabled = true`, a separate `node_resource_group`, and one federated identity credential. | PASS if `az aks show` returns an HTTPS issuer URL, the kubelet `AcrPull` assignment exists, and workload Kubernetes objects stay in a separate root. |
+| 22 | Azure serverless, App Service, and zero downtime | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/04_Azure_Serverless_App_Service_And_Zero_Downtime\|04 — Azure serverless, App Service, and zero downtime]] | Plan a Linux Function App and a `staging` slot on a Standard `S1` plan (slots require Standard `S1` or higher, never `B1`); add one `create_before_destroy` rule and predict the diff. | PASS if `az functionapp deployment slot list` shows `staging`, a routine update plans `0 to destroy`, and you can explain why slots require Standard `S1` or higher, never `B1`. |
+| 23 | Azure workloads consolidation and Lab 5 | [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 5 — AKS with Workload Identity and serverless Functions]] · [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform\|03 — Azure Kubernetes Service (AKS) with Terraform]] | Build Lab 5's two roots before opening the solution: ACR plus AKS workload identity, and a Function App with a `staging` slot on Standard `S1` or higher. | PASS if both roots destroy cleanly, the OIDC issuer and `AcrPull` grant verify, and Kubernetes manifests remain in the separate `k8s-glue` root. |
 
-### Week 5 — Engine and state, part 2
+### Phase 6 — Security, Testing and CI/CD (Days 24–28)
 
-| Day | Focus | Deliverable |
-|---|---|---|
-| 1 | [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift\|State surgery, refactoring, import, and drift]] | Import a portal-created resource group with an `import` block and reach an empty follow-up plan |
-| 2 | [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift\|Refactoring with moved blocks]] | Rename a resource address with a `moved` block and prove the plan shows no destroy |
-| 3 | [[DevOps/Terraform/03_Engine_And_State/05_Debugging_Logging_And_Troubleshooting\|Debugging, logging, and troubleshooting]] | Reproduce a provider error, then diagnose it with `TF_LOG` levels and plan JSON instead of guessing |
-| 4 | Drift drill and review | Make an out-of-band portal change, detect it with a refresh-only plan, and reconcile it from code |
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 24 | Secrets, Key Vault, and ephemeral Terraform | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/01_Secrets_Key_Vault_And_Ephemeral_Terraform\|01 — Secrets, Key Vault, and ephemeral Terraform]] | Create an `azurerm_key_vault` with `rbac_authorization_enabled = true`, grant `Key Vault Secrets User` to a user-assigned identity, and add a `time_sleep` before a secret read. | PASS if no secret appears in Git or plaintext outputs, the plan shows `rbac_authorization_enabled = true`, and you can explain why state and plan files remain sensitive. |
+| 25 | Static analysis, native tests, and Terratest | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/02_Static_Analysis_Native_Tests_And_Terratest\|02 — Static analysis, native tests, and Terratest]] | Run `terraform fmt -check`, `validate`, and `tflint`, then write a `terraform test` with `mock_provider "azurerm" {}` asserting a Key Vault flag. | PASS if `terraform test` passes with zero Azure API calls, the mock file exists, and you can choose static, native, or Terratest for a given bug. |
+| 26 | Policy as code, compliance, and FinOps | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/03_Policy_As_Code_Compliance_And_FinOps\|03 — Policy as code, compliance, and FinOps]] | Write a Rego rule denying a Key Vault unless `rbac_authorization_enabled == true`, then run `conftest test` over `terraform show -json`. | PASS if the policy fails the bad plan JSON and passes the fixed one, and you can attach a cost estimate to the plan loop. |
+| 27 | CI/CD, GitOps, and team workflows | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/04_CI_CD_GitOps_And_Team_Workflows\|04 — CI/CD, GitOps, and team workflows]] · [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 6 — Key Vault RBAC, terraform test, OPA policy, and OIDC CI/CD]] | Wire a GitHub Actions workflow with `id-token: write`, OIDC Azure login, a PR plan comment, and saved-plan apply on `main`; run Lab 6's tests and Conftest policy. | PASS if the PR plan is reviewed before merge, only `main` applies the saved plan, and Lab 6's `terraform test` and OPA policy block a bad Key Vault. |
+| 28 | HCP Terraform and TACOS platforms | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/05_HCP_Terraform_And_TACOS_Platforms\|05 — HCP Terraform and TACOS platforms]] | Compare `backend "azurerm"` with HCP Terraform and Terragrunt on locking, policy, cost, and OIDC; write a 3-line justified choice. | PASS if you can explain remote versus local runs, workspace RBAC, and when a TACOS platform beats an Azure Blob backend. |
 
-**Lab:** [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 2 — Remote state, import, and refactoring]].
+### Phase 7 — Enterprise Scale, OpenTofu and Capstone (Days 29–30)
 
-**Mastery check:** You can reconcile drift and complete a refactor without destroying a stateful resource, and you can prove both with an empty plan.
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 29 | Enterprise Azure landing zones and layering | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/01_Enterprise_Azure_Landing_Zones_And_Layering\|01 — Enterprise Azure landing zones and layering]] · [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 7 — Full three-layer production capstone and Brikman's 13-row checklist]] | Sketch Layer 10, Layer 40, and Layer 50 with separate state keys, then build Lab 7's bootstrap, management, and workload layers and audit Brikman's 13 rows. | PASS if every layer plans `No changes`, each backend and remote-state block uses `use_azuread_auth = true`, and teardown runs 50 then 40 then 10. |
+| 30 | Custom providers, alternative interfaces, and OpenTofu | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/02_Custom_Providers_Alternative_Interfaces_And_OpenTofu\|02 — Custom providers, alternative interfaces, and OpenTofu]] · [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|03 — Practice exam and objective map]] · [[DevOps/Terraform/08_Practice_And_Reference/04_Glossary\|04 — Glossary]] | Explain the provider gRPC protocol and `.tofu` shadowing, run `tofu init && tofu plan` on one lab root, then take the practice exam closed-book. | PASS if the `tofu` plan matches Terraform, you score at least 80% on the practice exam, and you define state, DAG, backend, provider, module, and drift from the glossary unaided. |
 
-### Week 6 — Modules and architecture
+## Terraform AI tutor prompts
 
-| Day | Focus | Deliverable |
-|---|---|---|
-| 1 | [[DevOps/Terraform/04_Modules_And_Architecture/01_Module_Design_Composition_And_Versioning\|Module design, composition, and versioning]] | Extract a reusable network module with documented inputs and outputs, then pin it with a Git tag |
-| 2 | [[DevOps/Terraform/04_Modules_And_Architecture/01_Module_Design_Composition_And_Versioning\|Module composition]] | Compose two child modules into one root and keep the plan summary small enough to review line by line |
-| 3 | [[DevOps/Terraform/04_Modules_And_Architecture/02_Multi_Provider_Multi_Subscription_And_Multi_Region\|Multi-provider, multi-subscription, and multi-region]] | Pass aliased `azurerm` providers into a module with `configuration_aliases` across two regions |
-| 4 | [[DevOps/Terraform/04_Modules_And_Architecture/03_IaC_Stack_Architecture_And_Design_Forces\|IaC stack architecture and design forces]] | Score one real layout against CUPID and cohesion/coupling, and justify each state boundary in writing |
+Copy one prompt per study session. Every prompt is grounded only in the current chapter plus Terraform `1.10`–`1.12+` and `azurerm ~> 4.0` documentation.
 
-**Lab:** [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 3 — Modules and multi-subscription design]].
+**1. Socratic Terraform tutor**
 
-**Mastery check:** You can look at any root module and state in one sentence each what it owns, who consumes it, and what breaks if it changes.
+```text
+Act as a Socratic Terraform tutor for [CHAPTER NAME]. Ground every answer in Terraform 1.10–1.12+ and the azurerm ~> 4.0 provider. Ask one question at a time and give only the smallest hint that unblocks me. Never write complete HCL, never paste a finished configuration, and never reveal a solution until I answer. Stop when I can state the invariant in my own words.
+```
 
-### Week 7 — Azure workloads, part 1
+**2. HCL and plan critique**
 
-| Day | Focus | Deliverable |
-|---|---|---|
-| 1 | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/01_Azure_Networking_And_Security_Patterns\|Azure networking and security patterns]] | Build a VNet with private subnets, NSG rules as separate resources, and a private endpoint with private DNS |
-| 2 | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/01_Azure_Networking_And_Security_Patterns\|Networking security defaults]] | Set `public_network_access_enabled = false` where the service allows it and verify the deny with a negative test |
-| 3 | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/02_Azure_VMs_VMSS_Packer_And_Provisioners\|Azure VMs, VMSS, Packer, and provisioners]] | Bake a Packer `azure-arm` image, deploy a VM scale set from it, and remove any `remote-exec` provisioner |
-| 4 | Review and cost check | Configure rolling upgrades for the VMSS, confirm health probes gate replacement, and delete unused lab images |
+```text
+Review this HCL and its terraform plan output for [CHAPTER NAME]. Use only azurerm ~> 4.0 and Terraform 1.10–1.12+ semantics. Point to the single biggest correctness, security, or state-safety issue and explain why it matters in one paragraph. Do not rewrite the code; propose the smallest directional fix.
+[PASTE HCL AND PLAN]
+```
 
-**Lab:** [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 4 — Networking and immutable VMs]].
+**3. Plan-prediction and bug-spotting quizzer**
 
-**Mastery check:** You can explain why you bake an image instead of configuring a live VM, and name one case where you deliberately do not.
+```text
+Quiz me on [CHAPTER NAME] with 5 plan-prediction questions. Each question gives a small azurerm ~> 4.0 HCL snippet and asks for the exact plan summary and resource addresses before I run Terraform. Then give 5 bug-spotting questions where one line violates Terraform 1.10–1.12+ or azurerm ~> 4.0 rules. Do not reveal answers until I reply.
+```
 
-### Week 8 — Azure workloads, part 2
+**4. Spaced-review flashcard generator**
 
-| Day | Focus | Deliverable |
-|---|---|---|
-| 1 | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform\|Azure Kubernetes Service (AKS) with Terraform]] | Deploy an AKS cluster with a user-assigned identity and workload identity, in a root separate from workload manifests |
-| 2 | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform\|AKS node pools and upgrades]] | Add a second node pool, set a Kubernetes version policy, and plan a cluster upgrade without downtime surprises |
-| 3 | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/04_Azure_Serverless_App_Service_And_Zero_Downtime\|Azure serverless, App Service, and zero downtime]] | Deploy a Function App behind a staging slot, swap slots, and prove the production slot never goes empty |
-| 4 | Review and exercises | Score at least 80% on the Theme 5 exercises, including a `create_before_destroy` cycle scenario |
+```text
+Generate 10 spaced-review flashcards for [CHAPTER NAME], hardest first. Test only Terraform 1.10–1.12+ and azurerm ~> 4.0 facts that appear in real plans, state, modules, or Azure resources. Format each as "Q: ... / A: ..." with a one-line why-it-matters note, and keep every answer under 25 words.
+```
 
-**Lab:** [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 5 — AKS and serverless workloads]].
+**5. Teach-back test**
 
-**Mastery check:** You can draw your Week 7–8 architecture, label every trust boundary, and state which parts Terraform owns and which parts the platform owns.
+```text
+Teach-back test for [CHAPTER NAME]. Play a curious beginner who has never used Terraform. Ask me "why?" after every explanation and challenge vague answers with one concrete Azure example. Do not correct me until I finish; then list the two gaps in my explanation and one precise fact from the Terraform 1.10–1.12+ or azurerm ~> 4.0 docs that closes each gap.
+```
 
-### Week 9 — Security, testing, and CI/CD
+**6. Ten-minute tough role-play**
 
-| Day | Focus | Deliverable |
-|---|---|---|
-| 1 | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/01_Secrets_Key_Vault_And_Ephemeral_Terraform\|Secrets, Key Vault, and ephemeral Terraform]] | Enable RBAC authorization on a Key Vault, fetch secrets by managed identity, and prove no secret is committed to Git |
-| 2 | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/02_Static_Analysis_Native_Tests_And_Terratest\|Static analysis, native tests, and Terratest]] | Gate a pull request on `fmt`, `validate`, and `tflint`, then run one `terraform test` suite and one Terratest check |
-| 3 | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/03_Policy_As_Code_Compliance_And_FinOps\|Policy as code, compliance, and FinOps]] | Deny public storage and missing tags over plan JSON with OPA or Conftest, and attach a cost estimate to the plan |
-| 4 | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/04_CI_CD_GitOps_And_Team_Workflows\|CI/CD, GitOps, and team workflows]] | Wire GitHub Actions with OIDC login to post the plan on the pull request and apply the saved plan only from `main` |
+```text
+Run a 10-minute tough role-play for [CHAPTER NAME]. Pick one role and announce it: Strict PR Reviewer, Production Drift Incident Responder, Azure Security & FinOps Architect, or Staff Platform Interviewer. Ask 5 hard questions grounded in Terraform 1.10–1.12+ and azurerm ~> 4.0. Score my answers from 1–10 on Safety, azurerm ~> 4.0 Accuracy, and Clarity, then give one concrete fix.
+```
 
-**Lab:** [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 6 — Secrets, policy, and CI/CD]].
+## Terraform progress and review tracker
 
-**Mastery check:** You can walk a reviewer through one pull request and show the plan, the policy results, and the saved-plan apply that shipped it.
+Keep entries vendor-neutral: no real subscription IDs, tenant IDs, work names, or employee names.
 
-### Week 10 — Enterprise scale and consolidation
+**Phase checklist**
 
-| Day | Focus | Deliverable |
-|---|---|---|
-| 1 | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/05_HCP_Terraform_And_TACOS_Platforms\|HCP Terraform and TACOS platforms]] | Compare your `backend "azurerm"` setup with HCP Terraform and Terragrunt, and write down your justified choice |
-| 2 | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/01_Enterprise_Azure_Landing_Zones_And_Layering\|Enterprise Azure landing zones and layering]] | Sketch a layered landing zone with separate state per layer and label the owner of each layer |
-| 3 | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/02_Custom_Providers_Alternative_Interfaces_And_OpenTofu\|Custom providers, alternative interfaces, and OpenTofu]] | Explain the provider protocol and run `tofu` against one lab root to verify compatibility |
-| 4 | [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|Practice exam and objective map]] plus [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet\|the CLI and HCL cheat sheet]] | Take the practice exam closed-book, review every wrong answer in [[DevOps/Terraform/08_Practice_And_Reference/04_Glossary\|the glossary]], and re-run the capstone lab from a clean sandbox |
+- [ ] Phase 1 — Foundations (Days 1–3)
+- [ ] Phase 2 — HCL Language (Days 4–9)
+- [ ] Phase 3 — Engine and State (Days 10–15)
+- [ ] Phase 4 — Modules and Architecture (Days 16–18)
+- [ ] Phase 5 — Azure Workloads (Days 19–23)
+- [ ] Phase 6 — Security, Testing and CI/CD (Days 24–28)
+- [ ] Phase 7 — Enterprise Scale, OpenTofu and Capstone (Days 29–30)
 
-**Lab:** [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 7 — Enterprise capstone and consolidation]].
+**Spaced-review table**
 
-**Mastery check:** You can score at least 80% on the practice exam, rebuild the capstone stack from Git alone, and explain each layer's state boundary.
+| Day | Skill | Done | D+1 | D+3 | D+7 | D+16 | Notes |
+|---|---|---|---|---|---|---|---|
+| 1 | IaC principles and the Cloud Age | [ ] | | | | | |
+| 2 | Terraform workflow and architecture | [ ] | | | | | |
+| 3 | Setup, providers, and Azure auth | [ ] | | | | | |
+| 4 | HCL blocks, resources, and data sources | [ ] | | | | | |
+| 5 | Variables, types, locals, and outputs | [ ] | | | | | |
+| 6 | Expressions, templates, and functions | [ ] | | | | | |
+| 7 | Iteration: for_each, count, and dynamic blocks | [ ] | | | | | |
+| 8 | Utility providers and state-only resources | [ ] | | | | | |
+| 9 | HCL synthesis, Lab 1, and cheat sheet | [ ] | | | | | |
+| 10 | DAG, dependencies, lifecycle, and checks | [ ] | | | | | |
+| 11 | State internals and the Azure remote backend | [ ] | | | | | |
+| 12 | State isolation, workspaces, and cross-state | [ ] | | | | | |
+| 13 | State surgery, refactoring, import, and drift | [ ] | | | | | |
+| 14 | Debugging, logging, and troubleshooting | [ ] | | | | | |
+| 15 | State consolidation and Lab 2 | [ ] | | | | | |
+| 16 | Module design, composition, and versioning | [ ] | | | | | |
+| 17 | Multi-provider, multi-subscription, and multi-region | [ ] | | | | | |
+| 18 | IaC stack architecture and design forces | [ ] | | | | | |
+| 19 | Azure networking and security patterns | [ ] | | | | | |
+| 20 | Azure VMs, VMSS, Packer, and provisioners | [ ] | | | | | |
+| 21 | Azure Kubernetes Service (AKS) with Terraform | [ ] | | | | | |
+| 22 | Azure serverless, App Service, and zero downtime | [ ] | | | | | |
+| 23 | Azure workloads consolidation and Lab 5 | [ ] | | | | | |
+| 24 | Secrets, Key Vault, and ephemeral Terraform | [ ] | | | | | |
+| 25 | Static analysis, native tests, and Terratest | [ ] | | | | | |
+| 26 | Policy as code, compliance, and FinOps | [ ] | | | | | |
+| 27 | CI/CD, GitOps, and team workflows | [ ] | | | | | |
+| 28 | HCP Terraform and TACOS platforms | [ ] | | | | | |
+| 29 | Enterprise Azure landing zones and layering | [ ] | | | | | |
+| 30 | Custom providers, alternative interfaces, and OpenTofu | [ ] | | | | | |
 
-## Daily rhythm (90 minutes)
+**Weak spots and re-test log**
 
-Protect the order inside each session, because recall before reading is what makes the material stick. Shorten a day by cutting reading time, never by skipping the cleanup check.
+| Date | Day / skill | What broke or tripped me up | Fixed on solo re-test? |
+|---|---|---|---|
+| | | | |
 
-1. **10 min** — recall yesterday with no notes: explain one concept out loud.
-2. **30 min** — read one note and highlight only the decision tables.
-3. **35 min** — write HCL and run `terraform plan` before you open any solution.
-4. **10 min** — record three bullets in your own words plus one question to revisit.
-5. **5 min** — check the plan summary, confirm no lab resource is silently billing, and plan tomorrow.
-
-## Active-recall prompts
-
-Use these prompts at the end of each week, standing up and away from the keyboard. If you need notes to answer one prompt, you have found next week's first task.
-
-- "Explain the difference between mutable configuration and immutable replacement in one Azure example each."
-- "When do you choose `for_each` over `count`, and what breaks if you insert into a `count` list?"
-- "Why does `backend "azurerm"` with lease locking protect state, and what does it not protect?"
-- "What does Terraform plan as a destroy when you rename a resource without a `moved` block?"
-- "Why does a secret still land in state even when you fetch it from Key Vault?"
-- "How does a `check` block or an OPA policy over plan JSON catch a mistake before apply?"
-- "When do you split state into stacks instead of splitting code into modules?"
-- "How do layered landing zones limit blast radius compared with one giant root module?"
-
-## Resources
-
-Use the official documentation whenever a book example disagrees with current tooling. The provider registry always describes the version you actually run.
+## Official resources
 
 | Resource | Use |
 |---|---|
-| [Terraform documentation](https://developer.hashicorp.com/terraform/docs) | Language, CLI, state, and testing reference |
-| [OpenTofu documentation](https://opentofu.org/docs/) | Open-source fork behavior and migration notes |
-| [HashiCorp `azurerm` provider](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | Resource arguments, deprecations, and 4.x renames |
-| [Terraform on Microsoft Learn](https://learn.microsoft.com/en-us/azure/developer/terraform/) | AzureRM backend, authentication, and best-practice modules |
-| [HashiCorp Terraform Associate (003)](https://www.hashicorp.com/certification/terraform-associate) | Official exam objectives for Theme 8 practice |
+| [Terraform documentation](https://developer.hashicorp.com/terraform/docs) | Language, CLI, state, backend, and testing reference |
+| [OpenTofu documentation](https://opentofu.org/docs/) | OpenTofu engine, state encryption, and migration notes |
+| [HashiCorp azurerm provider](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | Resource arguments, deprecations, and 4.x schema changes |
+| [Terraform on Microsoft Learn](https://learn.microsoft.com/en-us/azure/developer/terraform/) | AzureRM backend, authentication, and Azure best practices |
+| [HashiCorp Terraform Associate (003)](https://www.hashicorp.com/certification/terraform-associate) | Official exam objectives for the practice exam |
 | [Azure documentation](https://learn.microsoft.com/en-us/azure/) | Service limits, regions, and networking concepts behind the patterns |
 
-## Progress log
-
-Log one row per week while the details are fresh, because the log is your evidence for what you actually mastered. A low confidence score is useful data, not a failure.
-
-| Week | Date | Hours | Labs done | Confidence (1–5) | Notes |
-|---|---|---|---|---|---|
-| 1 | | | | | |
-| 2 | | | | | |
-| 3 | | | | | |
-| 4 | | | | | |
-| 5 | | | | | |
-| 6 | | | | | |
-| 7 | | | | | |
-| 8 | | | | | |
-| 9 | | | | | |
-| 10 | | | | | |
-
-**Next chapter:** Start Week 1 with [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age|01 — IaC principles and the Cloud Age]], and complete [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|Lab 0]] in your sandbox subscription.
+**Next chapter:** Start Day 1 with [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age|01 — IaC principles and the Cloud Age]] and run [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|Lab 0 — Sandbox setup and first apply]].

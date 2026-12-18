@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, azurerm, devops, learning, networking, vnet, nsg, private-endpoint, load-balancer]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 4 (virtual machine architecture and networking patterns) and Ch. 10 (Azure virtual machines: VNet, load balancer, NSG, and ASG code)"
   - "Kief Morris, Infrastructure as Code, Ch. 5 and Ch. 7 (shared stacks and cohesion applied to networking)"
@@ -62,6 +62,9 @@ resource "azurerm_subnet" "backend" {
 ```
 
 Read the `cidrsubnet()` calls as arithmetic you can audit in `terraform console`. Splitting a `/16` with two new bits yields `/18` chunks, and the third argument selects which chunk, so netnum 1 and netnum 2 carve two non-overlapping neighborhoods from one governed supernet. Reserve netnum 0 for future infrastructure tiers rather than spending it on the first application that asks.
+
+> [!question]- Think first: A `/16` VNet is split with `cidrsubnet(local.vnet_address_space, 2, 3)`. What CIDR does it return, and why is netnum 0 reserved here?
+> **Solution:** `cidrsubnet("10.24.0.0/16", 2, 3)` returns `10.24.192.0/18`. Two new bits yield four `/18` blocks; netnum 0 is reserved for future infrastructure tiers, so application tiers start at netnum 1 and you never renumber later.
 
 **Bad:** You hardcode three overlapping `/24` ranges copied from a tutorial, then discover at peering time that the hub already owns one of them.
 
@@ -131,6 +134,9 @@ resource "azurerm_subnet_route_table_association" "backend" {
 ```
 
 Note that `azurerm ~> 4.0` uses `bgp_route_propagation_enabled = true` instead of the removed 3.x `disable_bgp_route_propagation = false` flag.
+
+> [!question]- Think first: A spoke sets `use_remote_gateways = true`, but the hub peering leaves `allow_gateway_transit = false`. What happens at plan time, and what about at apply time?
+> **Solution:** Azure rejects the spoke's `use_remote_gateways = true` unless the hub's peering allows gateway transit, so apply fails while the peering is being created. Both sides of the link must agree: `allow_gateway_transit = true` on the hub and `use_remote_gateways = true` on the spoke.
 
 **Bad:** You peer every spoke to every other spoke in a full mesh, then drown in peering resources, overlapping routes, and uninspected east-west traffic.
 
@@ -241,6 +247,9 @@ resource "azurerm_private_endpoint" "vault" {
 
 Repeat the same three-piece pattern for Storage with zone `privatelink.blob.core.windows.net` and subresource `blob`. Then set `public_network_access_enabled = false` on the service itself, because a private endpoint alongside an open public endpoint still leaves the public door unlocked.
 
+> [!question]- Think first: You configure a Blob Storage private endpoint with `subresource_names = ["blob"]`. Which private DNS zone name must you link, and which zone-group field ties the endpoint to it?
+> **Solution:** Link `privatelink.blob.core.windows.net` to every consuming VNet and bind the endpoint with `private_dns_zone_group { private_dns_zone_ids = [...] }`. The zone link ensures name resolution reaches the private IP instead of the public endpoint.
+
 **Bad:** You deploy a private endpoint, skip the DNS zone link, and conclude private networking "does not work" while clients keep resolving the public IP.
 
 **Good:** You deploy the zone, link every consuming VNet, bind the endpoint with `private_dns_zone_group`, disable public network access, and verify resolution from inside the workload subnet.
@@ -312,6 +321,9 @@ Every zonal component needs its zones set explicitly: on the public IP, on the f
 
 Azure Load Balancer is layer 4, meaning transport-level forwarding by IP and port with health probes and no understanding of HTTP semantics. Choose **Application Gateway** when you need layer 7 behavior: path-based routing, TLS termination with a Web Application Firewall, host-based listeners, and rewrite rules. Choose **Azure Bastion** for administration, because it brokers RDP and SSH over TLS through the portal or CLI with no public IP on the workload at all. Choose **Azure Firewall** in the hub when you need centralized inspection of egress and spoke-to-spoke traffic behind the UDRs from Section 2.
 
+> [!question]- Think first: You need host-based routing, TLS termination with WAF, and admin SSH with no public IP on any VM. Which Azure services cover each requirement, and why is Azure Load Balancer alone insufficient?
+> **Solution:** Application Gateway provides host-based routing, TLS termination, and WAF; Azure Bastion provides SSH and RDP with no public IPs. Azure Load Balancer is layer 4 only, so it understands neither HTTP host routing nor TLS termination or WAF inspection.
+
 | Capability | Azure Load Balancer | Application Gateway |
 |---|---|---|
 | Layer | 4 (IP and port) | 7 (HTTP-aware) |
@@ -346,19 +358,57 @@ flowchart LR
 - Assemble Azure Load Balancer from public IP, frontend configuration, backend pool, NIC associations, probe, and rule, with zones on every zonal piece and `disable_outbound_snat = true`.
 - Reserve Application Gateway for layer 7 needs, Bastion for administration, and the hub firewall for centralized inspection.
 
-## Test yourself
+## Chapter exam
 
-1. Why does your Azure design need one frontend subnet for three zones while the AWS version needed three subnets?
-   ✅ **Answer:** Azure subnets are region-scoped and span all availability zones in the region. Place zonal resources such as VMs and public IPs into zones inside the one subnet, instead of multiplying AZ-scoped subnets.
-2. Two spoke VNets are both peered to the hub. Can spoke A route to spoke B over the peerings alone, and what completes the path?
-   ✅ **Answer:** No, because VNet peering is non-transitive. Add user-defined routes that steer spoke-to-spoke traffic through the hub, typically Azure Firewall, and verify effective routes in each subnet.
-3. Your NSG plan keeps proposing rule deletions after every apply. What idiom mistake causes this, and what is the fix?
-   ✅ **Answer:** You mixed inline `security_rule` blocks with separate `azurerm_network_security_rule` resources on the same NSG. Standardize on separate rule resources with explicit priorities and remove inline blocks everywhere.
-4. A private endpoint for Key Vault exists, yet a VM still resolves `kv-app-prod-euwe.vault.azure.net` to a public IP. What is missing?
-   ✅ **Answer:** The DNS half: a `privatelink.vaultcore.azure.net` private DNS zone linked to the VM's VNet, with the endpoint bound through `private_dns_zone_group`. Without the link, resolution never reaches the private IP.
-5. Which three resources must carry zones `["1", "2", "3"]` for a zonal Azure Load Balancer design from Mastering Chapter 10?
-   ✅ **Answer:** The Standard `azurerm_public_ip`, the load balancer's `frontend_ip_configuration`, and each backend workload such as the zonal VMs enrolled through NIC associations. Missing any piece silently breaks zonal resiliency.
-6. An application needs path-based routing, TLS termination, and WAF inspection plus key-based admin access with no public VM IPs. Which services fit each need?
-   ✅ **Answer:** Application Gateway provides layer 7 routing, termination, and WAF. Azure Bastion provides brokered RDP and SSH with no public IPs on workloads. Azure Load Balancer alone covers neither requirement.
+Close your notes and AI chat before answering. Aim for at least **6/7** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+Your AWS-trained colleague proposes three subnets in Azure, one per availability zone, for a zonal virtual machine tier. Explain why one subnet per tier is correct on Azure and where zone placement belongs instead.
+
+> [!success]- Show solution
+> Azure subnets are region-scoped and span every availability zone in the region, so one subnet per tier is sufficient. Zone placement is a property of each resource: set `zone` on VMs and `zones = ["1", "2", "3"]` on zonal resources such as public IPs and load balancer frontends.
+
+### Question 2
+
+A spoke VNet is peered to the hub, and a VM in the spoke can reach the internet and hub services. A VM in a second spoke cannot reach the first spoke. What two mechanisms are missing, and how do you verify the fix?
+
+> [!success]- Show solution
+> VNet peering is non-transitive, so spoke-to-spoke traffic needs a user-defined route through the hub (typically Azure Firewall) plus the appropriate route table association. Verify from a spoke VM NIC with `az network nic show-effective-route-table`, and confirm both directions of each peering exist.
+
+### Question 3
+
+You want spoke VNets to use the hub's ExpressRoute gateway without deploying a gateway per spoke. Which peering booleans on each side make that work?
+
+> [!success]- Show solution
+> Set `allow_gateway_transit = true` on the hub's peering to the spoke and `use_remote_gateways = true` on the spoke's peering to the hub. `use_remote_gateways` fails without gateway transit enabled on the hub side.
+
+### Question 4
+
+An NSG rule references an application security group, yet traffic from the frontend tier still hits the default deny. No frontend NIC carries the ASG. What is the fix, and which resource performs the association?
+
+> [!success]- Show solution
+> Attach the ASG to each frontend NIC with `azurerm_network_interface_application_security_group_association`. ASG rule matches are driven by NIC membership, so an unreferenced ASG matches no traffic.
+
+### Question 5
+
+Your NSG plan shows repeated rule deletions on every apply. What configuration mistake causes this, and what idiom should you standardize on in `azurerm ~> 4.0`?
+
+> [!success]- Show solution
+> You mixed inline `security_rule` blocks with separate `azurerm_network_security_rule` resources on the same NSG, so each style removes the other's rules. Standardize on separate rule resources with explicit priorities and remove all inline blocks.
+
+### Question 6
+
+A private endpoint for Key Vault exists and `public_network_access_enabled = false` is set, but a VM in a spoke VNet still resolves `kv-app-prod-euwe.vault.azure.net` to a public IP. Name the missing resources and fields.
+
+> [!success]- Show solution
+> Create the `azurerm_private_dns_zone` named `privatelink.vaultcore.azure.net`, link it to the spoke VNet with `azurerm_private_dns_zone_virtual_network_link`, and bind the endpoint via `private_dns_zone_group { private_dns_zone_ids = [...] }`. Without the VNet link and zone-group binding, resolution stays public.
+
+### Question 7
+
+For a zonal Azure Load Balancer across zones 1, 2, and 3, list the resources and attributes that must carry `zones = ["1", "2", "3"]`, and explain what `disable_outbound_snat = true` preserves.
+
+> [!success]- Show solution
+> Set zones on the Standard Static `azurerm_public_ip`, the load balancer `frontend_ip_configuration`, and each backend VM placed into its zone (enrolled through NIC associations). `disable_outbound_snat = true` on `azurerm_lb_rule` preserves the backend's original source IP for outbound connections instead of rewriting it to the load balancer frontend.
 
 **Next chapter:** [[DevOps/Terraform/05_Azure_Workloads_And_Compute/02_Azure_VMs_VMSS_Packer_And_Provisioners|Azure VMs, VMSS, Packer, and provisioners]] puts workloads behind these networks — immutable Packer images, zonal VMs and scale sets, and provisioners kept firmly as a last resort.

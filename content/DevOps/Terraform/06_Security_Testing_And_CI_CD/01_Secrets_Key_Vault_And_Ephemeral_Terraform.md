@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, security, secrets, key-vault, ephemeral, write-only, oidc, learning]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 6"
   - "Kief Morris, Infrastructure as Code, Ch. 8"
@@ -37,6 +37,9 @@ Before you pick a tool, classify the secret you are protecting. Brikman Ch. 6 di
 
 Never hardcode any of these three classes inside `.tf` or committed `.tfvars` files. Every piece of software on a developer laptop, build agent, or Git mirror can read plaintext files in a repository, and removing a secret from Git history requires rewriting commits and rotating every leaked credential.
 
+> [!question]- Think first: A customer-facing app stores hashed user passwords in Azure SQL, while your Terraform module manages the SQL administrator password. Which secret classes are these, and where does each belong?
+> **Solution:** Hashed end-user passwords are customer secrets, owned by application code or Entra External ID and never stored in Terraform. The SQL administrator password is an infrastructure secret kept in Key Vault or injected through ephemeral and write-only values.
+
 ## 2. The plaintext state and plan threat model
 
 Understanding why secrets leak requires separating terminal display from state persistence. Whenever Terraform creates a managed resource or reads a `data` source, the engine serializes the resulting JSON attributes into `terraform.tfstate` and into any saved plan file created by `terraform plan -out=tfplan`.
@@ -54,6 +57,9 @@ flowchart LR
 ```
 
 Marking a variable or output with `sensitive = true` does not encrypt or omit the value. Terraform sets a display flag so CLI plan and apply logs print `(sensitive value)` instead of the raw string, and the `sensitive()` and `nonsensitive()` functions simply toggle that flag while propagating sensitivity through derived expressions.
+
+> [!question]- Think first: A variable marked `sensitive = true` feeds a resource argument, and CI runs `terraform output -json`. What still exposes the plaintext, and what does the flag actually change?
+> **Solution:** The flag only masks CLI plan, apply, and output display. The raw value still lives in `terraform.tfstate`, saved `.tfplan` files, and `terraform show -json` or `terraform state pull` output, so treat every one of those artifacts as a secret store.
 
 **Bad:** You read a Key Vault secret with a `data` block, mark the output `sensitive = true`, and assume the secret never leaves Azure.
 
@@ -107,6 +113,9 @@ Terraform enforces one strict boundary called the **Golden Rule of Ephemerality*
 Terraform 1.11 supplies the missing half: **write-only arguments**, named with a `_wo` suffix alongside a companion `_wo_version` integer. When you pass an ephemeral value into `value_wo` on `azurerm_key_vault_secret`, Terraform transmits the secret to the Azure API during `apply` and immediately discards it, recording `value_wo = null` in state and plan files.
 
 Because Terraform never saves the old `value_wo` string in state, it cannot diff the secret value directly to detect rotation. Instead, you trigger an intentional secret update by incrementing `value_wo_version` from `1` to `2` whenever you want Terraform to write a fresh secret to Azure.
+
+> [!question]- Think first: You seed a Key Vault secret through `value_wo` plus `value_wo_version = 1`, then change the generated ephemeral password in code. Why does the plan show no change, and how do you force the rotation?
+> **Solution:** Terraform records `value_wo = null` in state, so it cannot compare the new ephemeral value with the old secret. Increment `value_wo_version` to `2` (or higher) to signal an intentional write, then inspect the plan before applying.
 
 ```hcl
 terraform {
@@ -257,6 +266,9 @@ Four rules govern this configuration in production:
 
 **Good:** You enable `rbac_authorization_enabled = true` and `purge_protection_enabled = true`, disable public network access behind a Private Endpoint, and grant scoped `Key Vault Secrets User` RBAC roles per workload identity.
 
+> [!question]- Think first: An RBAC-enabled Key Vault and its first `azurerm_key_vault_secret` apply in the same run, and the secret write fails with HTTP 403 even though the config declares an `azurerm_role_assignment`. What is the fix?
+> **Solution:** A brand-new vault grants its creator no data-plane rights, and Terraform sees no attribute link between the role assignment and the secret resource. Add `depends_on = [azurerm_role_assignment.<name>]` on the secret so the grant completes first, and allow for RBAC propagation delay.
+
 ## 5. Securing state files and saved plans
 
 Because legacy resources, TLS private keys, and outputs can still leave sensitive material in state, treat your remote state backend and saved `.tfplan` artifacts as Tier-0 secret stores. As Brikman Ch. 6 and Hafner Ch. 6 emphasize, losing control of a state file exposes both your entire architecture inventory and any plaintext attributes inside it.
@@ -295,19 +307,50 @@ If your organization uses **OpenTofu (1.7+)** instead of HashiCorp Terraform, yo
 - Configure production `azurerm ~> 4.0` Key Vaults with `rbac_authorization_enabled = true`, `purge_protection_enabled = true`, `public_network_access_enabled = false`, Private Endpoints, and scoped RBAC role assignments.
 - Protect `backend "azurerm"` with Entra ID (`use_azuread_auth = true`, `use_oidc = true`), disabled storage account keys, Blob versioning, Private Endpoints, and strict controls over saved `.tfplan` artifacts.
 
-## Test yourself
+## Chapter exam
 
-1. A teammate marks an input variable `db_password` with `sensitive = true` and passes it to an `azurerm_mssql_server` resource's `administrator_login_password` argument. Where is the password still visible in plaintext?
-   ✅ **Answer:** In `terraform.tfstate`, in any saved `.tfplan` binary, and in JSON exports from `terraform show -json` or `terraform state pull`. Only the console diff masks the value with `(sensitive value)`.
-2. You configure an App Service app setting with `@Microsoft.KeyVault(VaultName=kv-app-prod-euwe-01;SecretName=api-key)`, and `terraform apply` succeeds, yet the application fails to read the setting at startup. What did you miss?
-   ✅ **Answer:** An `azurerm_role_assignment` granting the App Service's managed identity `Key Vault Secrets User` (or the equivalent data-plane permission) on that Key Vault, plus network reachability if public access is disabled.
-3. Why does Terraform 1.11 require `value_wo_version` alongside `value_wo` on `azurerm_key_vault_secret`?
-   ✅ **Answer:** Because Terraform does not store `value_wo` in state (`value_wo` stays `null`), so it cannot compare the new value against a previous state value. Incrementing `value_wo_version` signals Terraform to push the write-only update to Azure.
-4. What happens if you try to export an `ephemeral` local value in a root module's `output` block?
-   ✅ **Answer:** Terraform rejects the configuration with an error. Root module outputs persist inside `terraform.tfstate`, which violates the Golden Rule of Ephemerality; `ephemeral = true` is allowed only on child module outputs.
-5. You deploy an RBAC-enabled `azurerm_key_vault` and an `azurerm_key_vault_secret` in the same root module, and `apply` fails with HTTP 403 Forbidden even though your configuration includes an `azurerm_role_assignment` for the pipeline identity. Why did it fail and how do you fix it?
-   ✅ **Answer:** Terraform created the secret in parallel with the role assignment because neither resource references the other's attributes. Add `depends_on = [azurerm_role_assignment.<name>]` on the secret resource (and keep RBAC propagation delays in mind).
-6. Why should you disable storage account shared access keys and set `use_azuread_auth = true` on `backend "azurerm"`?
-   ✅ **Answer:** Shared access keys grant broad account-wide access, do not expire automatically, and risk leaking in CI logs or shell history. Using Entra ID (`use_azuread_auth = true` and `use_oidc = true`) enforces container-scoped RBAC over short-lived OIDC tokens with full auditability.
+Close your notes and AI chat before answering. Aim for at least **5/6** (or **6/7** / **6/8**) cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A teammate marks `db_password` as `sensitive = true` and passes it to `azurerm_mssql_server.administrator_login_password`. Which artifacts still hold the plaintext, and what exactly does the flag protect?
+
+> [!success]- Show solution
+> `terraform.tfstate`, any saved `.tfplan` binary, and JSON output from `terraform show -json` or `terraform state pull`. The flag only masks the CLI diff and log display with `(sensitive value)`.
+
+### Question 2
+
+A Function App reads `@Microsoft.KeyVault(VaultName=kv-app-prod-euwe-01;SecretName=api-key)`, the apply succeeds, and the app crashes on startup because the setting will not resolve. What two things do you verify?
+
+> [!success]- Show solution
+> That the app's managed identity has `Key Vault Secrets User` (or equivalent data-plane RBAC) on the vault, and that the vault stays reachable from the app when public network access is disabled.
+
+### Question 3
+
+You rotate the ephemeral password that feeds `value_wo`, yet `terraform plan` reports `No changes` for the secret. Why, and what makes Terraform write the new value?
+
+> [!success]- Show solution
+> Terraform stores `value_wo = null` and cannot diff the previous secret, so a changed ephemeral value alone is invisible. Incrementing `value_wo_version` signals the intentional update that pushes a fresh secret to Azure.
+
+### Question 4
+
+A root module declares `output "token" { value = var.bootstrap_token; ephemeral = true }` and Terraform refuses to run. Why, and where is `ephemeral = true` allowed?
+
+> [!success]- Show solution
+> Root outputs persist in `terraform.tfstate`, which violates the Golden Rule of Ephemerality. Ephemeral outputs are allowed only between child and parent modules, never at the root module.
+
+### Question 5
+
+An apply creates an RBAC-enabled vault plus its first secret in parallel, and the secret write returns 403 while the role assignment exists. What is missing from the configuration?
+
+> [!success]- Show solution
+> An explicit dependency. Add `depends_on = [azurerm_role_assignment.<name>]` on the secret resource, because Terraform otherwise creates both in parallel and the fresh vault grants no data-plane access until RBAC propagates.
+
+### Question 6
+
+Why does a hardened `backend "azurerm"` set `use_azuread_auth = true`, `use_oidc = true`, and disable storage shared access keys?
+
+> [!success]- Show solution
+> Shared access keys grant broad, non-expiring account access and leak easily through logs or shell history. Entra ID plus OIDC provides short-lived, container-scoped RBAC with an audit trail for every state read and write.
 
 **Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/02_Static_Analysis_Native_Tests_And_Terratest|Static analysis, native tests, and Terratest]] builds a layered verification pipeline around your hardened Azure modules, from offline linters and native `mock_provider` tests to real Go Terratest suites.

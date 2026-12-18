@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, hcp-terraform, terraform-enterprise, tacos, sentinel, opa, spacelift, devops, learning, theme-6]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Dhanasekaran and Gowda, HashiCorp Terraform Associate (003) Exam Guide, Ch. 9 (HCP Terraform capabilities — Objective 9)"
   - "Robert Hafner, Terraform in Depth, Ch. 6 (cloud block) and Ch. 8 (CD platforms, OIDC, and TACOS comparison)"
@@ -39,6 +39,9 @@ Notice a crucial ecosystem split: **HCP Terraform and TFE support HashiCorp Terr
 | **Engine compatibility** | Terraform or OpenTofu | HashiCorp Terraform only | HashiCorp Terraform only |
 
 **Migrating from Community to HCP Terraform** follows four predictable steps: map each live directory to an HCP workspace, replace `backend "azurerm" {}` with a `cloud {}` block, run `terraform init` (confirming state copy when prompted), and move `ARM_*` credentials and `.tfvars` values into HCP Variable Sets before connecting VCS triggers.
+
+> [!question]- Think first: Which of the three HashiCorp editions runs OpenTofu, and which one exists for air-gapped, strict data-residency estates?
+> **Solution:** Only the Community CLI can drive OpenTofu; HCP Terraform and Terraform Enterprise support HashiCorp Terraform only. Terraform Enterprise is the self-hosted edition for air-gapped networks, custom concurrency, and strict compliance controls.
 
 ## 2. How runs start and where they execute
 
@@ -84,6 +87,9 @@ terraform {
 
 Because **Agent mode** uses pull-based outbound HTTPS polling from inside your Azure VNet (`tfc-agent` running on AKS, Azure Container Instances, or a VM), your firewall never needs inbound ports open to the internet. That solves the same private-endpoint reachability problem that self-hosted GitHub Actions runners solve in DIY pipelines.
 
+> [!question]- Think first: Your Key Vault and AKS API server sit behind private endpoints, and the security team refuses inbound firewall rules. Which HCP execution mode works, and why?
+> **Solution:** Agent execution mode, with `tfc-agent` deployed inside the Azure VNet. The agent polls HCP Terraform over outbound HTTPS, so plans and applies run inside the private network without any inbound port.
+
 ## 3. Hierarchy, RBAC, and workspace locking
 
 HCP Terraform organizes governance cleanly from top to bottom, matching Objective 9b:
@@ -115,6 +121,9 @@ Two locking concepts sound identical on paper and cause classic exam errors:
 
 **Good:** In HCP Terraform, assigning separate projects, teams, and OIDC workload identities per workspace so a developer with `Plan` access on `payments-prod` cannot trigger applies or read another project's secrets.
 
+> [!question]- Think first: An operator must freeze every run on a workspace during an incident, while a crashed CLI run left an orphaned state lease. Which two mechanisms apply, and why are they different?
+> **Solution:** Workspace locking in HCP Terraform freezes all UI, VCS, CLI, and API runs until explicitly unlocked. `terraform force-unlock <LOCK_ID>` releases one orphaned state-file lease from a crashed local or `backend "azurerm"` run using the exact lock ID.
+
 ## 4. Private Registry, Run Tasks, policy, cost, and OIDC
 
 Beyond remote execution, HCP Terraform bundles five enterprise governance features that DIY pipelines otherwise assemble from multiple tools.
@@ -137,6 +146,9 @@ Every organization includes a **Private Registry** sharing the same discovery UI
 - **`post-apply`** — verifies deployed state or notifies external inventory/monitoring systems after apply succeeds.
 
 Each Run Task is configured as **Advisory** (warn only) or **Mandatory** (fail and halt the run if the external webhook returns failure).
+
+> [!question]- Think first: A team wants an external compliance scanner to block applies right after Terraform finishes planning. Should that be a `validation {}` block, a Sentinel policy, or a Run Task, and at which stage?
+> **Solution:** A mandatory Run Task at `post-plan`. `validation {}` only enforces module variable contracts inside HCL, Sentinel evaluates plan and state JSON natively, and Run Tasks call external webhooks at `pre-plan`, `post-plan`, `pre-apply`, or `post-apply`.
 
 ### Policy as code: Sentinel vs. OPA
 
@@ -239,24 +251,50 @@ HCP Terraform is only one option in the TACOS market. As Robert Hafner observes 
 - Sentinel evaluates `tfplan`, `tfconfig`, `tfstate`, and `tfrun` at plan time with advisory, soft-mandatory, or hard-mandatory modes, while OPA/Rego transfers cleanly across OpenTofu and competing TACOS platforms.
 - Dynamic OIDC credentials in HCP Terraform (`TFC_AZURE_PROVIDER_AUTH = "true"`) eliminate static `ARM_CLIENT_SECRET` rotation and can separate read-only plan identities from apply identities.
 
-## Test yourself
+## Chapter exam
 
-1. ✅ **Question:** An Azure team uses private endpoints on Key Vault and Storage Accounts so public internet access is blocked, and they want to adopt HCP Terraform without opening inbound firewall ports. Which execution mode solves this?  
-   **Answer:** **Agent execution mode** (`tfc-agent` deployed inside the Azure VNet). Agents pull work over outbound HTTPS, so no inbound firewall rules are needed while plans and applies still run inside the private network.
+Close your notes and AI chat before answering. Aim for at least **5/6** (or **6/7** / **6/8**) cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
 
-2. ✅ **Question:** You add both a `cloud {}` block and a `backend "azurerm" {}` block inside `terraform {}` so state stays in Azure Blob while HCP runs the UI. What happens on `terraform init`?  
-   **Answer:** `terraform init` fails immediately with a configuration error because `cloud {}` and `backend {}` are mutually exclusive in a root module.
+### Question 1
 
-3. ✅ **Question:** Which HCP Terraform Sentinel enforcement level stops an apply when a policy fails, yet permits an authorized security lead to record an exception and proceed?  
-   **Answer:** **Soft-mandatory**. Advisory only warns, while hard-mandatory cannot be overridden until the configuration itself is fixed.
+Key Vault and Storage Accounts use private endpoints, so public internet access is blocked, and the team wants HCP Terraform without opening inbound firewall ports. Which execution mode works?
 
-4. ✅ **Question:** An operator wants HCP Terraform to call an external Payment Card Industry Data Security Standard (PCI-DSS) compliance scanner right after `terraform plan` finishes and before any apply approval proceeds. Should they write a Sentinel policy or a Run Task, and at which stage?  
-   **Answer:** A mandatory **Run Task** configured at the **`post-plan`** stage. Sentinel runs native policy code inside HCP, whereas Run Tasks integrate external services via webhook at `pre-plan`, `post-plan`, `pre-apply`, or `post-apply`.
+> [!success]- Show solution
+> Agent execution mode with `tfc-agent` deployed inside the Azure VNet. The agent pulls work over outbound HTTPS, so plans and applies run inside the private network with no inbound rules.
 
-5. ✅ **Question:** Your organization commits an `azurerm` module to GitHub under the repo name `azure-aks-baseline` and tags it `release-1`. Why does the HCP Terraform Private Registry refuse to publish it?  
-   **Answer:** Private Registry modules must use the naming convention `terraform-<PROVIDER>-<NAME>` (such as `terraform-azurerm-aks-baseline`) and Semantic Versioning tags (`v1.0.0` or `1.0.0`).
+### Question 2
 
-6. ✅ **Question:** Your team already runs OpenTofu 1.8+, wants strict Entra OIDC inside GitHub Actions runners without handing cloud credentials to an external SaaS, and only needs PR locking and plan comments. Which options from the TACOS matrix fit best?  
-   **Answer:** **Digger** (runs directly inside your existing GitHub Actions runners with PR locking), **Atlantis** (self-hosted inside your own Azure VNet/AKS), or **GitHub Actions + Terragrunt** — whereas HCP Terraform does not support OpenTofu at all.
+You add both a `cloud {}` block and a `backend "azurerm" {}` block inside `terraform {}`. What happens on `terraform init`?
+
+> [!success]- Show solution
+> Init fails immediately with a configuration error: `cloud {}` and `backend {}` are mutually exclusive, so a root module configures exactly one of them.
+
+### Question 3
+
+Which Sentinel enforcement level stops an apply on policy failure but still lets an authorized security lead record an exception and proceed?
+
+> [!success]- Show solution
+> `soft-mandatory`. `advisory` only warns, and `hard-mandatory` blocks until the configuration itself is fixed.
+
+### Question 4
+
+A team wants an external PCI-DSS scanner to run right after `terraform plan` finishes and before any apply approval. Sentinel policy or Run Task, and at which stage?
+
+> [!success]- Show solution
+> A mandatory Run Task at the `post-plan` stage. Sentinel executes native policy code inside HCP, while Run Tasks integrate external services by webhook at `pre-plan`, `post-plan`, `pre-apply`, or `post-apply`.
+
+### Question 5
+
+A module is committed as `azure-aks-baseline` and tagged `release-1`. Why does the HCP Terraform Private Registry reject the publish?
+
+> [!success]- Show solution
+> Registry modules must follow `terraform-<PROVIDER>-<NAME>` naming (for example, `terraform-azurerm-aks-baseline`) and use Semantic Versioning tags such as `v1.0.0`.
+
+### Question 6
+
+A team runs OpenTofu 1.8+, wants Entra OIDC inside its existing GitHub Actions runners without handing cloud credentials to an external SaaS, and needs only PR locking plus plan comments. Which TACOS options fit?
+
+> [!success]- Show solution
+> Digger (runs inside existing GitHub Actions runners with PR locking), Atlantis (self-hosted in your own VNet or AKS), or GitHub Actions plus Terragrunt. HCP Terraform does not support OpenTofu at all.
 
 **Next chapter:** [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/01_Enterprise_Azure_Landing_Zones_And_Layering|Enterprise Azure landing zones and layering]] — combine management groups, subscription bulkheads, and `Layer 10 → 40 → 50 → 60` state isolation into a full enterprise Azure blueprint.

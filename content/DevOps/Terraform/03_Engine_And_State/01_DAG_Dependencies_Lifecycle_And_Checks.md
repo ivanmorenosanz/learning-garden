@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, dag, dependencies, lifecycle, check-blocks, plan-modes]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Terraform in Depth (Hafner), Ch. 5 — the plan/DAG, graph command, plan modes, replace, targeting, parallelism, and the six planning pitfalls; Ch. 2.7 and Ch. 10.6 — lifecycle meta-arguments, preconditions/postconditions, and check blocks"
   - "Mastering Terraform (Tinderholt), Ch. 2 — the Azure Key Vault depends_on teaching example and meta-arguments; Ch. 10 — the RBAC Key Vault model"
@@ -52,6 +52,9 @@ flowchart TD
     KV --> RA["azurerm_role_assignment.kv_secrets_user"]
     RA --> SEC["azurerm_key_vault_secret.database_password"]
 ```
+
+> [!question]- Think first: A destroy plan removes a VM, its NIC, its subnet, the VNet, and the resource group. Which order does Terraform delete them, and why?
+> **Solution:** Reverse topological order — VM, NIC, subnet, VNet, resource group — because destroy walks the same DAG backwards so dependents are removed before anything they reference. The ordering comes from the implicit attribute references, not from file order.
 
 **Bad:** Reading a long plan top to bottom and assuming the file order is the execution order. **Good:** Sketching the reference chain first — resource group, network, subnet, interface, virtual machine — and confirming that every ordering you depend on is a real attribute edge. File order is meaningless in HCL; only references build edges.
 
@@ -132,6 +135,9 @@ resource "azurerm_key_vault_secret" "database_password" {
 }
 ```
 
+> [!question]- Think first: A Key Vault secret write fails intermittently with `403` right after its role assignment succeeds. Should you add `depends_on` to fix it?
+> **Solution:** No — `depends_on` creates the graph edge but cannot wait out eventual consistency. Insert a `time_sleep` resource gated on the role assignment, then gate the secret on the sleep, so the propagation delay becomes an explicit graph node sized to your measurements.
+
 **Bad:** Hiding the propagation race behind a pipeline retry loop that re-runs the whole apply. **Good:** Encoding the wait in the graph with `time_sleep` gated on the assignment and the secret gated on the sleep, sized to what your measurements justify (often 60–180 seconds for RBAC). You remove the sleep later only when you move the secret write into a subsequent apply layer where propagation has long since completed.
 
 > [!warning] Production/Exam trap
@@ -156,6 +162,9 @@ A normal `terraform plan` refreshes state from Azure, rebuilds the graph, diffs 
 Three of those rows deserve prose. First, `-refresh-only` exists because the legacy `refresh` command mutated state blind: no plan artifact, no review, and a nasty failure mode where expired credentials make resources vanish from state even though they still exist in Azure. The refresh-only plan/apply pair gives you the same state synchronization as a reviewable, saved-plan change. Second, `-replace=` supersedes `taint` for the same reason — taint rewrote state immediately and bypassed the plan you were supposed to review, whereas `-replace=` states the forced replacement inside the plan itself, where reviewers see the destroy line before approving. Third, `-target` is an anti-pattern in Hafner's framing and in Glenn's state doctrine: a targeted apply skips dependency updates and can persist an inconsistent state triplet, so if you ever use it you follow immediately with a full apply, and if you need it routinely you split the root module instead.
 
 **Bad:** Running `terraform taint` on a wedged virtual machine and applying from memory. **Good:** Running `terraform plan -replace='azurerm_linux_virtual_machine.app["0"]'`, reading the replacement and everything it cascades to, then applying that reviewed plan. The replacement belongs in the plan artifact, never in a side-channel state mutation.
+
+> [!question]- Think first: A CI drift job runs `terraform plan -detailed-exitcode`. What do exit codes `0`, `1`, and `2` mean, and which extra flag keeps the job from proposing changes?
+> **Solution:** `0` means no changes, `1` means the plan itself errored, and `2` means changes are present; add `-refresh-only` so the job only detects drift against reality without proposing infrastructure changes for apply.
 
 ## 4. The lifecycle block in depth
 
@@ -250,6 +259,9 @@ check "health_check" {
 }
 ```
 
+> [!question]- Think first: A `check` block probes an HTTP endpoint and warns on the very first greenfield plan before the app exists. What single argument fixes it, and where does it go?
+> **Solution:** Add `depends_on` pointing at the module or resource that creates the app on the scoped `data` block inside the `check`. Without a dependency, that scoped data source runs during the first plan before the target exists.
+
 Memorize the trap Hafner labels explicitly: **without an implicit dependency or an explicit `depends_on`, a check with scoped data runs on the very first plan, before anything it probes exists.** A health check that reads only `var.healthcheck_endpoint` fires immediately and fails against infrastructure that has not launched yet, producing a warning on every greenfield plan and eroding trust in the signal. The fix is the `depends_on` on the scoped data source shown above, pointing at the module or resource that must exist first. Choose deliberately between the families: precondition/postcondition to *gate* (fail the run), `check` to *report* (warn and record), and variable `validation` (Terraform 1.9+ permits cross-variable conditions) for input-shape rules that need no resource context.
 
 > [!tip] Expert corner
@@ -291,13 +303,62 @@ flowchart LR
 - `replace_triggered_by` cannot read variables or locals, so bridge through `terraform_data` with `triggers_replace`.
 - Preconditions and postconditions gate with `self`; `check` blocks only warn and record, and scoped data sources there need `depends_on` or they run on the first plan before anything exists.
 
-## Test yourself
+## Chapter exam
 
-1. A vault secret and its access policy are created in parallel and the secret fails with authorization denied. Why, and what is the graph fix? ✅ **The secret and the policy share no attribute edge (both only reference the vault), so Terraform races them; add `depends_on = [azurerm_key_vault_access_policy.terraform]` to the secret — or use the RBAC model with a role assignment plus `time_sleep`.**
-2. A role assignment succeeds but the dependent Key Vault write still returns `403` intermittently. What mechanism absorbs this, and how is it wired? ✅ **Entra ID RBAC propagation lag; insert `time_sleep` with `depends_on` on the role assignment and gate the secret write with `depends_on = [time_sleep...]`, sized from your measurements.**
-3. Which commands replace the deprecated `refresh` and `taint`, and why were the old ones retired? ✅ **`terraform plan/apply -refresh-only` replaces `refresh`, and `plan/apply -replace=<addr>` replaces `taint`; the old commands mutated state with no reviewable plan, and `refresh` could drop resources from state on expired credentials.**
-4. Why does `lifecycle { prevent_destroy = true }` rarely belong in production modules? ✅ **It must be a literal (cannot scope to prod only), it blocks destroy plans so ephemeral environments cannot tear down, and deleting the block silently deletes the protection.**
-5. A `check` health probe fails on the very first plan of a greenfield root. What went wrong? ✅ **Without an implicit dependency or `depends_on`, the scoped data source runs during the first plan before the probed infrastructure exists; add `depends_on` to the scoped data source pointing at the producing module or resource.**
-6. `for_each` over `azurerm_virtual_network` attributes fails with "cannot be determined until apply." What are the two sanctioned escapes? ✅ **Derive cardinality from a plan-known input (variable or data source) instead of the managed attribute, or use `count` plus `element()` indirection so only the count must be known early; routine `-target` bootstrapping is an anti-pattern.**
+Close your notes and AI chat before answering. Aim for at least **5/6** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A vault secret and its access policy are created in parallel and the secret fails with authorization denied. Why, and what is the graph fix?
+
+> [!success]- Show solution
+> **Answer:** The secret and the policy share no attribute edge (both only reference the vault), so Terraform races them; add `depends_on = [azurerm_key_vault_access_policy.terraform]` to the secret — or use the RBAC model with a role assignment plus `time_sleep`.
+>
+> **Why:** Both resources depend on the vault `id` only, so the DAG places them at the same level; the explicit edge orders the secret after the grant in both creation and destruction.
+
+### Question 2
+
+A role assignment succeeds but the dependent Key Vault write still returns `403` intermittently. What mechanism absorbs this, and how is it wired?
+
+> [!success]- Show solution
+> **Answer:** Entra ID RBAC propagation lag; insert `time_sleep` with `depends_on` on the role assignment and gate the secret write with `depends_on = [time_sleep...]`, sized from your measurements.
+>
+> **Why:** A graph edge orders resources but cannot wait out eventual consistency, so the delay must become its own node between the grant and the secret.
+
+### Question 3
+
+Which commands replace the deprecated `refresh` and `taint`, and why were the old ones retired?
+
+> [!success]- Show solution
+> **Answer:** `terraform plan/apply -refresh-only` replaces `refresh`, and `plan/apply -replace=<addr>` replaces `taint`; the old commands mutated state with no reviewable plan, and `refresh` could drop resources from state on expired credentials.
+>
+> **Why:** The replacements put the state change or forced replacement inside a saved, reviewable plan artifact instead of applying a side-channel state mutation.
+
+### Question 4
+
+Why does `lifecycle { prevent_destroy = true }` rarely belong in production modules?
+
+> [!success]- Show solution
+> **Answer:** It must be a literal (cannot scope to prod only), it blocks destroy plans so ephemeral environments cannot tear down, and deleting the block silently deletes the protection.
+>
+> **Why:** A block-level boolean is not environment-aware, and a one-line refactor removes it with no signal — `ignore_changes` on volatile attributes is the durable alternative.
+
+### Question 5
+
+A `check` health probe fails on the very first plan of a greenfield root. What went wrong?
+
+> [!success]- Show solution
+> **Answer:** Without an implicit dependency or `depends_on`, the scoped data source runs during the first plan before the probed infrastructure exists; add `depends_on` to the scoped data source pointing at the producing module or resource.
+>
+> **Why:** Check blocks are non-blocking, so the bad probe only warns — but it fires on every greenfield plan and erodes trust in the signal until the dependency is wired.
+
+### Question 6
+
+`for_each` over `azurerm_virtual_network` attributes fails with "cannot be determined until apply." What are the two sanctioned escapes?
+
+> [!success]- Show solution
+> **Answer:** Derive cardinality from a plan-known input (variable or data source) instead of the managed attribute, or use `count` plus `element()` indirection so only the count must be known early; routine `-target` bootstrapping is an anti-pattern.
+>
+> **Why:** The graph must be built before apply, so any `count`/`for_each` collection must be known at plan time; `element()` moves the unknown attribute access inside resource arguments instead of the graph keys.
 
 **Next chapter:** You can now control ordering, replacements, and assertions — but every graph Terraform builds depends on the state snapshot it diffs against, and that JSON file holds your secrets in plaintext. Continue to [[DevOps/Terraform/03_Engine_And_State/02_State_Internals_And_Azure_Remote_Backend|State internals and the Azure remote backend]] to learn what state contains, where it must live, and how the Azure Blob backend locks it safely.

@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, landing-zone, caf, layering, azapi, stacks, team-topologies, devops, learning, theme-7]
 created: 2026-12-16
-updated: 2026-12-17
+updated: 2026-12-18
 source:
   - "Robert Glenn, Terraform at Scale, Ch. 6, Ch. 8-10, and Ch. 12 (state topology, signals, M&A, observability, MVI, maturity model)"
   - "Kief Morris, Infrastructure as Code, Ch. 5-9, Ch. 12, and Ch. 14-20 (stack patterns, Team Topologies, integration, Strangler Fig)"
@@ -52,6 +52,9 @@ flowchart TD
 **Bad:** Deploying staging and production into the same Azure subscription with one pipeline identity because "we separate them by resource group naming." Both share subscription vCPU quotas, and any broad RBAC grant exposes production state and disks.
 
 **Good:** Assigning separate subscriptions per environment class and platform role, peering workload spoke VNets into the Connectivity hub, and scoping each pipeline's Entra OIDC identity to its own subscription or resource group.
+
+> [!question]- Think first: Why separate production and non-production into different Azure subscriptions instead of resource groups?
+> **Solution:** Subscriptions are hard quota and RBAC trust boundaries. Sharing one subscription lets both environments contend for vCPU quotas, and any broad role grant or pipeline identity crosses into production state and disks, so naming-based separation never provides real isolation.
 
 ## 2. Multi-layer state architecture (`Layer 10 → 40 → 50 → 60`)
 
@@ -187,6 +190,9 @@ locals {
 }
 ```
 
+> [!question]- Think first: If all workspaces share one backend, what limits the blast radius of `terraform.workspace` in a YAML engine?
+> **Solution:** The workspace acts only as a data-folder selector; real isolation comes from pipeline-enforced workspace selection, a distinct `-backend-config` key and `subscription_id` per variant, `CODEOWNERS`, and HCL schema validation, so a bad variant edit cannot reach production state.
+
 Enforce four mandatory guardrails so workspaces never become Brikman's wrong-environment footgun:
 
 1. **Pipeline-derived selection only:** CI selects the workspace from workflow inputs or branch rules and verifies `terraform workspace show` matches the expected backend key before running `plan`.
@@ -240,6 +246,9 @@ resource "azapi_resource" "preview_feature" {
   }
 }
 ```
+
+> [!question]- Think first: A role assignment apply succeeds, then the next resource fails with `403 AuthorizationFailed` but passes on retry. What is happening?
+> **Solution:** Azure Resource Manager returns `201` before Entra ID RBAC finishes propagating (15–60 seconds). Add a `time_sleep` with `create_duration = "30s"` and `depends_on` on the role assignment, then make the downstream resource depend on that `time_sleep` so the first apply is deterministic.
 
 ## 5. Terraform Stacks and live decomposition patterns
 
@@ -337,6 +346,9 @@ Finally, assess progress using Glenn's **Terraform Maturity Model** across five 
 | **Policy** | Discipline-enforced PDF guidelines | Shift-left SCA/OPA gates plus Azure Policy guardrails |
 | **Business Outcomes** | Slow lead times and surprise outage blasts | Predictable DORA metrics, clear tag cost attribution, bounded risk |
 
+> [!question]- Think first: Your platform team automates every resource type, yet lead times stay slow. Which maturity pillar is failing?
+> **Solution:** Maturity contains no partial levels — it is limited by its least-mature pillar. Maxing out Technology cannot compensate for slow Process or weak People and Policy; the goal is business efficiency, not blanket automation.
+
 ## Key takeaways
 
 - Align Terraform state boundaries directly to Azure CAF Management Groups, Platform vs. Workload Subscriptions, and lifecycle-split Resource Groups.
@@ -346,24 +358,57 @@ Finally, assess progress using Glenn's **Terraform Maturity Model** across five 
 - Adopt Terraform Stacks (`.tfstack.hcl` / `.tfdeploy.hcl`) for native multi-component provider handoffs, and use Strangler Fig or State Reproduction Swap to decompose monoliths and merge M&A estates safely.
 - Pair Conway's Law with a Platform Enablement team shipping Minimum Viable Infrastructure (MVI), observability dashboards, and balanced maturity across Technology, People, Process, Policy, and Business Outcomes.
 
-## Test yourself
+## Chapter exam
 
-1. ✅ **Question:** Why does a `Layer 50` workload root module often declare both `data "terraform_remote_state" "layer40"` and an aliased `provider "azurerm" { alias = "management" }`?  
-   **Answer:** `terraform_remote_state` reads published **values** (such as a Log Analytics workspace ID) one-directionally from Layer 40's state, whereas the aliased provider gives Layer 50 **placement rights** to deploy or attach a resource inside the separate Management subscription.
+Close your notes and AI chat before answering. Aim for at least **6/7** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
 
-2. ✅ **Question:** In a workspace-driven YAML engine, how do you reconcile Brikman's warning against CLI workspaces with using `terraform.workspace` to load `variants/${terraform.workspace}/`?  
-   **Answer:** Use `terraform.workspace` strictly as a data-folder selector, never as your isolation mechanism: enforce workspace selection inside CI pipelines, map each variant to its own backend key/subscription, and guard edits with `CODEOWNERS` and schema validation.
+### Question 1
 
-3. ✅ **Question:** An apply creates an `azurerm_role_assignment` for a Disk Encryption Set and immediately fails with `403 AuthorizationFailed` on the next resource, yet succeeds on retry. What happened, and how do you make the first apply deterministic?  
-   **Answer:** Azure Resource Manager returned `201` before Entra ID finished propagating the RBAC assignment globally (15–60 seconds). Insert a `time_sleep` resource (`create_duration = "30s"`) with `depends_on` on the role assignment, and make the downstream resource depend on `time_sleep`.
+Why does a `Layer 50` workload root module often declare both `data "terraform_remote_state" "layer40"` and an aliased `provider "azurerm" { alias = "management" }`?
 
-4. ✅ **Question:** When should you reach for `azapi_resource`, and what cleanup discipline must accompany it?  
-   **Answer:** Use `azapi_resource` when Microsoft ships a day-zero ARM property or preview resource type that `azurerm` does not yet model. Pin `azapi`, keep the JSON body readable in the root module, and treat every `azapi_resource` as technical debt to migrate back to native `azurerm` once supported.
+> [!success]- Show solution
+> `terraform_remote_state` reads published **values** (such as a Log Analytics workspace ID) one-directionally from Layer 40's state, whereas the aliased provider gives Layer 50 **placement rights** to deploy or attach a resource inside the separate Management subscription. Remember that `terraform_remote_state` exposes all of Layer 40's outputs, including sensitive ones, so keep its output surface minimal.
 
-5. ✅ **Question:** Your team must absorb an acquired company's Terraform estate into your landing zone within one quarter. Which evolution pattern fits an all-or-nothing consolidation, and how should you pick the target standard?  
-   **Answer:** Use a **State Reproduction Swap** (build greenfield layered roots, `import` existing live resources, compare outputs/KPIs, and cut over in one rehearsed window). Evaluate both estates jointly and conform to whichever platform is more mature and modern, not automatically the larger company's codebase.
+### Question 2
 
-6. ✅ **Question:** Why does a Platform Enablement team measure Minimum Viable Infrastructure (MVI) differently from a typical product MVP?  
-   **Answer:** Both ship the smallest useful slice attached to a Build → Measure → Learn feedback loop, but MVI enforces a **high security and compliance floor** from day one — because a missing guardrail in infrastructure is a live security incident, not a minor UI bug.
+In a workspace-driven YAML engine, how do you reconcile Brikman's warning against CLI workspaces with using `terraform.workspace` to load `variants/${terraform.workspace}/`?
+
+> [!success]- Show solution
+> Use `terraform.workspace` strictly as a data-folder selector, never as your isolation mechanism: enforce workspace selection inside CI pipelines, map each variant to its own backend key and subscription, and guard edits with `CODEOWNERS` and HCL schema validation.
+
+### Question 3
+
+An apply creates an `azurerm_role_assignment` for a Disk Encryption Set and immediately fails with `403 AuthorizationFailed` on the next resource, yet succeeds on retry. What happened, and how do you make the first apply deterministic?
+
+> [!success]- Show solution
+> Azure Resource Manager returned `201` before Entra ID finished propagating the RBAC assignment globally (15–60 seconds). Insert a `time_sleep` resource with `create_duration = "30s"` and `depends_on` on the role assignment, and make the downstream resource depend on that `time_sleep`.
+
+### Question 4
+
+When should you reach for `azapi_resource`, and what cleanup discipline must accompany it?
+
+> [!success]- Show solution
+> Use `azapi_resource` when Microsoft ships a day-zero ARM property or preview resource type that `azurerm` does not yet model. Pin `azapi`, keep the JSON body readable in the root module, and treat every `azapi_resource` as technical debt to migrate back to native `azurerm` once supported.
+
+### Question 5
+
+Your team must absorb an acquired company's Terraform estate into your landing zone within one quarter. Which evolution pattern fits an all-or-nothing consolidation, and how should you pick the target standard?
+
+> [!success]- Show solution
+> Use a **State Reproduction Swap**: build greenfield layered roots, `import` the existing live resources, compare outputs and KPIs, and cut over in one rehearsed window. Evaluate both estates jointly and conform to whichever platform is more mature and modern, not automatically the larger company's codebase.
+
+### Question 6
+
+Why does a Platform Enablement team measure Minimum Viable Infrastructure (MVI) differently from a typical product MVP?
+
+> [!success]- Show solution
+> Both ship the smallest useful slice attached to a Build → Measure → Learn feedback loop, but MVI enforces a **high security and compliance floor** from day one because a missing guardrail in infrastructure is a live security incident, not a minor UI bug.
+
+### Question 7
+
+How do Terraform Stacks solve the provider self-configuration deadlock that blocks multi-root AKS designs?
+
+> [!success]- Show solution
+> A `.tfstack.hcl` file wraps each root as a `component` with isolated state and wires typed outputs between them, so Terraform can defer configuring a downstream provider (such as `kubernetes`) until the upstream `aks` component has applied and exposed credentials. A `.tfdeploy.hcl` file adds per-environment `deployment` blocks with short-lived `identity_token` inputs for passwordless orchestration.
 
 **Next chapter:** [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/02_Custom_Providers_Alternative_Interfaces_And_OpenTofu|Custom providers, alternative interfaces, and OpenTofu]] — look inside the gRPC Plugin Framework, `.tf.json` and CLI wrappers, and OpenTofu's license and compatibility model.

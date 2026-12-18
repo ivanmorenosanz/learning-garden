@@ -1,7 +1,7 @@
 ---
 tags: [terraform, hcl, expressions, functions, azure, iac, devops, learning]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - Dhanasekaran and Gowda, HashiCorp Terraform Associate (003) Exam Guide, Ch. 8 (complete built-in function catalog)
   - Robert Hafner, Terraform in Depth, Ch. 2, Ch. 4, and Ch. 10 (expressions, templates, provider functions, and CIDR functions)
@@ -112,6 +112,9 @@ resource "azurerm_storage_account" "app" {
 
 The Good version makes `locals.tf` the single place anyone reads to know what production actually receives. When you find yourself writing a second `?` operator on the same theme, that repetition is Terraform telling you the value deserves a local name.
 
+> [!question]- Think first: Your ternary reads `var.split_subnets ? ["10.0.1.0/24"] : "10.0.1.0/24"`. What fails at plan time, and how do you fix it?
+> **Solution:** The branches do not unify to a single type, because one arm is a list and the other is a scalar string. Wrap the scalar arm in a list or convert both arms to the same collection type so the conditional resolves to one result type.
+
 ## 2. String templates, heredocs, and path variables
 
 You build short strings with **string interpolation**, which embeds `${...}` expressions directly inside a quoted string. Interpolation is ideal for names, tag values, and URIs, and the expression inside the braces can be any valid expression, including a function call or a conditional.
@@ -149,6 +152,9 @@ locals {
   })
 }
 ```
+
+> [!question]- Think first: Your module reads a template with `${path.cwd}/templates/user-data.sh.tftpl` and works on your laptop but fails in CI. Which path variable fixes it, and why?
+> **Solution:** Replace `path.cwd` with `path.module`. `path.cwd` is the directory from which the operator ran Terraform, so it changes with the shell or pipeline runner, while `path.module` always resolves to the directory of the module containing the expression.
 
 Three built-in path variables tell you where you are standing, and confusing them is a reliable source of works-on-my-machine failures. `path.module` is the directory of the current module. `path.root` is the directory of the root module that invoked everything. `path.cwd` is the directory from which you ran the Terraform command, which changes with your shell and should almost never appear in reusable code.
 
@@ -276,6 +282,9 @@ Azure reserves five addresses in every subnet: the network address (`.0`), the d
 
 Glenn adds the enterprise caveat that CIDR governance often belongs to a network team, with ranges passed into modules as explicit variables or read from a structured file. Use `cidrsubnet` inside a module when the topology is standardized and factory-like, and accept externally allocated ranges when a central IP address management process owns the address space.
 
+> [!question]- Think first: What does `cidrsubnet("10.0.0.0/16", 8, 2)` return, and how many `/24` subnets does borrowing those 8 bits create?
+> **Solution:** It returns `10.0.2.0/24`. Borrowing 8 bits creates `2^8`, or 256, `/24` subnets, and the zero-based netnum `2` selects the third block, which begins at `10.0.2.0`.
+
 ## 5. Type conversion and safety functions
 
 Conversion functions normalize values whose caller-supplied shape is inconvenient, and safety functions let you probe a value without crashing the run. They are the controlled answer to imperfect inputs, used at boundaries rather than as a blanket for hiding your own bugs.
@@ -287,6 +296,9 @@ Conversion functions normalize values whose caller-supplied shape is inconvenien
 | `try(expr, fallback...)`, `can(expr)` | first non-erroring expression, and boolean error test | `try(azurerm_linux_virtual_machine.app[0].id, null)`, `can()` in validation |
 | `coalesce(v1, v2, ...)`, `coalescelist(a, b, ...)` | first non-null, non-empty value or first non-empty list | `coalesce(var.override_cidr, local.default_cidr)` |
 | `one(c)`, `sensitive(v)`, `nonsensitive(v)`, `type(v)` | single-element unwrap, sensitivity flag copies, dynamic type inspection | unwrap a filtered singleton safely |
+
+> [!question]- Think first: When should you reach for `try(expr, fallback)` and when should you use `can(expr)`?
+> **Solution:** Use `try` in resources and locals to supply a safe default for a legitimately optional computed value, and use `can` where a boolean answer is required, most often inside `validation` conditions that test a regex or conversion. Do not use `try` to swallow genuine failures you do not understand.
 
 `toset` deserves special respect because it is the bridge from lists to `for_each`. Converting `var.subnet_names` with `toset` deduplicates entries and removes ordering, which is exactly right for named subnets and exactly wrong for an ordered zone preference list.
 
@@ -376,13 +388,80 @@ Provider-defined functions are pure transforms in the same sense as built-ins, r
 - Compute Azure subnets with `cidrsubnet`, `cidrsubnets`, `cidrhost`, and `cidrnetmask`, and remember that Azure reserves five addresses in every subnet.
 - Prefer pure functions such as `uuidv5` and `plantimestamp` in arguments, and meet genuinely impure needs with the `random` and `time` providers or the built-in `terraform_data` resource instead of `timestamp()` and `uuid()`.
 
-## Test yourself
+## Chapter exam
 
-1. Your conditional reads `var.split ? ["10.0.1.0/24"] : "10.0.1.0/24"` and the plan fails on types, so what is the defect? ✅ **The branches do not unify to a single type.** One arm is a list and the other is a scalar string, so wrap the scalar arm in a list or convert both arms to the same collection type before the conditional can resolve.
-2. `cidrsubnet("10.0.0.0/16", 8, 2)` is evaluated for your backend subnet, so what CIDR does it return? ✅ **It returns `10.0.2.0/24`.** Borrowing 8 bits creates 256 `/24` subnets, and zero-based netnum `2` selects the third block, which begins at `10.0.2.0`.
-3. Every plan proposes a tag update because `deployed_at` uses `timestamp()`, so which function or provider fixes the perpetual diff? ✅ **Use `plantimestamp()` for a plan-stable stamp, or a `time` provider resource for a persisted one.** `timestamp()` changes on every evaluation, while `plantimestamp()` is fixed within one plan and `time_static` records one value in state.
-4. CI fails with a missing template file while your laptop plan succeeds using `path.cwd`, so what went wrong? ✅ **The template path depended on the operator's working directory.** CI runs Terraform from a different directory, so anchoring the path to `path.module` makes the module find its own files anywhere.
-5. You need a stable synthetic identifier for a Key Vault that is identical across runs and machines, so which UUID function do you choose and why? ✅ **Choose `uuidv5(namespace, name)` because it is deterministic.** The same namespace and name always derive the same version 5 UUID, unlike `uuid()`, which generates a fresh random value per call.
-6. A module checks for a scripts directory with a data source workaround, so what provider-defined function replaces that pattern since Terraform 1.8? ✅ **Use `provider::local::direxists(path)`.** The `local` provider ships this namespaced function as the directory counterpart of `fileexists()`, callable in locals and conditionals without creating state.
+Close your notes and AI chat before answering. Aim for at least **6/8** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+Your conditional reads `var.split ? ["10.0.1.0/24"] : "10.0.1.0/24"` and the plan fails on types. What is the defect?
+
+> [!success]- Show solution
+> **Answer:** The branches do not unify to a single type.
+>
+> **Why:** One arm is a list and the other is a scalar string, so wrap the scalar arm in a list or convert both arms to the same collection type before the conditional can resolve.
+
+### Question 2
+
+`cidrsubnet("10.0.0.0/16", 8, 2)` is evaluated for your backend subnet. What CIDR does it return?
+
+> [!success]- Show solution
+> **Answer:** It returns `10.0.2.0/24`.
+>
+> **Why:** Borrowing 8 bits creates 256 `/24` subnets, and zero-based netnum `2` selects the third block, which begins at `10.0.2.0`.
+
+### Question 3
+
+Every plan proposes a tag update because `deployed_at` uses `timestamp()`. Which function or provider fixes the perpetual diff?
+
+> [!success]- Show solution
+> **Answer:** Use `plantimestamp()` for a plan-stable stamp, or a `time` provider resource for a persisted one.
+>
+> **Why:** `timestamp()` changes on every evaluation, while `plantimestamp()` is fixed within one plan and `time_static` records one value in state so subsequent plans compare equal.
+
+### Question 4
+
+CI fails with a missing template file while your laptop plan succeeds using `path.cwd`. What went wrong?
+
+> [!success]- Show solution
+> **Answer:** The template path depended on the operator's working directory.
+>
+> **Why:** CI runs Terraform from a different directory, so anchoring the path to `path.module` makes the module find its own files anywhere.
+
+### Question 5
+
+You need a stable synthetic identifier for a Key Vault that is identical across runs and machines. Which UUID function do you choose, and why?
+
+> [!success]- Show solution
+> **Answer:** Choose `uuidv5(namespace, name)` because it is deterministic.
+>
+> **Why:** The same namespace and name always derive the same version 5 UUID, unlike `uuid()`, which generates a fresh random value on every call and manufactures a perpetual diff.
+
+### Question 6
+
+A module checks for a scripts directory with a data source workaround. What provider-defined function replaces that pattern since Terraform 1.8?
+
+> [!success]- Show solution
+> **Answer:** Use `provider::local::direxists(path)`.
+>
+> **Why:** The `local` provider ships this namespaced function as the directory counterpart of `fileexists()`, callable in locals and conditionals without creating a state entry or joining the dependency graph.
+
+### Question 7
+
+What does `cidrsubnets("10.0.0.0/16", 4, 4, 8)` return, and how many addresses remain usable in each block after Azure's reservation?
+
+> [!success]- Show solution
+> **Answer:** It returns `10.0.0.0/20`, `10.0.16.0/20`, and `10.0.32.0/24`, leaving 4,091, 4,091, and 251 usable addresses respectively.
+>
+> **Why:** A `/20` holds 4,096 addresses and a `/24` holds 256, and Azure reserves five addresses in every subnet for the network address, gateway, DNS mapping, and broadcast.
+
+### Question 8
+
+Your local reads `resolved_cidr = coalesce(var.app_cidr_override, local.app_subnet_cidr)`. What does it return when the override is `null`, and when is `try` the better choice?
+
+> [!success]- Show solution
+> **Answer:** It returns the first non-null, non-empty value, so `local.app_subnet_cidr` when the override is `null`.
+>
+> **Why:** `coalesce` handles legitimately absent or empty values, while `try` is for expressions that would error, such as indexing an optional or not-yet-created resource; never use `try` to silence an error you do not understand.
 
 **Next chapter:** You will now stamp those computed values across many objects at once in [[DevOps/Terraform/02_HCL_Language/04_Iteration_For_Each_Count_And_Dynamic_Blocks|Iteration: for_each, count, for expressions, and dynamic blocks]], where `count`, `for_each`, `for` expressions, and `dynamic` blocks turn one carefully written resource into a governed fleet.

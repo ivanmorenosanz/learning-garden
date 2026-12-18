@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, foundations]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Kief Morris, Infrastructure as Code, Ch. 1-4"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 1"
@@ -31,6 +31,9 @@ IaC means you define infrastructure in machine-readable code, store that code in
 That contrast is the whole subject in miniature. The portal click may be faster for one person today, but it leaves no reviewable history, no repeatable procedure, and no guarantee that staging and production still match.
 
 IaC therefore covers more than writing `.tf` files. It includes the code, the version history, the plan you review before you apply, the identity that applies it, and the tests that prove the result works.
+
+> [!question]- Think first: A teammate calls a portal-created resource group "fine because the click history is in the Azure activity log." What does IaC require that the activity log does not provide?
+> **Solution:** IaC requires the definition to live in versioned, reviewable, testable code and to be applied through a repeatable process. An activity log records what happened after the fact, but it gives you no peer review, no pre-change plan, and no way to rebuild the environment from the repository.
 
 ## 2. Iron Age versus Cloud Age
 
@@ -94,6 +97,9 @@ Myth 2 is the procrastination trap. The manual firewall rule, the hand-tuned vir
 
 Myth 3 is the false dilemma. Large batches feel efficient because they amortize process overhead, but they hide defects until integration, when defects are most expensive. Small batches cost more process per change and less total pain per release.
 
+> [!question]- Think first: A team delivers one large quarterly infrastructure release reliably after heavy testing. Which Morris myth are they still falling for, and which two DORA metrics stay weak?
+> **Solution:** Myth 3, speed trades off against quality, because the team accepts slow batches to feel safe. Lead time for changes stays long and time to restore service (MTTR) worsens, because big releases are harder to reverse and diagnose.
+
 ## 5. Morris's three core practices
 
 Against those myths, Morris Ch. 1 sets three core practices. Treat these as acceptance criteria for any IaC effort you design or review.
@@ -140,6 +146,9 @@ Morris Ch. 2 distills the Cloud Age into principles you can apply to any cloud a
 ### Make everything reproducible
 
 If you cannot rebuild a component from code, you do not fully control it. Reproducibility means a fresh run of the same commit, with the same pinned versions and parameters, produces the same infrastructure. Anything outside that definition — a console click, a forgotten manual step — is a snowflake in waiting.
+
+> [!question]- Think first: Your pipeline rebuilds an environment from the same commit, but the provider version was unpinned and a fresh run produces new resource behavior. Is that reproducible?
+> **Solution:** No. Reproducibility includes pinned versions and parameters, not just the same code commit. Unpinned providers mean the same commit can resolve different plugin versions, so the rebuild is not predictable.
 
 ### Create disposable things
 
@@ -223,6 +232,9 @@ Robert Glenn lists six misconceptions that cause real damage in estate reviews. 
 
 Glenn pairs these misconceptions with a blunt definition of technical IaC debt: anything done outside Terraform to Terraform-managed resources must be addressed in code before the project can move forward. The debt always collects interest at the worst possible moment.
 
+> [!question]- Think first: A security team asks whether Terraform can enforce that every storage account uses HTTPS-only transport. Which misconception are they making, and what should you offer instead?
+> **Solution:** Misconception 3: Terraform fills security gaps. Terraform applies whatever HCL says, so the fix is a static scanner, policy-as-code on the plan, and validation rules that block insecure configuration — not Terraform itself.
+
 ## 10. Terraform versus OpenTofu
 
 You cannot study modern Terraform honestly without the fork, and Hafner Ch. 1 plus Glenn Ch. 1 both treat Terraform and OpenTofu as first-class citizens. Understand the history, because it explains today's tooling split.
@@ -260,19 +272,71 @@ The shadowing rule deserves care. If you keep `network.tf` and `network.tofu` si
 - Glenn's six misconceptions warn you that Terraform neither monitors, secures, rotates, nor understands your whole estate by itself.
 - Terraform uses BSL and OpenTofu uses MPL-2.0, they are largely compatible today, and a `.tofu` file shadows its same-base `.tf` file under OpenTofu.
 
-## Test yourself
+## Chapter exam
 
-1. A designer proposes one giant root module for networking, databases, and all applications because "one apply is simpler." Which core practice and which DORA metric warn against this?
-   ✅ **Answer:** The small, independently changeable pieces practice warns against it, and lead time for changes plus change fail rate expose the cost. One giant root makes every change slow, risky, and hard to review.
-2. An operator hand-fixes one production server during an incident. Name the failure mode and the correct follow-up.
-   ✅ **Answer:** That is configuration drift creating a snowflake. Encode the fix in code through a reviewed change, or revert the server, so code and reality agree again.
-3. A teammate says "We will automate later; first let us click through the portal launch." Which Morris myth is this, and why does it fail?
-   ✅ **Answer:** Myth 2, build first and automate later. Manual steps become undocumented snowflakes that resist later automation, so you define as code from the start.
-4. Your pipeline deploys daily but every third release causes an incident. Against the DORA metrics, what do you conclude?
-   ✅ **Answer:** Deployment frequency looks healthy while change fail rate and time to restore service do not. Frequency alone proves nothing, so you shrink batch size and improve testing and rollback.
-5. In an Azure design, which tool bakes the virtual machine image, which provisions the scale set, and which rolls instances forward?
-   ✅ **Answer:** Packer bakes the image, Terraform provisions the Azure resources including the VMSS, and the VMSS rolling upgrade policy rolls instances forward behind health checks.
-6. You rename `network.tf` to `network.tofu` with different content and run Terraform. What happens, and what changes under OpenTofu?
-   ✅ **Answer:** Terraform ignores the `.tofu` file and applies the old `.tf` behavior if it still exists, or nothing from that pair. OpenTofu loads the `.tofu` file and shadows the same-base `.tf` file.
+Close your notes and AI chat before answering. Aim for at least **6/7** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A designer proposes one giant root module for networking, databases, and all applications because "one apply is simpler." Which core practice and which DORA metrics warn against this?
+
+> [!success]- Show solution
+> **Answer:** The small, independently changeable pieces practice warns against it, and lead time for changes plus change fail rate expose the cost.
+>
+> **Why:** One giant root makes every change slow, risky, and hard to review, because a single plan and apply touches everything at once. Smaller roots with separate state let each piece change and roll back on its own.
+
+### Question 2
+
+An operator hand-fixes one production server during an incident. Name the failure mode and the correct follow-up.
+
+> [!success]- Show solution
+> **Answer:** That is configuration drift creating a snowflake. Encode the fix in code through a reviewed change, or revert the server, so code and reality agree again.
+>
+> **Why:** The manual fix is invisible to version control, so the next plan proposes a mysterious revert or the server becomes a unique system nobody dares rebuild.
+
+### Question 3
+
+A teammate says "We will automate later; first let us click through the portal launch." Which Morris myth is this, and why does it fail?
+
+> [!success]- Show solution
+> **Answer:** Myth 2, build first and automate later. Manual steps become undocumented snowflakes that resist later automation, so you define as code from the start.
+>
+> **Why:** The first manual launch sets the shape of the environment and the habits around it; codifying it afterward is slower and risks silently reproducing only what someone remembers.
+
+### Question 4
+
+Your pipeline deploys daily but every third release causes an incident. Against the DORA metrics, what do you conclude?
+
+> [!success]- Show solution
+> **Answer:** Deployment frequency looks healthy while change fail rate and time to restore service do not. Frequency alone proves nothing, so you shrink batch size and improve testing and rollback.
+>
+> **Why:** Throughput metrics only mean something paired with stability metrics; frequent risky releases still cost the business in outages and slow recovery.
+
+### Question 5
+
+In an Azure design, which tool bakes the virtual machine image, which provisions the scale set, and which rolls instances forward?
+
+> [!success]- Show solution
+> **Answer:** Packer bakes the image, Terraform provisions the Azure resources including the VMSS, and the VMSS rolling upgrade policy rolls instances forward behind health checks.
+>
+> **Why:** Each tool one owns one lifecycle stage: templating produces bootable bytes, provisioning creates cloud resources, and orchestration replaces instances safely.
+
+### Question 6
+
+You rename `network.tf` to `network.tofu` with different content and run Terraform. What happens, and what changes under OpenTofu?
+
+> [!success]- Show solution
+> **Answer:** Terraform ignores the `.tofu` file and applies the old `.tf` behavior if it still exists, or nothing from that pair. OpenTofu loads the `.tofu` file and shadows the same-base `.tf` file.
+>
+> **Why:** Each engine only reads its own extension, so editing the file your engine is not reading is a silent no-op trap; keep one deliberate engine per root.
+
+### Question 7
+
+An Azure reviewer asks whether Terraform will notice that someone changed a network security group rule in the portal overnight while nobody ran Terraform. Which misconception applies, and what command actually detects the drift?
+
+> [!success]- Show solution
+> **Answer:** Misconception 1: Terraform continuously monitors and corrects deviations. Run `terraform plan` to refresh state from Azure and show the difference.
+>
+> **Why:** The CLI has no background watcher; drift becomes visible only when a plan or apply reads Azure again, or when a hosted platform schedules drift detection for you.
 
 **Next chapter:** [[DevOps/Terraform/01_Foundations/02_Terraform_Workflow_And_Architecture|2. Terraform workflow and architecture]] takes these principles into the engine itself — declarative desired state, the code–state–reality triplet, provider plugins, and the `init` to `destroy` workflow you will run in every later note.

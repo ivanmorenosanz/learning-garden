@@ -1,7 +1,7 @@
 ---
 tags: [terraform, opentofu, azure, labs, hands-on, practice, devops, learning, theme-8]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 2–10 (including Table 8-2 Production-Grade Infrastructure Checklist)"
   - "Mark Tinderholt, Mastering Terraform, Ch. 10–12 and Ch. 16–17 (Azure VMs, AKS, Functions, import, Day-2)"
@@ -697,7 +697,7 @@ resource "azurerm_private_endpoint" "blob" {
 
 **Goal:** Provision an ACR + AKS cluster configured with OIDC Workload Identity (`azurerm_federated_identity_credential`) in one root, and deploy a Linux Azure Function App with a zero-downtime `staging` deployment slot in a second root.
 
-**Estimated cost:** ~€0.15–€0.30/hour while AKS nodes run; Function App Consumption (`Y1`) or `B1` is minimal — destroy AKS immediately after verification.
+**Estimated cost:** ~€0.15–€0.30/hour while AKS nodes run; the Standard `S1` App Service plan adds ~€0.08–€0.12/hour — destroy both roots immediately after verification.
 
 ### Steps
 
@@ -799,7 +799,7 @@ resource "azurerm_federated_identity_credential" "app" {
 }
 ```
 
-2. **Create `labs/lab5/functions/main.tf`:** Deploy a matching `os_type = "Linux"` Service Plan (`B1` supports deployment slots), a dedicated Storage Account, a Linux Function App, and a `staging` slot for zero-downtime swaps.
+2. **Create `labs/lab5/functions/main.tf`:** Deploy a matching `os_type = "Linux"` Standard Service Plan (`S1`; deployment slots require Standard `S1` or higher — `B1` does not support slots), a dedicated Storage Account, a Linux Function App, and a `staging` slot for zero-downtime swaps.
 
 ```hcl
 terraform {
@@ -855,7 +855,7 @@ resource "azurerm_service_plan" "func" {
   resource_group_name = azurerm_resource_group.func.name
   location            = azurerm_resource_group.func.location
   os_type             = "Linux"
-  sku_name            = "B1"
+  sku_name            = "S1"
 }
 
 resource "azurerm_linux_function_app" "api" {

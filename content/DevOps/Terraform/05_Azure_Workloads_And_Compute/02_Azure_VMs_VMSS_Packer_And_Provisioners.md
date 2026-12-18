@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, packer, virtual-machines, vmss, iac, devops, learning]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Kief Morris, Infrastructure as Code, Ch. 11"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 1 and Ch. 5"
@@ -33,6 +33,9 @@ For running servers, Morris gives exactly three update strategies. Mastering Ter
 | Push on change | You apply a configuration tool to servers that apparently need the change when a change arises | High, because forgotten or unknown servers keep unique histories | Manual and uneven across the fleet | Legacy estates mid-migration, or a tiny static fleet you sweep rigorously |
 | Continuous configuration sync | An agent on every server continually reapplies desired state on a schedule | Lower, because the agent detects and corrects drift, but mutation risks remain | Reapply the prior desired state everywhere | Stateful appliances where replacement is genuinely impossible |
 | Immutable change by replacement | Entire configuration lives in the image, so change means building a new image version and replacing every instance | Lowest, because every instance starts from the same tested bytes | Redeploy the previous image version | The default for cloud VMs, VMSS fleets, AKS node pools, and containers |
+
+> [!question]- Think first: A production fleet was hotfixed by hand during an incident, and now one VM differs from its five siblings. Which of Morris's three update strategies caused this, and how do you prevent recurrence?
+> **Solution:** Push on change caused the drift, because a manual patch mutated a running server outside the versioned artifact. Rebuild the fix into a new Packer image version and replace the fleet from that tested image, which is the immutable change-by-replacement default.
 
 **Bad:** A release script SSHs into each running VM, copies a new build over the old one, restarts a service, and hopes all six VMs received identical treatment.
 
@@ -120,6 +123,9 @@ flowchart LR
 ```
 
 The temporary VM exists only to be provisioned and snapshotted. Packer provisioners install the runtime, copy the application package into place, create the service user and group, and register the systemd service. Nothing in that list belongs in a Terraform `remote-exec` block on a production VM, because every item is identical on every instance and therefore belongs in the baked image.
+
+> [!question]- Think first: Your CI job runs `packer build` with the same `ARM_CLIENT_ID` variables that Terraform uses, and the Azure builder fails authentication. What variables does Packer actually read?
+> **Solution:** The `azure-arm` builder ignores `ARM_*` environment variables and requires template variables `client_id`, `client_secret`, `subscription_id`, and `tenant_id`. Supply them as `PKR_VAR_arm_client_id`, `PKR_VAR_arm_client_secret`, `PKR_VAR_arm_subscription_id`, and `PKR_VAR_arm_tenant_id` in CI.
 
 ### The mandatory final deprovision step
 
@@ -318,6 +324,9 @@ resource "azurerm_linux_virtual_machine_scale_set" "frontend" {
 
 Read the upgrade policy as a safety budget. Azure replaces at most twenty percent of instances per batch, stops when too many new instances fail their probe, and pauses between batches so signals can arrive. `automatic_instance_repair` covers the steady state between upgrades, restarting an instance that remains unhealthy past the grace period (`PT10M` to `PT90M`) instead of leaving a corpse in the pool.
 
+> [!question]- Think first: You bump the gallery image version on a VMSS with `upgrade_mode = "Manual"`. Terraform applies cleanly, yet old instances keep serving for days. Why, and what two settings fix it?
+> **Solution:** `Manual` mode means Terraform updates the model but never instructs Azure to replace existing instances. Set `upgrade_mode = "Rolling"` with a `rolling_upgrade_policy`, plus `health_probe_id` to gate new instances on the load balancer probe.
+
 **Bad:** You point the scale set at a new image version with `upgrade_mode = "Manual"` and then replace instances one by one from a runbook at 02:00.
 
 **Good:** You set `upgrade_mode = "Rolling"`, bound each batch with `rolling_upgrade_policy`, gate every new instance with `health_probe_id`, and let automatic instance repair handle failures between releases.
@@ -371,6 +380,9 @@ resource "azurerm_linux_virtual_machine" "example" {
 
 Treat the block above as a specimen, not a pattern. It exists so you recognize the shape in legacy code and replace it. The private key path, the bastion decision, and the service restart all belong somewhere else.
 
+> [!question]- Think first: A legacy resource block carries `provisioner "shell" { when = destroy }` as its cleanup mechanism. Why does removing the resource block in a later refactor also remove the cleanup?
+> **Solution:** The destroy-time provisioner lives inside the resource block, so deleting the block deletes the provisioner along with it. Use `when = destroy` only for resources Terraform destroys naturally, never as a cleanup hook for abandoned code.
+
 ### Alternatives that keep each job with its proper tool
 
 Hafner Table 10.4 maps each provisioner purpose to a superior alternative, and Mastering Ch. 10 demonstrates the first row in full. Restate the table in Azure terms and apply it before you reach for a provisioner.
@@ -400,19 +412,57 @@ The `terraform_data` row needs care, because it is still a provisioner host. Its
 - Run production fleets as VMSS with `upgrade_mode = "Rolling"`, a bounded `rolling_upgrade_policy`, `health_probe_id`, `automatic_instance_repair`, and an attached user-assigned identity.
 - Treat every provisioner as a last resort and replace it with Packer, cloud-init, a VM extension, `terraform_data`, or CI-run Ansible.
 
-## Test yourself
+## Chapter exam
 
-1. A server was patched by hand during an incident and now differs from its siblings. Which Morris strategy produced that drift, and what is the durable fix?
-   ✅ **Answer:** Push on change produced the drift. Rebuild the fix into a new Packer image version and replace the fleet from that tested image.
-2. Your Packer GitHub Actions job sets `ARM_CLIENT_SECRET` and the Azure builder still fails authentication. Why does Terraform succeed with the same variable?
-   ✅ **Answer:** The `azure-arm` builder ignores `ARM_*` variables. Packer needs the four attributes as template variables, supplied in CI as `PKR_VAR_arm_client_id`, `PKR_VAR_arm_client_secret`, `PKR_VAR_arm_subscription_id`, and `PKR_VAR_arm_tenant_id`.
-3. VMs built from a Packer image boot but behave as if a deleted user still exists. Which mandatory step was skipped or misordered?
-   ✅ **Answer:** The final `/usr/sbin/waagent -force -deprovision+user && export HISTSIZE=0 && sync` provisioner, scoped with `only = ["azure-arm"]`, must run last before snapshot.
-4. A design puts VMs in an availability set and claims datacenter-level resiliency. What is wrong with that claim?
-   ✅ **Answer:** An availability set spreads VMs across fault domains, meaning different power and switching, not different datacenters. Zonal resiliency requires `zones = ["1", "2", "3"]` and one zone per instance.
-5. A VMSS points at a new image version but the old instances keep serving for days. Which settings are missing?
-   ✅ **Answer:** `upgrade_mode = "Rolling"` with a `rolling_upgrade_policy` performs batched replacement, `health_probe_id` gates new instances, and `automatic_instance_repair` heals unhealthy instances between upgrades.
-6. A module copies config files with a `file` provisioner followed by `remote-exec` restarts. Name two alternatives and the reason each wins.
-   ✅ **Answer:** Bake stable files and software into the Packer image, and pass per-instance files through a thin cloud-init payload. Both are tested or plan-visible, unlike imperative copies that Terraform cannot drift-check.
+Close your notes and AI chat before answering. Aim for at least **6/7** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+Your release pipeline patches six running VMs over SSH and restarts a service. Which update strategy is this, and how would immutable replacement change the pipeline?
+
+> [!success]- Show solution
+> That is push on change, which leaves each server with its own history and no reproducible rollback. Immutable replacement bakes the change into a new Packer image version, publishes it to the Compute Gallery, and bumps the image version Terraform references so Azure replaces instances from the tested image.
+
+### Question 2
+
+A Packer job in GitHub Actions exports `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `ARM_SUBSCRIPTION_ID`, and `ARM_TENANT_ID` exactly like the Terraform job, and `packer build` still fails authentication. Why, and what must change?
+
+> [!success]- Show solution
+> Packer's `azure-arm` builder does not read `ARM_*` variables. Define `var.arm_client_id`, `var.arm_client_secret`, `var.arm_subscription_id`, and `var.arm_tenant_id` in the template and pass them as `PKR_VAR_arm_client_id`, `PKR_VAR_arm_client_secret`, `PKR_VAR_arm_subscription_id`, and `PKR_VAR_arm_tenant_id`, keeping the secret in a secret store.
+
+### Question 3
+
+A Packer-built Linux image boots on Azure, but new VMs behave as though a leftover build user still exists. Which provisioner was skipped or placed too early, and how should it be scoped?
+
+> [!success]- Show solution
+> The final shell provisioner must run `/usr/sbin/waagent -force -deprovision+user && export HISTSIZE=0 && sync` as the last step before snapshot, scoped with `only = ["azure-arm"]` so multi-cloud templates stay valid.
+
+### Question 4
+
+A design claims datacenter-level resilience while placing three VMs in an availability set. What is wrong with the claim, and what attributes deliver the intended guarantee?
+
+> [!success]- Show solution
+> An availability set spreads VMs across fault domains (different power and switching) inside one datacenter generation, not across datacenters. For physical datacenter separation, assign each VM a distinct `zone` and set `zones = ["1", "2", "3"]` on zonal resources such as the public IP and load balancer frontend.
+
+### Question 5
+
+You point a VMSS at gallery image version `1.4.0`. Terraform applies, but the fleet still runs `1.3.0` days later. Which VMSS settings are missing?
+
+> [!success]- Show solution
+> Set `upgrade_mode = "Rolling"` with a `rolling_upgrade_policy` (batch percent, unhealthy thresholds, pause), attach `health_probe_id` so the load balancer gates new instances, and enable `automatic_instance_repair` for steady-state unhealthy instances. `Manual` mode alone never triggers replacement.
+
+### Question 6
+
+A module installs packages and copies app config with `remote-exec` and `file` provisioners. Give two superior alternatives from this chapter and why each wins.
+
+> [!success]- Show solution
+> Bake packages and stable app configuration into a Packer image published to the gallery, so every instance boots identical tested bytes. Pass per-instance residue (hostname, thin cloud-config) through `data "cloudinit_config"` as `custom_data`, which is plan-visible and scoped to per-instance data.
+
+### Question 7
+
+A VMSS has `zones = ["1", "2", "3"]` and a `health_probe_id`, but the frontend infrastructure was configured earlier with a regional public IP and load balancer. What is the consequence, and which resources must also be zonal?
+
+> [!success]- Show solution
+> Missing zones on any component silently degrades the path to regional and creates a single point of failure that surfaces during a zone outage. Set `zones = ["1", "2", "3"]` on the Standard Static `azurerm_public_ip` and on `azurerm_lb`'s `frontend_ip_configuration`, in addition to the VMSS itself.
 
 **Next chapter:** [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform|Azure Kubernetes Service (AKS) with Terraform]] replaces baked VM images with container images, and you will see exactly where Terraform should stop and Kubernetes tooling should take over.

@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, ci-cd, gitops, github-actions, oidc, terragrunt, azure-devops, devops, learning, theme-6]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 10 (team workflow and Golden Rule)"
   - "Kief Morris, Infrastructure as Code, Ch. 14-16 and Ch. 19 (delivery workflows, build once deploy many, integration patterns)"
@@ -53,6 +53,9 @@ State locking serializes file writes; it cannot merge human intent across branch
 
 **Good:** Teams use **Trunk-Based Development** (GitHub Flow) with short-lived feature branches integrated daily, deploy shared environments only from `main`, and test work in progress inside isolated personal **sandbox subscriptions**.
 
+> [!question]- Think first: Anna applies a VMSS SKU upgrade from a feature branch to staging, then Bill applies a tag from an older `main` commit. Why did state locking not prevent Bill from reverting her SKU?
+> **Solution:** State locking serializes concurrent writes to the state file; Anna's run had already released its lease. Bill's apply converged staging to his branch's older code, which never contained her change, so Terraform faithfully removed it.
+
 ## 2. Sandbox subscriptions, trunk-based flow, and Build Once, Deploy Many
 
 Because Terraform has no local cloud emulator faithful enough for Azure RBAC, private endpoints, or quota limits, every engineer needs a safe place to run `terraform apply` manually while developing. That place is a dedicated **sandbox subscription** (or an isolated sandbox resource group with strict budget alerts and nightly cleanup), never a shared staging environment.
@@ -65,6 +68,9 @@ Once you move from sandbox experiments into shared environments, your workflow f
 4. **Deploy from `main`:** CI checks out `main`, produces a saved plan (`-out=tfplan`), pauses at a protected environment approval gate for production, and runs `terraform apply tfplan` using a federated OIDC identity.
 
 Kief Morris adds a crucial constraint in *Infrastructure as Code*: **Build Once, Deploy Many**. If stage runs `terraform init` today and prod runs `terraform init` next Tuesday without pinned dependencies, both environments can download different provider patches or module commits from the exact same Git revision.
+
+> [!question]- Think first: Stage deploys Monday and production deploys Tuesday from the same Git commit, yet each resolves different provider patches. Which artifacts make Build Once, Deploy Many actually hold?
+> **Solution:** A committed `.terraform.lock.hcl`, module sources pinned to immutable tags (`?ref=vX.Y.Z`), immutable image IDs, and a saved plan promoted from the reviewed run. Build on Deploy resolves dependencies afresh per environment and invites version skew.
 
 | Model | What happens at deploy time | Consistency risk | Azure Terraform implementation |
 |---|---|---|---|
@@ -91,6 +97,9 @@ When comparing **monorepo versus polyrepo**, Glenn's rule cuts through tooling d
 | **CI execution cost** | Requires strict path filtering so one edit does not plan every root | Runs CI only for the touched root automatically |
 | **Module duplication risk** | Lower because teams browse one tree | Higher unless backed by a private registry and catalog |
 
+> [!question]- Think first: A monorepo holds 15 production root modules, and every small commit currently plans all of them. Which two controls keep CI scoped to the changed root?
+> **Solution:** Path filters in the workflow so jobs trigger only for touched directories, plus `CODEOWNERS` reviews for the affected state folders. Clean state separation still matters more than repository count.
+
 ## 4. Glenn's Automation Ladder
 
 Teams rarely jump straight from laptop CLI scripts to full self-service infrastructure on day one. Robert Glenn maps enterprise automation into a deliberate five-rung **Automation Ladder** — you climb one rung at a time, because skipping foundations (like pinned containers or unified execution) turns higher-level self-service into automated chaos.
@@ -104,6 +113,9 @@ flowchart LR
     R5["5. Self-service and supervised autonomy<br/>(80% Pareto forms, AI-assisted PRs)"]
     R1 --> R2 --> R3 --> R4 --> R5
 ```
+
+> [!question]- Think first: A team jumps from laptop CLI scripts straight to a self-service portal, skipping pinned containers and a CI platform. What breaks, and where does AI-assisted code generation sit on Glenn's ladder?
+> **Solution:** Skipping Rungs 2 and 3 leaves inconsistent Terraform binaries and no audited execution path, so self-service just automates unreviewed change. AI assistance belongs only at Rung 5 and stays supervised through pull request review, never auto-apply.
 
 Three operational patterns at **Rung 4** separate resilient enterprise platforms from fragile pipeline scripts:
 
@@ -301,24 +313,50 @@ When an estate uses Brikman's separate-folders layout across dozens of environme
 - Climb Glenn's Automation Ladder deliberately from scripts and pinned containers to CI platforms, wildcard jobs for audited state surgery, state-of-states provenance, and self-service.
 - Authenticate GitHub Actions and Azure DevOps via Entra ID OIDC workload identity federation instead of stored `ARM_CLIENT_SECRET` keys, and detect drift nightly with `plan -detailed-exitcode`.
 
-## Test yourself
+## Chapter exam
 
-1. ✅ **Question:** Anna applies branch A (`Standard_D4s_v5`) to staging, then Bill branches from older `main` and applies branch B (`cost-center` tag) to staging. Why didn't Azure Blob lease locking stop Bill from reverting Anna's SKU?  
-   **Answer:** State locking only prevents two concurrent processes from writing the state file at the exact same moment. Once Anna's apply released the lease, Bill acquired a clean lock and Terraform converged staging back to his branch's older SKU because his branch lacked Anna's commit.
+Close your notes and AI chat before answering. Aim for at least **5/6** (or **6/7** / **6/8**) cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
 
-2. ✅ **Question:** You add a saved plan step in GitHub Actions and want to guarantee CI fails if someone forgets to update `.terraform.lock.hcl` after editing `required_providers`. Which `terraform init` flag enforces this?  
-   **Answer:** `-lockfile=readonly` (paired with `-input=false`). It instructs `terraform init` to verify checksums against the committed lock file and fail rather than modifying it.
+### Question 1
 
-3. ✅ **Question:** A nightly drift-detection job runs `terraform plan -detailed-exitcode`. What do exit codes `0`, `1`, and `2` mean?  
-   **Answer:** `0` means the plan succeeded with no changes (no drift); `1` means `terraform plan` failed with an error; `2` means the plan succeeded and detected differences between `main` and live Azure resources.
+Anna applies branch A (`Standard_D4s_v5`) to staging, then Bill branches from older `main` and applies branch B (`cost-center` tag) to staging. Why did the Blob lease not stop Bill from reverting the SKU?
 
-4. ✅ **Question:** Your team must move 12 resources into a child module in production, where workstation `apply` and `state mv` rights are disabled. How should you run that refactoring safely?  
-   **Answer:** Prefer declarative `moved {}` blocks reviewed in a PR first; when CLI state surgery (`state mv`, `import`, or `-replace`) is unavoidable, execute it through an audited **wildcard job** in CI with temporary elevated permissions and plan-empty verification.
+> [!success]- Show solution
+> The lease only blocks two processes writing at the same instant. Anna's run finished and released it, so Bill acquired a clean lock and Terraform converged staging back to his older branch, which lacked her change.
 
-5. ✅ **Question:** Why does a saved `tfplan` artifact require short retention (`retention-days: 1`) and strict artifact permissions?  
-   **Answer:** Saved Terraform plan files store resolved variable values, data-source reads, and sensitive resource attributes in plaintext, creating the same secret-exposure risk as the state file itself.
+### Question 2
 
-6. ✅ **Question:** How does Terragrunt support Brikman's separate-folders state layout without copy-pasting boilerplate across 30 environment folders?  
-   **Answer:** A root `terragrunt.hcl` generates `backend` and `provider` configuration dynamically for child folders, wires cross-folder outputs via `dependency` blocks, and lets teams pin exact module versions per environment folder.
+You add a saved plan step in GitHub Actions and want CI to fail when someone edits `required_providers` without updating `.terraform.lock.hcl`. Which init flag enforces that?
+
+> [!success]- Show solution
+> `-lockfile=readonly` together with `-input=false`. It verifies checksums against the committed lock file and fails rather than silently rewriting it.
+
+### Question 3
+
+A nightly job runs `terraform plan -detailed-exitcode`. What do exit codes `0`, `1`, and `2` mean?
+
+> [!success]- Show solution
+> `0` means the plan succeeded with no changes, `1` means the plan errored, and `2` means the plan succeeded but detected drift between `main` and live Azure.
+
+### Question 4
+
+You must move 12 resources into a child module in production, where workstation applies and `state mv` rights are revoked. How do you do it safely?
+
+> [!success]- Show solution
+> Prefer declarative `moved {}` blocks reviewed in a pull request. When CLI state surgery is unavoidable, run it through an audited wildcard job in CI with temporary elevated access and a plan-empty verification afterward.
+
+### Question 5
+
+Why does a saved `tfplan` artifact need short retention (`retention-days: 1`) and restricted artifact permissions?
+
+> [!success]- Show solution
+> Plan files contain resolved variable values, data source reads, and sensitive attributes in plaintext, so they carry the same exposure risk as the state file. Treat workflow logs and artifacts as sensitive too.
+
+### Question 6
+
+How does Terragrunt support Brikman's separate-folders layout across 30 environment folders without copy-pasting backend and provider blocks?
+
+> [!success]- Show solution
+> A root `terragrunt.hcl` uses `remote_state` and `generate` blocks to produce backends and providers for child folders, `dependency` blocks wire cross-folder outputs, and exact module tags pin each environment independently while keeping separate state files.
 
 **Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/05_HCP_Terraform_And_TACOS_Platforms|HCP Terraform and TACOS platforms]] — compare managed Terraform Cloud/Enterprise and modern TACOS orchestrators against DIY GitHub Actions and Azure DevOps pipelines.

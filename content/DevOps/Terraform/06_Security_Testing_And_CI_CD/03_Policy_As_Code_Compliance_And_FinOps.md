@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, policy-as-code, opa, conftest, sentinel, azure-policy, compliance, finops, infracost, learning]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Kief Morris, Infrastructure as Code, Ch. 21"
   - "Robert Glenn, Terraform at Scale, Ch. 9, 10, 12"
@@ -41,6 +41,9 @@ Glenn Ch. 9 anchors that governance model in four organizational principles so s
 2. **Separation of Concerns (SoC):** Keep dependencies one-way with explicit interfaces and zero implementation leakage, preventing a network change from silently breaking application compliance.
 3. **Defense in Depth:** Layer identity controls, network boundaries, CI plan checks, and Azure Policy guardrails so a failure in one control cannot expose production data.
 4. **Balance competing policies instead of expecting perfect reconciliation:** A regional quota policy and a region allow-list from two separate teams can lie dormant for years until both limits collide in a week-long **policy gridlock** (Glenn Ch. 1). Document compensating controls and maintain a fast, auditable exception path.
+
+> [!question]- Think first: What distinguishes compliance by construction from compliance by verification, and what does Glenn's policy gridlock warn about?
+> **Solution:** Construction embeds guardrails in facade and logic modules through defaults and `validation {}`; verification runs automated gates against every generated plan. Policy gridlock happens when independently reasonable policies from separate teams collide and silently block delivery, so you need documented exceptions and an auditable override path.
 
 ## 2. OPA, Rego, and Conftest over plan JSON
 
@@ -156,6 +159,9 @@ test_allows_private_key_vault if {
 }
 ```
 
+> [!question]- Think first: A developer omits `public_network_access_enabled` from an `azurerm_storage_account`, and your Rego rule checks `rc.change.after.public_network_access_enabled == true`. Why does the rule pass it, and how do you close the gap?
+> **Solution:** An omitted argument appears absent or `null` in plan JSON, and Azure defaults it to `true`. Guard with `object.get(rc.change.after, "public_network_access_enabled", true) != false` so missing fields are treated as violations, and cover the rule with a unit test.
+
 ## 3. HashiCorp Sentinel and HCP policy sets
 
 If your organization runs **HCP Terraform** or **Terraform Enterprise (TFE)**, HashiCorp provides **Sentinel**, a proprietary policy-as-code engine integrated directly into remote runs (Exam Guide Ch. 9). Modern HCP Terraform supports both Sentinel and OPA policy sets, though Sentinel itself does not run in OpenTofu or standalone GitHub Actions without HCP/TFE.
@@ -192,6 +198,9 @@ Pipeline policy gates only protect changes that pass through Terraform. Anyone w
 
 **Good:** You pair `Deny` Azure Policies at the Management Group backstop with matching defaults in your Terraform facade modules and OPA plan checks, so developers fail fast in PRs rather than mid-apply.
 
+> [!question]- Think first: One Azure Policy uses `Deny` to block a VM SKU, another uses `Modify` to inject a `managed-by-policy` tag. How does each affect Terraform, and why does `Modify` keep causing noise?
+> **Solution:** `Deny` lets `terraform plan` succeed and fails `terraform apply` with `RequestDisallowedByPolicy` at the ARM boundary. `Modify` applies cleanly but changes the resource after Terraform finishes, so the next plan shows drift unless the module declares the matching tag or ignores the difference.
+
 ## 5. Regulatory architectures and RBAC patterns
 
 Glenn Ch. 9 translates high-level compliance frameworks into concrete infrastructure topologies and identity and access management (IAM) patterns that map directly onto Azure subscriptions and RBAC.
@@ -213,6 +222,9 @@ Never manage the same role or Entra ID group with both authoritative and non-aut
 **Bad:** Platform engineering manages an Entra security group with `azuread_group { members = [...] }` (authoritative), while an application module attaches extra identities with `azuread_group_member` (non-authoritative), causing every apply in one root to undo the other.
 
 **Good:** You assign a single ownership model per identity boundary—authoritative membership for high-privilege break-glass groups, and non-authoritative `azurerm_role_assignment` resources scoped tightly to each workload's resource group or Key Vault.
+
+> [!question]- Think first: Platform engineering declares full group membership with an authoritative `azuread_group` block, while an application module adds members with `azuread_group_member`. What happens on every subsequent apply?
+> **Solution:** The authoritative resource resets membership to its own list, deleting grants added by the non-authoritative resources, which recreate them on the next run. The two roots fight in an endless add-and-remove loop, so pick one ownership model per identity boundary.
 
 ## 6. FinOps and cost estimation in the plan loop
 
@@ -266,19 +278,50 @@ resource "azurerm_resource_group" "app" {
 - Enforce Azure Policy at the Management Group level as your non-bypassable cloud backstop (`Deny` fails at apply time; `Modify` causes Terraform drift unless mirrored in code).
 - Keep HIPAA, GDPR, and Zero Trust boundaries segmented by state and identity, never mix authoritative and non-authoritative permission bindings on the same target, and bring FinOps into PRs with Infracost or HCP Cost Estimation plus mandatory cost-center tags.
 
-## Test yourself
+## Chapter exam
 
-1. Why is running Conftest against `terraform show -json tfplan` stronger than scanning raw `.tf` files alone?
-   ✅ **Answer:** Raw `.tf` files leave variables, `.tfvars` precedence, `locals`, and `for_each` expansions unresolved. Plan JSON resolves every expression into concrete `resource_changes[].change.after` attributes that reflect what Terraform will actually send to Azure.
-2. In your Rego policy for `azurerm_storage_account`, a developer omits `public_network_access_enabled` completely, and a naive check `rc.change.after.public_network_access_enabled == true` lets it pass. How do you prevent that bypass?
-   ✅ **Answer:** Use `object.get(rc.change.after, "public_network_access_enabled", true)` (or explicitly require `== false`) so missing optional fields that default to permissive behavior in Azure are treated as violations.
-3. Compare Sentinel's `soft-mandatory` mode with `hard-mandatory`, and name the four Sentinel imports.
-   ✅ **Answer:** `soft-mandatory` blocks a run on failure unless an authorized user explicitly overrides it with a justification, whereas `hard-mandatory` cannot be overridden and forces a code fix. Sentinel's four imports are `tfplan`, `tfconfig`, `tfstate`, and `tfrun`.
-4. An organization deploys an Azure Policy with the `Deny` effect blocking `Standard_G*` VM SKUs, and another Azure Policy with the `Modify` effect adding a `managed-by-policy` tag. How does each affect Terraform?
-   ✅ **Answer:** The `Deny` policy allows `terraform plan` to succeed and then fails `terraform apply` at the ARM API boundary (`RequestDisallowedByPolicy`). The `Modify` policy succeeds at apply time and then creates drift on the next `terraform plan` unless the tag is mirrored in code or ignored.
-5. Why should you never manage the same Entra ID group or RBAC role scope with both an authoritative resource and separate non-authoritative membership resources?
-   ✅ **Answer:** Authoritative resources overwrite the full membership or permission set to match their own list, deleting grants added by non-authoritative resources, which then recreate those grants on the next run in an infinite loop.
-6. What is the difference between Infracost and HCP Terraform Cost Estimation, and what blind spot do both share?
-   ✅ **Answer:** Infracost is open-source and portable across CI pipelines, Terraform, and OpenTofu, whereas HCP Terraform Cost Estimation is an organization-level setting (disabled by default) built into HCP/TFE. Both estimate public retail list prices and do not reflect negotiated Enterprise Agreement discounts, reserved capacity, or unpredictable egress spikes.
+Close your notes and AI chat before answering. Aim for at least **5/6** (or **6/7** / **6/8**) cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+Why is `conftest test` against `terraform show -json tfplan` stronger than a scanner that reads only raw `.tf` files?
+
+> [!success]- Show solution
+> Raw HCL leaves variables, `.tfvars` precedence, `locals`, module defaults, and `for_each` expansions unresolved. Plan JSON contains concrete `resource_changes[].change.after` attributes, so a policy judges exactly what Terraform will send to Azure.
+
+### Question 2
+
+A Rego rule for `azurerm_storage_account` checks `rc.change.after.public_network_access_enabled == true`, and a developer simply omits the argument. Why does the policy pass, and how do you fix it?
+
+> [!success]- Show solution
+> The omitted attribute is missing or `null` in plan JSON while Azure defaults it to `true`. Use `object.get(rc.change.after, "public_network_access_enabled", true) != false` so an unset field counts as a violation, and add a Rego unit test.
+
+### Question 3
+
+Contrast Sentinel's `soft-mandatory` and `hard-mandatory` modes, and name the four built-in imports Sentinel evaluates.
+
+> [!success]- Show solution
+> `soft-mandatory` halts the run but lets authorized users record an override; `hard-mandatory` halts until the configuration itself is fixed. The imports are `tfplan`, `tfconfig`, `tfstate`, and `tfrun`.
+
+### Question 4
+
+A `Deny` Azure Policy blocks `Standard_G*` VM SKUs and a `Modify` policy injects a tag. How does each behavior surface in Terraform?
+
+> [!success]- Show solution
+> `Deny` allows `terraform plan` to succeed and fails `terraform apply` with `RequestDisallowedByPolicy`. `Modify` succeeds during apply and creates drift on the next plan unless the module declares the same tag or ignores the change.
+
+### Question 5
+
+Platform engineering manages an Entra group authoritatively with `azuread_group { members = [...] }`, and an app module adds members with `azuread_group_member`. What breaks?
+
+> [!success]- Show solution
+> Each apply removes the other side's grants, producing an endless add-and-remove loop. Choose one ownership model per identity boundary: authoritative membership for break-glass groups, scoped non-authoritative role assignments elsewhere.
+
+### Question 6
+
+Compare Infracost with HCP Terraform Cost Estimation and name the blind spot both share.
+
+> [!success]- Show solution
+> Infracost is an open-source CLI that runs in any CI, Terraform, or OpenTofu pipeline, while HCP Cost Estimation is an organization-level setting disabled by default inside HCP/TFE. Both price public retail rates and miss negotiated Enterprise Agreement discounts, reserved capacity, and spiky egress charges.
 
 **Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/04_CI_CD_GitOps_And_Team_Workflows|CI/CD, GitOps, and team workflows]] brings secrets, tests, policy gates, and cost diffs together into automated trunk-based pull request pipelines that uphold Brikman's Golden Rule of Terraform.

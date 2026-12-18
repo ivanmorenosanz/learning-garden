@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, state, import, moved, removed, drift, refactoring]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Terraform at Scale (Glenn), Ch. 5 — moved, removed, import, and module refactoring; Ch. 11 — state surgery and recovery procedures"
   - "Mastering Terraform (Tinderholt), Ch. 16–17 — importing existing Azure environments, aztfexport, Terraformer, quotas, and breakfix"
@@ -41,6 +41,9 @@ moved {
 }
 ```
 
+> [!question]- Think first: You move `azurerm_key_vault.main` into `module.security`. The plan shows one destroy and one create. What went wrong, and what block fixes it?
+> **Solution:** Terraform matches resources by state address, so moving the block changed the address. Add a `moved` block from the old address to the new one; the corrected plan should show a move with zero destroys before you apply.
+
 The rule generalizes: **every address change is a state migration, not a text edit.** That includes moving between `count` and `for_each`, moving a resource into or out of a module, renaming a resource label, and moving a `for_each` key. In each case you write the mapping down in code, review the plan until it shows no destroy for that object, apply it, and only then clean up the temporary instruction where the procedure requires it.
 
 > [!warning] Production trap
@@ -57,6 +60,9 @@ Table 1 — State Surgery Preference Ladder: use the highest rung that works; ma
 | 1 — Declarative blocks | `moved {}`, `removed {}`, `import {}` in `.tf` files | Yes — planned, reviewed, and auditable | Small — the plan shows the intent before apply |
 | 2 — CLI subcommands | `terraform state mv`, `state rm`, `import`, `push` | Only if you record the command in a runbook or ticket | Medium — acts immediately on state, bypasses the plan review |
 | 3 — Manual JSON edit | Hand-edit the state file, then `state push` | No — invisible unless you invent your own audit trail | Large — a typo can corrupt the whole state object silently |
+
+> [!question]- Think first: A one-off fix needs `terraform state mv`. Which rung of the surgery ladder is that, and what must accompany it?
+> **Solution:** Rung 2 — CLI subcommands act immediately on state and leave no trace in Git. Pair with a ticket or runbook transcript, a `state pull` backup, and an immediate empty-plan verification. Prefer rung 1 declarative `moved` blocks when possible.
 
 The ladder is sometimes summarized as **Declarative Blocks > CLI Subcommands > Manual JSON**. Declarative blocks win because they are versioned, they participate in the normal plan-and-review cycle, and a second engineer can replay your reasoning months later. CLI subcommands are legitimate for one-off repairs, but they leave no trace in code, so you must pair them with a ticket, a transcript, and an immediate empty-plan verification.
 
@@ -150,6 +156,9 @@ import {
   id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-app-prod-euwe/providers/Microsoft.Storage/storageAccounts/sttfreportsprod001"
 }
 ```
+
+> [!question]- Think first: An `import` block adopts a storage account in prod. Why does the two-pull-request pattern remove the block in a second PR?
+> **Solution:** Import blocks carry environment-specific Resource IDs and are adoption scaffolding; removing them keeps the config reusable for staging and leaves pure desired state, while each PR still has one rollback story.
 
 The import is a two-step contract: add the block and the matching resource block, run a plan that should show the import with no destructive change, apply it, then remove the `import` block so the configuration is reusable across environments. Leaving import blocks in place is not fatal for a single root module, but it sabotages reuse, because the next environment would try to import the same hardcoded ID again.
 
@@ -307,6 +316,9 @@ terraform plan -detailed-exitcode -refresh-only -no-color
 echo $?
 ```
 
+> [!question]- Think first: A nightly `terraform plan -detailed-exitcode` exits 2 with a tag-only diff on a VM. Which drift class is this, and what are the two durable fixes?
+> **Solution:** Conflicting-automated drift from an external process; either codify the externally applied value in Terraform or add `ignore_changes` for that attribute so the plan returns to exit code 0.
+
 In automation you map those codes directly to behavior: exit `0` closes the check silently, exit `2` opens or updates a drift issue with the plan attached, and exit `1` pages the owner because the pipeline itself is broken. Use `-refresh-only` for pure detection, because a detection job must never propose — let alone apply — infrastructure changes; remediation is a separate, reviewed pull request.
 
 > [!tip] Expert corner
@@ -339,24 +351,62 @@ Runbook 4 — **Import untracked resources:** enumerate what Azure actually has 
 - `aztfexport` beats Terraformer on Azure completeness, but scalpel import produces the cleanest code; generated configuration always carries cleanup debt.
 - Classify drift before you repair it, detect it on a schedule with `plan -detailed-exitcode` (0 = clean, 1 = error, 2 = changes), and gate every Glenn recovery runbook on an empty plan.
 
-## Test yourself
+## Chapter exam
 
-1. You renamed `azurerm_storage_account.this` to `azurerm_storage_account.main` and the plan offers one destroy and one create. What is the correct fix, and what must the corrected plan show?
-✅ **Answer:** Add `moved { from = azurerm_storage_account.this, to = azurerm_storage_account.main }`, then require a plan that shows only the state move with zero destroys before you apply, because the address — not the Azure resource — is what changed.
+Close your notes and AI chat before answering. Aim for at least **5/6** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
 
-2. A team needs Terraform to stop managing a storage account that another team will own. Which rung of the ladder fits, and what trap must the change ticket record?
-✅ **Answer:** Use a `removed` block with `lifecycle { destroy = false }` on rung 1, and record the new owner plus an import-or-decommission date, because the resource becomes unmanaged the moment the block applies.
+### Question 1
 
-3. Why does the two-pull-request import pattern remove `import` blocks in the second pull request instead of leaving them forever?
-✅ **Answer:** Import blocks contain environment-specific IDs and adoption scaffolding; leaving them breaks reuse for other environments and hides the pure desired state, so adoption and cleanup are reviewed as separate changes.
+You renamed `azurerm_storage_account.this` to `azurerm_storage_account.main` and the plan offers one destroy and one create. What is the correct fix, and what must the corrected plan show?
 
-4. `aztfexport` generated your Key Vault configuration, but the plan refuses to go quiet. Name two pieces of generated-code debt you expect to repair by hand.
-✅ **Answer:** Hard-coded literals that should be variables or locals, and read-back problems such as write-only secrets plus useless generated `depends_on` entries — all of which scalpel import avoids by construction.
+> [!success]- Show solution
+> **Answer:** Add `moved { from = azurerm_storage_account.this, to = azurerm_storage_account.main }`, then require a plan that shows only the state move with zero destroys before you apply, because the address — not the Azure resource — is what changed.
+>
+> **Why:** Terraform matches resources by state address; without the mapping it sees an orphaned old address to delete and a new one to create.
 
-5. A scheduled `terraform plan -detailed-exitcode` returns `2` every night with a tag-only diff on a virtual machine. Which drift class is this, and what are your two durable fixes?
-✅ **Answer:** Conflicting-automated drift, where an external process owns the attribute; either codify the externally applied value in Terraform, or add `ignore_changes` for the attribute so the plan stays at exit code `0`.
+### Question 2
 
-6. Pipeline logs show "Error acquiring the state lock" and nobody can deploy. Walk the safe recovery sequence in order.
-✅ **Answer:** Prove no legitimate run is active, snapshot state with `terraform state pull`, release only the reported lock ID with `terraform force-unlock`, then run `terraform plan -refresh-only` to reconcile state with reality before resuming normal applies.
+A team needs Terraform to stop managing a storage account that another team will own. Which rung of the ladder fits, and what trap must the change ticket record?
+
+> [!success]- Show solution
+> **Answer:** Use a `removed` block with `lifecycle { destroy = false }` on rung 1, and record the new owner plus an import-or-decommission date, because the resource becomes unmanaged the moment the block applies.
+>
+> **Why:** The declarative block is reviewed in plan and leaves the real resource running, while the orphan needs an explicit owner and follow-up date outside Terraform.
+
+### Question 3
+
+Why does the two-pull-request import pattern remove `import` blocks in the second pull request instead of leaving them forever?
+
+> [!success]- Show solution
+> **Answer:** Import blocks contain environment-specific IDs and adoption scaffolding; leaving them breaks reuse for other environments and hides the pure desired state, so adoption and cleanup are reviewed as separate changes.
+>
+> **Why:** A reusable root must describe desired state only; the hardcoded Resource ID would attempt the same import in every environment.
+
+### Question 4
+
+`aztfexport` generated your Key Vault configuration, but the plan refuses to go quiet. Name two pieces of generated-code debt you expect to repair by hand.
+
+> [!success]- Show solution
+> **Answer:** Hard-coded literals that should be variables or locals, and read-back problems such as write-only secrets plus useless generated `depends_on` entries — all of which scalpel import avoids by construction.
+>
+> **Why:** Unedited generated code creates perpetual diffs and embeds environment-specific values, poisoning drift detection until it is parameterized.
+
+### Question 5
+
+A scheduled `terraform plan -detailed-exitcode` returns `2` every night with a tag-only diff on a virtual machine. Which drift class is this, and what are your two durable fixes?
+
+> [!success]- Show solution
+> **Answer:** Conflicting-automated drift, where an external process owns the attribute; either codify the externally applied value in Terraform, or add `ignore_changes` for the attribute so the plan stays at exit code `0`.
+>
+> **Why:** The platform process is legitimate but not representing desired state in code; codifying the contract or documenting the external owner removes the nightly noise.
+
+### Question 6
+
+Pipeline logs show "Error acquiring the state lock" and nobody can deploy. Walk the safe recovery sequence in order.
+
+> [!success]- Show solution
+> **Answer:** Prove no legitimate run is active, snapshot state with `terraform state pull`, release only the reported lock ID with `terraform force-unlock`, then run `terraform plan -refresh-only` to reconcile state with reality before resuming normal applies.
+>
+> **Why:** `force-unlock` never checks for a live holder, so proving the owner is dead is the entire safety; refresh-only confirms the triplet before anyone writes again.
 
 **Next chapter:** [[DevOps/Terraform/03_Engine_And_State/05_Debugging_Logging_And_Troubleshooting|Debugging, logging, and troubleshooting]] shows you how to make Terraform explain itself — verbose logs, the console, graph rendering, and the Azure breakfix playbook — when a plan or apply misbehaves.

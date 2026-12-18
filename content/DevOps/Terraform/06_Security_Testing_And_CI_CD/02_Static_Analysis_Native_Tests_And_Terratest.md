@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, testing, tflint, trivy, checkov, terraform-test, terratest, learning]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Kief Morris, Infrastructure as Code, Ch. 17, 18"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 9"
@@ -40,6 +40,9 @@ flowchart LR
 
 Progressive testing puts the cheapest, fastest checks first and saves expensive cloud provisioning for commits that already passed syntax, security, and mock gates. Glenn Ch. 10 adds a practical guardrail against dogma: avoid arbitrary test-coverage percentages, encode past production incidents as regression tests, and run heavy end-to-end suites on schedules or targeted paths rather than blocking every typo fix.
 
+> [!question]- Think first: Why does a Terraform test pyramid have a flatter bottom than an application test pyramid, and what does the Swiss cheese model add?
+> **Solution:** Declarative HCL has no business runtime of its own; a module exists to call Azure APIs, so mocking every endpoint leaves almost nothing to assert and verification shifts toward real ephemeral applies. The Swiss cheese model stacks diverse layers because every individual tool has blind spots.
+
 ## 2. Morris's five test-instance lifecycles
 
 Whenever tests provision real Azure resources, you must decide how long those test environments live. Morris Ch. 18 catalogs five test-instance lifecycles, each trading feedback speed against configuration drift and parallel safety.
@@ -53,6 +56,9 @@ Whenever tests provision real Azure resources, you must decide how long those te
 | **Continuous Stack Reset** | Stack destroyed and rebuilt very frequently (nightly or every pipeline) | Nightly destroy-and-apply across core platform modules | Makes hidden drift impossible to survive; demands high rebuild automation |
 
 Notice how Morris also frames **testing in production**: some failure modes—real customer traffic patterns, full regional quotas, and live downstream integrations—cannot be reproduced in a test subscription. Deliberate production testing uses canary releases, dark launches, and synthetic health checks with bounded blast radius, rather than treating your first real apply as the test.
+
+> [!question]- Think first: A team wants parallel-safe, production-faithful verification on every pull request, plus a cheap way to stop a shared test stack from drifting. Which two lifecycles from Morris's list fit?
+> **Solution:** The Ephemeral Test Stack gives each PR or run its own throwaway resource group, and the Periodic Stack Rebuild tears down and reapplies the shared stack on a schedule, bounding drift without paying per-commit rebuild latency.
 
 ## 3. Layer 1: Static analysis and security scanning
 
@@ -91,6 +97,9 @@ When a finding is an intentional architectural exception, document the justifica
 **Bad:** You disable Checkov and Trivy globally in CI because a single legacy module triggers false positives, and you assume `terraform validate` enforces all variable validation rules.
 
 **Good:** You run `fmt -check -recursive`, `validate`, `tflint`, and one primary SCA scanner (`trivy` or `checkov`) in CI, fail on unapproved `HIGH`/`CRITICAL` findings, and require documented inline skip reasons reviewed in PRs.
+
+> [!question]- Think first: Why can `terraform validate` pass while a variable violates its `validation {}` rule, and why can Checkov miss a relationship between a Key Vault in one root module and its Private Endpoint in another?
+> **Solution:** `terraform validate` runs without variable values, so it skips `validation {}` blocks entirely. Checkov builds its resource graph inside a single root module, so relationships spanning separate states stay outside the graph and need plan-time or Azure Policy checks.
 
 ## 4. Layer 2: Native `terraform test` and mock providers
 
@@ -213,6 +222,9 @@ steps:
       ${{ matrix.cli }} test
 ```
 
+> [!question]- Think first: A `command = plan` run asserts on an auto-generated Azure endpoint and fails with `Unknown condition value`, but you still want to test module logic without credentials. Why does plan fail, and what are your two options?
+> **Solution:** Computed attributes are unknown until Azure creates the resource. Either move that assertion to `command = apply`, or supply deterministic fake attributes with `mock_provider "azurerm" { source = "./tests/mocks" }`, where `source` points at a directory of `*.tfmock.hcl` files.
+
 ## 5. Layer 3: Real integration tests with Terratest (Go)
 
 Mock tests and plan previews cannot prove that Azure accepts your SKU in `westeurope`, that your network security group (NSG) rules allow health probes, or that your Function App actually responds with HTTP 200. For full integration and outcome verification—especially across older Terraform versions or complex multi-step workflows—use **Terratest**, Gruntwork's Go testing library taught in Brikman Ch. 9.
@@ -306,19 +318,50 @@ Use each test layer for the specific risk it eliminates rather than trying to ma
 - Use Terratest in Go for real integration and outcome testing with unique resource group names, `t.Parallel()`, retry handling, `defer terraform.Destroy`, and an explicit `-timeout` flag.
 - Pair ephemeral integration tests with scheduled **orphan janitors** and subscription budget alerts so failed or canceled test runs never leave billing snowflakes behind.
 
-## Test yourself
+## Chapter exam
 
-1. A colleague removes `tflint` and `terraform test` from CI, arguing that `terraform validate` already validates variable constraints and Azure resource configurations. What two mistakes are they making?
-   ✅ **Answer:** First, `terraform validate` skips `validation {}` blocks on input variables because values are supplied at plan time. Second, `validate` makes zero Azure API calls and cannot detect invalid Azure SKUs, regions, or runtime failures caught by TFLint or real applies.
-2. You enable Checkov in a multi-state Azure landing zone where `01-networking/` creates a Private Endpoint subnet and `02-keyvault/` creates the Key Vault. Why might Checkov still miss a cross-component relationship check?
-   ✅ **Answer:** As Glenn Ch. 10 warns, Checkov builds its resource graph only within a single root module. Relationships spanning separate states and root modules sit outside that single graph and need plan-level or Azure Policy enforcement.
-3. In a `*.tftest.hcl` file with `command = plan`, an assertion checks `azurerm_storage_account.this.primary_blob_endpoint`. Why does Terraform fail with `Unknown condition value`?
-   ✅ **Answer:** `primary_blob_endpoint` is computed by Azure only after resource creation, so it is unknown during `plan`. Use `command = apply` for computed outputs, or supply deterministic mock values with `mock_provider` (1.7+).
-4. You want to share standard Azure mock data across twelve test files using `mock_provider "azurerm" { source = "./tests/mocks/azurerm.tfmock.hcl" }`, and Terraform errors on `source`. How do you fix it?
-   ✅ **Answer:** Point `source` to the directory (`source = "./tests/mocks"`), not an individual `.tfmock.hcl` file. Terraform loads every mock file inside the specified directory.
-5. Why should every Go Terratest command pass `-timeout 30m` (or another explicit duration) and tag created resource groups for a scheduled janitor?
-   ✅ **Answer:** Go's default 10-minute test timeout aborts slower Azure deployments before `defer terraform.Destroy` can run, and canceled CI jobs also leak resources. An explicit timeout plus an automated janitor deleting old `rg-terratest-*` groups prevents orphaned billing snowflakes.
-6. When should you pick native `terraform test` with `mock_provider` over Terratest, and when does Terratest still win?
-   ✅ **Answer:** Choose native `terraform test` for greenfield Terraform/OpenTofu 1.7+ modules where you want sub-second HCL logic tests and direct access to internal locals and resources without Go code. Keep or choose Terratest when supporting older Terraform versions or running complex outcome checks (HTTP probes, database queries, multi-step retries) in Go.
+Close your notes and AI chat before answering. Aim for at least **5/6** (or **6/7** / **6/8**) cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A colleague removes `tflint` and `terraform test` from CI, arguing that `terraform validate` already enforces variable constraints and Azure resource configuration. What two mistakes are they making?
+
+> [!success]- Show solution
+> `terraform validate` skips `validation {}` blocks because variable values only exist at plan time, and it makes zero Azure API calls, so it cannot detect invalid SKUs, regions, or runtime failures that TFLint, policy gates, and real applies catch.
+
+### Question 2
+
+A landing zone keeps `01-networking/` and `02-keyvault/` in separate root modules, and Checkov passes even though the Key Vault relationship check should fail. Why?
+
+> [!success]- Show solution
+> Checkov's graph spans only one root module at a time. Relationships between a Key Vault and a Private Endpoint created in another state sit outside that graph, so pair Checkov with plan-time policy checks or Azure Policy.
+
+### Question 3
+
+In a `*.tftest.hcl` file with `command = plan`, an assertion compares `azurerm_storage_account.this.primary_blob_endpoint` and Terraform errors with `Unknown condition value`. Why, and what are the two fixes?
+
+> [!success]- Show solution
+> That endpoint is computed only after Azure creates the account, so it is unknown during plan. Use `command = apply` for computed values, or replace the unknown with deterministic `mock_provider` defaults so the logic can be tested offline.
+
+### Question 4
+
+You write `mock_provider "azurerm" { source = "./tests/mocks/azurerm.tfmock.hcl" }` to share mock data, and Terraform rejects the `source`. What is the correct form?
+
+> [!success]- Show solution
+> `source` must point to a directory, not a single file: `source = "./tests/mocks"`. Terraform loads every `*.tfmock.hcl` file in that directory.
+
+### Question 5
+
+A Terratest suite fails after eight minutes, and its resource group keeps billing. Which two controls prevent that class of leak?
+
+> [!success]- Show solution
+> Run Go tests with an explicit timeout (`go test -v -timeout 30m`) so slow Azure deploys are not cut off by Go's default 10-minute limit before `defer terraform.Destroy` runs, and tag test groups for a scheduled orphan janitor that deletes old `rg-terratest-*` groups.
+
+### Question 6
+
+When do you choose native `terraform test` with `mock_provider` over Terratest, and when does Terratest still win?
+
+> [!success]- Show solution
+> Choose native tests for greenfield Terraform or OpenTofu 1.7+ modules wanting sub-second logic checks with direct access to internal resources and locals. Use Terratest for older Terraform versions or outcome checks that need HTTP probes, database queries, SDK assertions, and multi-step retries.
 
 **Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/03_Policy_As_Code_Compliance_And_FinOps|Policy as code, compliance, and FinOps]] moves from testing individual modules to enforcing organization-wide security, regulatory, and cost guardrails over every plan before apply runs.

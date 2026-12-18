@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, azurerm, devops, learning, providers, aliases, multi-subscription, multi-region]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 1, Ch. 2, Ch. 10, Ch. 11 and Ch. 17"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 7 (working with multiple providers)"
@@ -45,6 +45,9 @@ The Azure subscription is the security and billing boundary. An identity granted
 **Bad:** One default `azurerm` provider with a broad service principal deploys connectivity, identity, and every workload, so one leaked credential rewrites the whole estate.
 
 **Good:** The root holds one aliased provider per subscription, each alias authenticates with a least-privilege identity scoped to that subscription, and each resource names its alias explicitly or inherits the correct subscription by design.
+
+> [!question]- Think first: A teammate wants a second `azurerm` provider alias named `westeurope` so one set of resources lands in West Europe while the default provider serves North Europe. Is that the right Azure pattern?
+> **Solution:** No — on Azure an alias selects a subscription (and its authentication), not a region. A single provider block can already deploy resources to multiple regions through each resource's `location` argument, so aliases should exist only for distinct subscriptions or trust boundaries.
 
 Region still matters, but it lives on the resource. Two resources can sit in the same subscription and different regions with no alias at all, which is the opposite of the AWS habit you may be unlearning.
 
@@ -96,6 +99,9 @@ resource "azurerm_resource_group" "workload" {
   }
 }
 ```
+
+> [!question]- Think first: A root declares a default `azurerm` provider and one alias `management`. How do you make a single resource group deploy into the management subscription, and how do you set its region?
+> **Solution:** Set the `provider = azurerm.management` meta-argument on that resource and keep `location = "West Europe"` on the resource itself. The alias only switches subscription and authentication; region always comes from the resource's `location`.
 
 **Bad:** You create a second alias called `europe` and a third called `americas`, expecting region selection, then wonder why both providers authenticate to the same subscription and the same resources ignore your intention.
 
@@ -153,6 +159,9 @@ module "shared_services" {
 > Provider blocks belong in root modules only. A `provider {}` block inside a child module breaks reuse, prevents using `count`, `for_each`, or `depends_on` on the module call, and freezes one subscription into code you meant to share. If you find one during review, remove it and replace it with `configuration_aliases` plus a `providers` map at the call site.
 
 Keep provider passing explicit and searchable. A future reader can grep for `providers =` and see every cross-subscription dependency in the estate, which is exactly the audit trail Morris asks for when he insists that dependencies be explicit contracts rather than hidden discovery.
+
+> [!question]- Think first: A reusable child module declares its own `provider "azurerm" { subscription_id = "..." }` block. Which three module-call features does that break, and what two changes replace the block?
+> **Solution:** A `provider {}` block inside a child freezes one subscription into shared code and prevents `count`, `for_each`, and `depends_on` on the module call. Remove the block, declare `configuration_aliases = [azurerm.management]` in the child's `required_providers`, and pass the real provider through a `providers = {}` map from the root.
 
 ## 4. Composing different providers in one system
 
@@ -218,6 +227,9 @@ Active-passive runs a primary region for live traffic and a secondary region tha
 
 Active-active serves traffic from both regions concurrently. Each region must scale independently, replicate or partition data correctly, and accept writes without conflicts. Your cost is higher, and so is your design burden, but a single region failure degrades capacity instead of causing an outage. *Mastering Terraform*'s preference for separate state per region follows directly: concurrent regional changes cannot queue behind one lock.
 
+> [!question]- Think first: Two active-active regions must scale independently and deploy concurrently. Which state layout does Mastering Terraform prefer, and what trade-off does a single state for all regions impose?
+> **Solution:** Separate state per region — separate root and backend key — because independent locks, rollbacks, and blast radius let the regions deploy concurrently. A single state is simpler to operate, but one lock serializes regional changes and one bad change can touch every region.
+
 **Bad:** One `for_each` over regions in a single root, one state lock serializing a West Europe fix while North Europe waits, and one accidental destroy wiping a resource group in every region.
 
 **Good:** One reusable stack codebase instantiated per region, separate backend keys and identities per region, traffic managed by a global service such as Azure Front Door, and promotion from region to region through the pipeline rather than by hand.
@@ -237,19 +249,50 @@ Morris calls this a runtime design force pushing back into delivery and source-c
 - The `kubernetes` provider needs a reachable endpoint at plan time, so AKS estates usually split cloud infrastructure and in-cluster resources across two roots.
 - Prefer separate state per region for active-active designs, and rehearse active-passive promotion until it is a deployment rather than a hope.
 
-## Test yourself
+## Chapter exam
 
-1. A root needs one resource group in the management subscription and one in the workload subscription, both in West Europe. How do you configure providers and resources?
-   ✅ **Answer:** Declare a default provider for the workload subscription and `provider "azurerm" { alias = "management" }` for the management subscription, each with `subscription_id` and `features {}`. Set `provider = azurerm.management` only on the management resource group, and set `location = "West Europe"` on both resources.
-2. Why does `provider = azurerm.management` fail to select a region even if the alias is named `euwe`?
-   ✅ **Answer:** On Azure, the alias selects the subscription and its authentication. Region selection is always the resource's `location` argument, so alias names must describe subscriptions, not geography.
-3. Inside a reusable child module you find a hardcoded `provider "azurerm"` block with a subscription ID. What two changes fix reuse?
-   ✅ **Answer:** Remove the provider block from the child, declare `configuration_aliases = [azurerm.management]` in the child's `required_providers`, use `provider = azurerm.management` on affected resources, and pass `providers = { azurerm = azurerm, azurerm.management = azurerm.management }` from the root call site.
-4. Your single root creates AKS and then configures the `kubernetes` provider in the same apply. Why does plan fail, and what structure fixes it?
-   ✅ **Answer:** The `kubernetes` provider needs a reachable cluster endpoint at plan time, but the cluster does not exist until apply. Split into two roots: root one owns Azure infrastructure, root two reads the cluster with `data "azurerm_kubernetes_cluster"` and configures `kubernetes` from `kube_admin_config`.
-5. When does separate state per region beat one state covering every region?
-   ✅ **Answer:** When regions change concurrently or must fail over independently, as in active-active designs. Separate backend keys give independent locks, rollbacks, and blast radius, at the cost of more pipelines to operate.
-6. Which provider do you reach for when `azurerm` has no resource type for a preview ARM feature?
-   ✅ **Answer:** `azapi`, which creates arbitrary ARM resource types through the generic API. Treat it as a bridge and track the upstream `azurerm` gap so you can migrate back during a deliberate upgrade.
+Close your notes and AI chat before answering. Aim for at least **5/6** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A root needs one resource group in the management subscription and one in the workload subscription, both in West Europe. How do you configure providers and resources?
+
+> [!success]- Show solution
+> Declare a default provider for the workload subscription and `provider "azurerm" { alias = "management" }` for the management subscription, each with `subscription_id`, `resource_provider_registrations`, and `features {}`. Set `provider = azurerm.management` only on the management resource group, and set `location = "West Europe"` on both resources.
+
+### Question 2
+
+Why does `provider = azurerm.management` fail to select a region even if the alias is named `euwe`?
+
+> [!success]- Show solution
+> On Azure, the alias selects the subscription and its authentication. Region selection is always the resource's `location` argument, so alias names must describe subscriptions, not geography.
+
+### Question 3
+
+Inside a reusable child module you find a hardcoded `provider "azurerm"` block with a subscription ID. What changes fix reuse?
+
+> [!success]- Show solution
+> Remove the provider block from the child, declare `configuration_aliases = [azurerm.management]` in the child's `required_providers`, use `provider = azurerm.management` on affected resources, and pass `providers = { azurerm = azurerm, azurerm.management = azurerm.management }` from the root call site.
+
+### Question 4
+
+Your single root creates AKS and then configures the `kubernetes` provider in the same apply. Why does plan fail, and what structure fixes it?
+
+> [!success]- Show solution
+> The `kubernetes` provider needs a reachable cluster endpoint at plan time, but the cluster does not exist until apply. Split into two roots: root one owns Azure infrastructure, and root two reads the cluster with `data "azurerm_kubernetes_cluster"` and configures `kubernetes` from `kube_admin_config`.
+
+### Question 5
+
+When does separate state per region beat one state covering every region?
+
+> [!success]- Show solution
+> When regions change concurrently or must fail over independently, as in active-active designs. Separate backend keys give independent locks, rollbacks, and blast radius, at the cost of more pipelines to operate.
+
+### Question 6
+
+Which provider do you reach for when `azurerm` has no resource type for a preview ARM feature?
+
+> [!success]- Show solution
+> `azapi`, which creates arbitrary ARM resource types through the generic API. Treat it as a bridge and track the upstream `azurerm` gap so you can migrate back during a deliberate upgrade.
 
 **Next chapter:** [[DevOps/Terraform/04_Modules_And_Architecture/03_IaC_Stack_Architecture_And_Design_Forces|IaC stack architecture and design forces]] turns aliasing and composition into boundary decisions — how big each state should be, when to split or merge, and which Azure resource group or subscription each stack belongs in.

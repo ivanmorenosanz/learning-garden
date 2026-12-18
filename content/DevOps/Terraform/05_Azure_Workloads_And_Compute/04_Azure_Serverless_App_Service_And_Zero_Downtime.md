@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, serverless, functions, app-service, zero-downtime, devops, learning]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 12, pp. 336-355"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 5"
@@ -47,6 +47,9 @@ For virtual machines, application deployment happens inside the Packer build, be
 | Containers on AKS | Terraform cluster build | Container image in ACR | Docker and Kubernetes tooling, after Terraform | Provision cluster, registry, and identity glue |
 | Serverless | Terraform platform build | Static files plus a function zip package | Azure CLI publish steps, after Terraform | Provision storage, plan, and app resources |
 
+> [!question]- Think first: A pipeline reuses the VM ordering ("build artifact, then Terraform") for a Function App. Why does that break, and what is the correct sequence?
+> **Solution:** Serverless inverts the VM order: Terraform must create the storage account, plan, and function app first so the targets exist. Only then does Azure CLI publish upload the static files to `$web` and the zip package to the function app.
+
 **Bad:** You copy the VM pipeline to a Function App release, build a zip package first, and then discover that the function app name, storage account, and plan you need for upload do not exist yet.
 
 **Good:** You apply Terraform to create the `$web` container and function app, publish your packages, and upload them into resources whose names came from Terraform outputs.
@@ -82,6 +85,9 @@ resource "azurerm_storage_account_static_website" "frontend" {
 ```
 
 In `azurerm ~> 4.0`, static website settings live in the standalone `azurerm_storage_account_static_website` resource using `storage_account_id`, replacing the deprecated inline `static_website` block on `azurerm_storage_account`. Storage account names are globally unique, so the book appends a `random_string` suffix to the application and environment prefix. That suffix is not vanity: two teams that both choose `stappprod` will collide at apply time because Azure reserves the name worldwide before Terraform can report a friendly error.
+
+> [!question]- Think first: You migrate a static site config from `azurerm ~> 3.x` to `azurerm ~> 4.0`. Which resource replaces the inline `static_website` block, and which attribute links it to the account?
+> **Solution:** Use the standalone `azurerm_storage_account_static_website` resource with `storage_account_id = azurerm_storage_account.frontend.id` (plus `index_document` and `error_404_document`). The `random_string` suffix on the account name keeps the globally unique storage name from colliding.
 
 Deployment then hinges on one unglamorous detail: you upload unzipped files, never the archive. The publish step produces loose HTML, JavaScript, and CSS files, the pipeline zips them only to move the bundle between jobs, and the deploy job must unzip before it uploads into `$web`.
 
@@ -194,6 +200,9 @@ resource "azurerm_storage_account" "function" {
 }
 ```
 
+> [!question]- Think first: Your zip package is prebuilt by CI, yet the function app still compiles on deploy. Which two `app_settings` establish run-from-package behavior?
+> **Solution:** Set `SCM_DO_BUILD_DURING_DEPLOYMENT = "false"` so Azure does not rebuild your package, and `WEBSITE_RUN_FROM_PACKAGE = "1"` so the host runs the prebuilt zip artifact instead of unpacking source.
+
 Refactoring is the hidden tax of this paradigm. Mastering Ch. 12 rewrites ASP.NET controllers, with their verb attributes and `IActionResult` returns, into Azure Functions classes with a `FunctionName` attribute, an `HttpTrigger` parameter carrying the verb, and non-static classes for dependency injection. VMs and containers preserved the application model, while serverless improves operations and charges you in application restructuring.
 
 > [!info] New to function apps?
@@ -278,6 +287,9 @@ resource "azurerm_linux_web_app_slot" "staging" {
 }
 ```
 
+> [!question]- Think first: You want to deploy into a `staging` slot and swap it with production for zero-downtime rollback. Which Azure App Service plan requirement gates deployment slots?
+> **Solution:** Deployment slots are available only on Standard (`S1`), Premium, and higher App Service plans, not on Basic (`B1`) or Free tiers. Verify the plan SKU supports slots before designing a release around a swap.
+
 Slots are plan-gated, so verify that your chosen SKU supports them before you design a release around a swap. The mechanism matters more than the resource name, because it gives you blue-green deployment as a platform feature rather than as two fleets and a routing script you maintain yourself.
 
 > [!tip] Expert corner
@@ -358,19 +370,57 @@ The positive half of the boundary matters just as much. Terraform for cluster in
 - Choose rolling upgrades for in-fleet replacement, blue-green through slots or gateway routing for full-traffic switches, and canary releases when metrics must judge the new version.
 - Make every data-bearing change with Expand and Contract, and separate software changes from data changes so incompatible formats never meet a rolling fleet.
 
-## Test yourself
+## Chapter exam
 
-1. Your pipeline builds a function zip package, then runs Terraform to create the function app it uploads to. Why does the release fail, and how does the correct order differ from the VM pipeline?
-   ✅ **Answer:** Serverless inverts the VM order. Terraform must create the plan, storage account, and function app first, and only then can you upload the package into existing resources.
-2. The static site deploys cleanly but serves a single downloadable file instead of a website. What went wrong in the upload step?
-   ✅ **Answer:** The pipeline uploaded the zip archive itself into `$web`. Unzip the publish output first and run `az storage blob upload-batch` over the extracted files.
-3. A function must process a twelve-minute report against a private database. Which plan family satisfies both constraints, and why does Consumption fail?
-   ✅ **Answer:** Premium `EP1` to `EP3`. Consumption `Y1` caps execution at ten minutes, lacks virtual network integration, and risks cold starts, while Premium allows sixty minutes and private networking.
-4. Apply succeeds with a `@Microsoft.KeyVault(...)` app setting, but the function fails reading its queue connection string. What is missing?
-   ✅ **Answer:** An RBAC grant. Attach the function app's user-assigned identity and assign `Key Vault Secrets User` on the vault, because the reference syntax alone grants no access.
-5. A release sets `create_before_destroy = true` and still causes downtime during fleet replacement. Name the three missing companion pieces from Brikman Ch. 5.
-   ✅ **Answer:** A content-derived name or attribute that forces replacement, health gating that waits for new instances to pass probes before old ones die, and enough capacity to run both versions during the overlap.
-6. You must rename a database column in production. Describe the Expand and Contract sequence and the Morris rule that forbids the big-bang version.
-   ✅ **Answer:** Expand by adding the new column with dual-writes, migrate readers after backfill and verification, then contract by dropping the old column later. Separate software and data changes, because incompatible formats forbid rolling deployment until compatibility exists.
+Close your notes and AI chat before answering. Aim for at least **6/7** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+Your release pipeline builds the function zip, then runs Terraform to create the function app. Why does the upload target not exist, and how should the order differ from the VM pipeline?
+
+> [!success]- Show solution
+> Serverless inverts the VM order: Terraform must apply first to create the service plan, storage account, and function app, then the pipeline uploads the package into those resources. VMs are the opposite because Packer bakes the artifact before Terraform launches instances from it.
+
+### Question 2
+
+The static site deploys cleanly, but visiting the web endpoint downloads a single file instead of rendering the page. What did the deploy step do wrong, and what is the fix?
+
+> [!success]- Show solution
+> The pipeline uploaded the zip archive itself into `$web`. Unzip the publish output first and run `az storage blob upload-batch --destination '$web'` over the extracted files, keeping the zip only as transport between CI jobs.
+
+### Question 3
+
+A function processes a twelve-minute report against a private database. Which plan family satisfies both constraints, and why does Consumption `Y1` fail?
+
+> [!success]- Show solution
+> Premium `EP1` to `EP3` supports up to sixty-minute executions and virtual network integration for private endpoints. Consumption `Y1` caps execution at ten minutes, lacks VNet integration, and risks cold starts after scaling to zero.
+
+### Question 4
+
+Apply succeeds with an `@Microsoft.KeyVault(...)` app setting, but the function fails at runtime reading the queue connection string. What is missing?
+
+> [!success]- Show solution
+> The RBAC grant. Attach the function app's user-assigned managed identity and assign it `Key Vault Secrets User` on the vault, because the reference syntax resolves only when the identity is authorized.
+
+### Question 5
+
+You deploy a `staging` slot on an App Service plan with `sku_name = "B1"` and creation fails or slots are unavailable. Why must the plan change, and which SKU tier is the baseline?
+
+> [!success]- Show solution
+> Azure App Service deployment slots require the Standard (`S1`) plan or higher (Premium), not Basic (`B1`) or Free. Move the plan to `S1` or higher before designing a slot swap release.
+
+### Question 6
+
+A release sets `lifecycle { create_before_destroy = true }` on a VM fleet and still causes downtime. Name the three companion pieces from Brikman Ch. 5 that zero downtime requires.
+
+> [!success]- Show solution
+> A content-derived name or attribute so Terraform has a reason to replace the resource, health gating that waits for new instances to pass probes before destroying the old, and enough capacity/quota to run both versions during the overlap window.
+
+### Question 7
+
+You must rename a database column in production without downtime. Describe Expand and Contract and the Morris rule about mixing software and data changes.
+
+> [!success]- Show solution
+> Expand by adding the new column and dual-writing both; migrate readers after backfill and checksum verification while rollback stays available; contract by dropping the old column in a later reviewed release. Separate software and data changes, because incompatible v1/v2 formats forbid rolling or canary deployments until compatibility exists.
 
 **Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/01_Secrets_Key_Vault_And_Ephemeral_Terraform|Secrets, Key Vault, and ephemeral Terraform]] opens Theme 6 by hardening everything you just built, from short-lived pipeline identity to secrets that never touch state as values.

@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, modules, composition, versioning, registry, avm]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Terraform: Up and Running (Brikman), Ch. 4 and Ch. 8 — reusable modules, production-grade qualities, path.module, and version pinning"
   - "Infrastructure as Code (Morris), Ch. 5 and Ch. 10 — CUPID, cohesion and coupling, and library module patterns"
@@ -58,6 +58,9 @@ module "network" {
 
 A logic module earns its keep when the same derivation must be correct everywhere: the naming convention for every resource, the tag set every resource group carries, the validation that a CIDR does not overlap. Because it returns outputs instead of creating resources, it is trivially testable with `terraform console` and a handful of unit-style assertions, and Glenn positions it as the enforcement boundary for policy that would otherwise live in review comments.
 
+> [!question]- Think first: A module creates no resources and only returns a validated name and a tag map to every caller. Which of Glenn's module kinds is it, and how do callers use it?
+> **Solution:** It is a logic module — outputs only, no resources, and no child `module` blocks. Callers pass its outputs into leaf modules as inputs, which enforces naming, tag, and validation policy in code instead of in review comments.
+
 ## 2. Standard module layout and variable scoping
 
 Brikman's layout (Terraform: Up and Running, Ch. 4 and Ch. 8) remains the industry default because every tool in the ecosystem — documentation generators, test runners, registries — assumes it. Learn the shape once and every published module becomes instantly navigable.
@@ -91,6 +94,9 @@ resource "azurerm_linux_virtual_machine" "app" {
   custom_data = filebase64("${path.module}/templates/cloud-init.yaml")
 }
 ```
+
+> [!question]- Think first: A shared module loads a script with `file("${path.root}/scripts/setup.sh")`. It works in your root but reads the wrong file from another caller. Which path variable should it use instead, and why?
+> **Solution:** The module owns the script, so anchor to its own directory with `path.module`: `"${path.module}/scripts/setup.sh"`. `path.root` points at whichever root module is calling, so other callers resolve to a path outside the module or fail.
 
 ## 3. What makes a module good: Brikman's qualities and Morris's CUPID
 
@@ -129,6 +135,9 @@ Table 5: Library module patterns and anti-patterns.
 | Stack Module | A library module that can also deploy as its own stack | Bridge pattern with its own state on demand |
 | Obfuscation Module | Hides complexity and understanding together | Anti-pattern — consumers cannot debug what they cannot see |
 | Spaghetti Module | Tangled, low-cohesion, implicit dependencies | Anti-pattern — refactor toward facades or inline it |
+
+> [!question]- Think first: A consumer asks for a shared module that hides twenty resource blocks and documents neither its inputs nor its outputs. Which library pattern is that, and which pattern should replace it?
+> **Solution:** That is an obfuscation module, which hides complexity and understanding together so consumers cannot plan or debug it. Replace it with a facade module (or domain entity) exposing a small, documented input and output interface over the implementation.
 
 ## 4. Composition versus embedded modules
 
@@ -202,6 +211,9 @@ Generate the interface documentation mechanically with `terraform-docs` so the R
 **Bad:** Configuration teleported between environments with `sed` or `awk` string replacement — placeholders in non-variable places, arcane per-environment edits, and files nobody dares touch.
 
 **Good:** Every environment difference expressed as variables, per-environment `.tfvars` files, and per-environment backend keys, so the same reviewed code deploys everywhere by changing data, not text. Glenn names the `sed`/`awk` pattern a permanent anti-pattern (Terraform at Scale, Ch. 5): it survives at Fortune-scale estates only because nobody has paid to remove it yet.
+
+> [!question]- Think first: You change a module's registry pin from `1.4.2` to `2.0.0`. Which command must you run so the cached module matches, and what sort of interface change justified the major bump?
+> **Solution:** Run `terraform init -upgrade` so the module cache under `.terraform/modules` refreshes to the new version. A major bump signals a breaking contract change such as a renamed or retyped variable or a removed output.
 
 ### 5.2 Worked example: a secure storage module and its root call site
 
@@ -356,19 +368,50 @@ Read the call site as the contract in action: the root decides environment and i
 - Place `for_each` on the `module` block when replicating whole stacks and on the resource when varying one type inside a fixed stack.
 - Source modules deliberately — Public Registry and Microsoft Azure Verified Modules (`Azure/avm-res-*`), a private registry, pinned Git tags including Azure DevOps SSH `?ref=v1.2.0`, or local paths early on — and govern them with SemVer, a six-to-twelve-month deprecation schedule, `terraform-docs`, and variable-driven configuration instead of `sed`/`awk` edits.
 
-## Test yourself
+## Chapter exam
 
-1. A child module reads a template with `file("templates/app.sh")` and breaks when a new root calls it from another folder. What is the bug and the one-line fix?
-   ✅ **Answer:** Relative paths resolve against the caller's working directory, not the module file; anchor the path with `path.module` as `"${path.module}/templates/app.sh"` so every caller resolves identically.
-2. Which module kind enforces your naming and tagging conventions without creating anything, and how do you test it cheaply?
-   ✅ **Answer:** A logic module, which returns computed names and tags as outputs and no resources; test it through `terraform console` and native assertions because there is no Azure state to manage.
-3. A reviewer demands you inline a third-party AVM pattern module because it embeds leaf modules internally. What is Glenn's ruling?
-   ✅ **Answer:** Refuse: treat published third-party modules as opaque terminating systems even when they embed internally, and reserve flat-composition strictness for your own local and internal modules.
-4. You must deploy the same app stack into three environments and create a variable number of storage containers inside each stack. Where does each `for_each` belong?
-   ✅ **Answer:** Place `for_each` on the `module` block at the root for whole-stack replication across environments, and on the container resource inside the leaf for the variable container count within one stack.
-5. A Git-sourced internal module floats on its default branch and changed behavior under a calm plan. Name the two controls that prevent recurrence.
-   ✅ **Answer:** Pin an explicit tag with `?ref=v1.2.0` (or a registry `version`) at every call site and run `terraform init -upgrade` after changing the pin, so the cached module under `.terraform/modules` matches the reviewed version.
-6. Your module README's input table no longer matches `variables.tf`. Which tool fixes the class of problem, and what workflow keeps it fixed?
-   ✅ **Answer:** `terraform-docs` generates the inputs and outputs tables mechanically from the declarations; wiring it into pre-commit hooks so stale documentation fails the commit keeps the contract honest permanently.
+Close your notes and AI chat before answering. Aim for at least **5/6** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A child module reads a template with `file("templates/app.sh")` and breaks when a new root calls it from another folder. What is the bug, and what is the one-line fix?
+
+> [!success]- Show solution
+> Relative paths resolve against the caller's working directory, not the module file. Anchor the path with `path.module` as `"${path.module}/templates/app.sh"` so every caller resolves identically.
+
+### Question 2
+
+Which module kind enforces your naming and tagging conventions without creating anything, and how do you test it cheaply?
+
+> [!success]- Show solution
+> A logic module returns computed names and tags as outputs and creates no resources. Test it through `terraform console` and native assertions, because there is no Azure state to manage.
+
+### Question 3
+
+A reviewer demands you inline a third-party AVM pattern module because it embeds leaf modules internally. What is Glenn's ruling?
+
+> [!success]- Show solution
+> Refuse: treat published third-party modules as opaque terminating systems even when they embed internally. Reserve flat-composition strictness for your own local and internal modules.
+
+### Question 4
+
+You must deploy the same app stack into three environments and create a variable number of storage containers inside each stack. Where does each `for_each` belong?
+
+> [!success]- Show solution
+> Place `for_each` on the `module` block at the root for whole-stack replication across environments, and on the container resource inside the leaf for the variable container count within one stack.
+
+### Question 5
+
+A Git-sourced internal module floats on its default branch and changed behavior under a calm plan. Name the two controls that prevent recurrence.
+
+> [!success]- Show solution
+> Pin an explicit tag with `?ref=v1.2.0` (or a registry `version`) at every call site, and run `terraform init -upgrade` after changing the pin so the cached module under `.terraform/modules` matches the reviewed version.
+
+### Question 6
+
+Your module README's input table no longer matches `variables.tf`. Which tool fixes this class of problem, and what workflow keeps it fixed?
+
+> [!success]- Show solution
+> `terraform-docs` generates the inputs and outputs tables mechanically from the declarations. Wiring it into pre-commit hooks so stale documentation fails the commit keeps the contract honest permanently.
 
 **Next chapter:** [[DevOps/Terraform/04_Modules_And_Architecture/02_Multi_Provider_Multi_Subscription_And_Multi_Region|Multi-provider, multi-subscription, and multi-region]] extends the module contract across boundaries — provider aliases, `configuration_aliases`, and passing providers into modules so one design deploys safely into many Azure subscriptions and regions.

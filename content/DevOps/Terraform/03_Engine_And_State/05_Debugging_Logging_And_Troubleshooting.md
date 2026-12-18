@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, debugging, logging, troubleshooting, tf-log, console]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Terraform in Depth (Hafner), Ch. 5 — TF_LOG debugging recipe, console, graph, and show -json"
   - "Terraform at Scale (Glenn), Ch. 11 — never-clean plans, lock timeouts, -replace, -target, and -parallelism"
@@ -63,6 +63,9 @@ Three questions classify almost every Terraform failure within minutes. Did core
 
 If the plan graph is wrong, you have a configuration or core problem and the fix is in your HCL. If the plan is right but the Azure response is a well-formed refusal, you have a provider-compatibility or Azure-side problem, and the report belongs with the provider project or your Azure quota request — complete with the scrubbed provider log excerpt showing the exact request and response.
 
+> [!question]- Think first: A failed apply shows a clean provider request and a `403` with a valid ARM error code. Which layer owns the bug, and what should you check first?
+> **Solution:** Azure — core planned and the provider transmitted correctly, so the fix is permissions, quota, resource-provider registration, or network reachability, not HCL or Terraform internals.
+
 ## 2. The four inspection tools
 
 ### 2.1 Hafner's number one recipe
@@ -119,6 +122,9 @@ terraform show -json tfplan > tfplan.json
 terraform show -json tfplan | jq '.resource_changes[] | select(.change.actions == ["delete"])'
 ```
 
+> [!question]- Think first: A plan fails with a cycle error and you need to show the looping references. Which `terraform graph` flags render the cycle picture?
+> **Solution:** `terraform graph -type=plan -draw-cycles | dot -Tsvg > cycles.svg` (or `-type=apply -plan=...` with `-draw-cycles` on a saved plan); the cycle in the picture is real reference looping, fixed structurally by hoisting the shared value into a variable or local.
+
 ## 3. The Azure breakfix playbook
 
 Mastering Terraform's Day 2 chapter (Tinderholt, Ch. 17) catalogs the failures that are Azure's, not Terraform's, and Glenn (Terraform at Scale, Ch. 11) adds the recovery discipline for the ones that leave state inconsistent. Work this section top to bottom when a plan looks correct but the apply fails in ways that have nothing to do with HCL syntax.
@@ -170,6 +176,9 @@ The durable fixes are to recover the soft-deleted vault when you actually want i
 
 When you private-endpoint everything — Storage with `public_network_access_enabled = false`, Key Vault reachable only through a private endpoint, NSGs denying inbound internet — your CI runner must sit inside the same network boundary or Terraform's own data-plane calls fail with authorization or network errors that masquerade as permission bugs. The management plane and the data plane are different doors, and locking the data-plane door locks Terraform out too.
 
+> [!question]- Think first: Apply works from your laptop but fails with authorization errors in CI against a private-endpoint Key Vault. What do you rotate first?
+> **Solution:** Nothing — test reachability from the CI runner first. Private-endpoint resources reject traffic outside the network boundary; the fix is a runner inside the VNet or with the right DNS and private path, not new credentials.
+
 The fix is architectural, not credential-based: self-hosted runners inside the virtual network, a pipeline agent with a private endpoint and the right DNS resolution, or a deliberate jump path for breakfix. Diagnose this class by testing reachability from the runner itself before you rotate a single secret.
 
 > [!warning] Production trap
@@ -198,6 +207,9 @@ Fix the mismatch at its source: configure the exact format the provider reports 
 
 When an apply fails, resist the urge to edit code first. Confirm the layer (Section 1.2), serialize the run (Section 2.1), read the first error in sequence rather than the loudest error in the braid, and check the Azure-specific causes (Section 3) before you conclude the HCL is wrong. Most "Terraform is broken" tickets resolve at step one or two.
 
+> [!question]- Think first: An apply times out after creating a storage account, and the next plan proposes creating it again. What are the two safe recoveries?
+> **Solution:** Import the created-but-untracked account into state (and iterate the plan) or delete it in Azure and run `terraform plan -refresh-only` to reconcile. Never rerun apply hoping duplicate creation fails harmlessly.
+
 ```mermaid
 flowchart TD
     A["Apply or plan fails"] --> B["TF_LOG=debug plan -parallelism=1"]
@@ -222,24 +234,62 @@ flowchart TD
 - Classify every failure as core, provider, or Azure before you fix anything, because each layer has a different owner and a different fix.
 - Azure breakfix staples: regional SKU quotas, unregistered resource providers (`resource_provider_registrations = "core"`), soft-delete name collisions, private-endpoint reachability from CI runners, timeouts leaving untracked resources, and never-clean phantom diffs.
 
-## Test yourself
+## Chapter exam
 
-1. A parallel apply fails with a wall of interleaved errors. What is your first command, and why does it work?
-✅ **Answer:** `TF_LOG=debug terraform plan -parallelism=1`, because serializing the graph walk makes the log read in execution order so the single first error stands out from downstream noise.
+Close your notes and AI chat before answering. Aim for at least **5/6** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
 
-2. Your provider log shows a clean request to Azure and a `403` with a valid ARM error code. Is this a core bug, a provider bug, or an Azure-side refusal?
-✅ **Answer:** An Azure-side refusal, because core planned correctly and the provider transmitted correctly; the fix belongs to permissions, quota, registration, or network reachability, not to Terraform internals.
+### Question 1
 
-3. You must test `cidrsubnet` math for a new subnet layout without applying anything. Which tool fits, and what is its one caveat?
-✅ **Answer:** `terraform console`, which evaluates expressions interactively and never writes state; the caveat is that it still authenticates and can call data sources, so broken credentials fail there too.
+A parallel apply fails with a wall of interleaved errors. What is your first command, and why does it work?
 
-4. Recreating a destroyed Key Vault fails with "already exists" even though the portal list is empty. What is happening and what are your three options?
-✅ **Answer:** The soft-deleted vault still reserves its globally unique name during retention; recover it, purge it deliberately (mind purge protection), or choose a fresh unique name.
+> [!success]- Show solution
+> **Answer:** `TF_LOG=debug terraform plan -parallelism=1`, because serializing the graph walk makes the log read in execution order so the single first error stands out from downstream noise.
+>
+> **Why:** Parallelism interleaves independent resource conversations; forcing one worker turns the braid into a readable sequence with a clear first failure.
 
-5. An apply timed out after creating a storage account, and the next plan wants to create it again. What are the two safe recovery paths?
-✅ **Answer:** Import the created-but-untracked account into state and iterate the plan to empty, or delete it manually in Azure and run `terraform plan -refresh-only` to reconcile state with reality.
+### Question 2
 
-6. Your plan shows a tiny tag diff every night and the team has learned to ignore it. Name the syndrome and the durable fix.
-✅ **Answer:** A never-clean project, where provider canonical form differs from your configuration; fix the configured form to match what the provider reports, upgrade the provider if it is a known bug, and use `ignore_changes` only as a recorded last resort.
+Your provider log shows a clean request to Azure and a `403` with a valid ARM error code. Is this a core bug, a provider bug, or an Azure-side refusal?
+
+> [!success]- Show solution
+> **Answer:** An Azure-side refusal, because core planned correctly and the provider transmitted correctly; the fix belongs to permissions, quota, registration, or network reachability, not to Terraform internals.
+>
+> **Why:** A well-formed ARM refusal means the request reached Azure and was evaluated there; the report belongs with Azure or the provider project, with the scrubbed excerpt attached.
+
+### Question 3
+
+You must test `cidrsubnet` math for a new subnet layout without applying anything. Which tool fits, and what is its one caveat?
+
+> [!success]- Show solution
+> **Answer:** `terraform console`, which evaluates expressions interactively and never writes state; the caveat is that it still authenticates and can call data sources, so broken credentials fail there too.
+>
+> **Why:** The console reads your configuration and variables without touching state, but live data sources still require working Azure credentials.
+
+### Question 4
+
+Recreating a destroyed Key Vault fails with "already exists" even though the portal list is empty. What is happening and what are your three options?
+
+> [!success]- Show solution
+> **Answer:** The soft-deleted vault still reserves its globally unique name during retention; recover it, purge it deliberately (mind purge protection), or choose a fresh unique name.
+>
+> **Why:** Soft delete keeps the name reserved even when the object is hidden from normal listings; purge protection blocks deliberate purge until its window expires.
+
+### Question 5
+
+An apply timed out after creating a storage account, and the next plan wants to create it again. What are the two safe recovery paths?
+
+> [!success]- Show solution
+> **Answer:** Import the created-but-untracked account into state and iterate the plan to empty, or delete it manually in Azure and run `terraform plan -refresh-only` to reconcile state with reality.
+>
+> **Why:** The resource exists in Azure but state never recorded it; import binds the address or deletion plus refresh-only restores triplet agreement without duplicate collisions.
+
+### Question 6
+
+Your plan shows a tiny tag diff every night and the team has learned to ignore it. Name the syndrome and the durable fix.
+
+> [!success]- Show solution
+> **Answer:** A never-clean project, where provider canonical form differs from your configuration; fix the configured form to match what the provider reports, upgrade the provider if it is a known bug, and use `ignore_changes` only as a recorded last resort.
+>
+> **Why:** A permanently dirty plan hides real drift in noise and turns the scheduled exit-code gate into a false alarm; matching canonical form restores the exit-code signal.
 
 **Next chapter:** [[DevOps/Terraform/04_Modules_And_Architecture/01_Module_Design_Composition_And_Versioning|Module design, composition, and versioning]] turns from repairing single deployments to designing reusable building blocks — root, child, leaf, and logic modules — that make the next hundred deployments boring on purpose.

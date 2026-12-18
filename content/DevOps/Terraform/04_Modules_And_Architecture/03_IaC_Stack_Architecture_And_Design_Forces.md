@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, architecture, stacks, design-forces, cohesion, coupling]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Kief Morris, Infrastructure as Code, Ch. 5 (design principles and forces), Ch. 6-7 (components and stack patterns), Ch. 8 (configuring stack instances), Ch. 9 (integrating stacks), Ch. 12 (environments)"
   - "Robert Glenn, Terraform at Scale, Ch. 6 (optimizing state) and Ch. 8 (evolving projects and signals for change)"
@@ -43,6 +43,9 @@ Morris also imports Daniel Terhorst-North's **CUPID** properties as assessment l
 **Bad:** You change inbound networking for one service, plan the entire estate root, wait twenty minutes, and reread a thousand-line diff to find the one destroy hidden inside it.
 
 **Good:** You plan only that service's stack, read a short diff end to end, and apply a change whose blast radius you already understood before you pressed enter.
+
+> [!question]- Think first: A storage account and a private endpoint changed together in nine of the last ten commits, while the hub firewall changes quarterly. Which two design diagnostics do those commit patterns expose?
+> **Solution:** High cohesion inside the storage account plus private endpoint component — they change together, so they belong in one stack. Low coupling toward the hub firewall — it rarely changes with them, so a stack boundary between them keeps routine changes local instead of forcing a full estate plan.
 
 ## 2. Design forces
 
@@ -124,6 +127,9 @@ resource "azurerm_kubernetes_cluster" "main" {
 
 **Good:** The networking stack publishes `subnet_ids` as an output, a wrapper root or pipeline injects them as `var.subnet_ids`, tests inject fixture IDs, and the contract is visible in code review.
 
+> [!question]- Think first: A compute stack consumes `subnet_ids` from the networking stack's outputs, and the networking stack now reads a cluster ID from the compute stack to configure peering. Which rule does this violate, and how do you break the cycle?
+> **Solution:** It creates a circular dependency, because a provider must never consume from its own consumer or the graph has no deployment order. Move the peering into a separate consumer stack that reads both outputs, or inject test fixtures through a wrapper root instead of making the provider depend on its consumer.
+
 ## 4. The stack sizing catalog
 
 Morris Chapter 7 catalogs sizing patterns by motivation, applicability, consequences, and implementation. Translate every row into Azure with two nouns: a **resource group** is your per-environment, per-component bulkhead for lifecycle and RBAC, and a **subscription** is your trust, billing, and policy bulkhead. One state per stack instance then maps naturally to one backend key per resource-group set.
@@ -152,6 +158,9 @@ flowchart LR
 | Multi-Environment Stack (anti-pattern) | All environments in one deployed stack instance | Tempting for beginners who want one project for everything | A test change can break production, because the blast radius is everything |
 
 Read the Full System row charitably. Morris endorses it for simple estates where deployment is fast and resources change together. The pattern fails by accretion, not by intent, which is why its neighbor row exists.
+
+> [!question]- Think first: Which stack sizing pattern does Morris endorse for simple, fast-deploying estates, and which neighboring rows are named anti-patterns?
+> **Solution:** The Full System Stack is acceptable when one system deploys fast and all its resources change together. Its failure modes are the Monolithic Stack and Snowflakes as Code anti-patterns, with the Multi-Environment Stack also flagged as an anti-pattern that puts every environment in one blast radius.
 
 ### Diagnosing a monolithic stack
 
@@ -212,6 +221,9 @@ module "app" {
 Morris classifies Configuration in Code as an anti-pattern when instance knowledge leaks into shared logic, because every configuration change then demands stack-code testing. Prefer selection by explicit parameter — a size of `S`, `M`, or `L` — over branching on environment names scattered through resources.
 
 Secrets deserve their own sentence in every configuration review. Generate secrets with a tool rather than inventing them in files, store them in Azure Key Vault or encrypted files with Azure-side keys, and prefer runtime injection through managed identity so the secret never transits stack configuration at all. Brikman's caveat still applies: any secret Terraform must write into a resource lands in state in plain text, so protect the backend as fiercely as the vault.
+
+> [!question]- Think first: A thin wrapper root calls one versioned reusable stack module and passes a per-instance `.tfvars` file. Which Morris Chapter 8 pattern is the wrapper, and what must never live inside that variable file?
+> **Solution:** It is the Deployment Wrapper Stack paired with Stack Configuration Files, keeping code single while each instance stays distinct. Secrets must not live in the `.tfvars` files: generate them, store them in Key Vault, and inject them at runtime through managed identity, because anything Terraform writes into a resource also lands in state in plain text.
 
 ### Parameter registries
 
@@ -311,19 +323,50 @@ Plan time deserves your first instrumentation. Brikman's warning recurs across b
 - Discover cross-stack resources by matching supported names and tags, by `terraform_remote_state` outputs, or by an integration registry, escalating toward injection and composition as coupling grows.
 - Track Glenn's measurable, evident, and subjective signals per root — especially lock delays, plan duration, and team count above one — and split or merge on trends, not on file size.
 
-## Test yourself
+## Chapter exam
 
-1. A single root now deploys the hub network, three services, and both databases. Developers complain that onboarding is slow, debugging sprawls, and fixes cause new problems. Which Morris pattern and diagnostic apply?
-   ✅ **Answer:** This is a Monolithic Stack. The symptoms match Morris's sidebar exactly, and the leading indicator to check is multiple teams editing the same stack simultaneously. Split toward Shared, Single Service, and Micro stacks along change cohesion.
-2. Which Azure objects best express a Micro Stack split for a data-bearing service?
-   ✅ **Answer:** Separate roots and states per concern — compute in one resource group, data in its own resource group with its own backend key and longer lifecycle — inside the workload subscription. Compute replacement must never trigger a database rebuild or restore.
-3. A teammate proposes copying `live/prod/app` to `live/stage/app` and editing the copy per environment. Name the anti-pattern and the correct structure.
-   ✅ **Answer:** Snowflakes as Code. Keep one reusable stack or module project and differentiate instances with typed parameters through versioned `.tfvars` files, pipeline parameters, or a parameter registry.
-4. A consumer stack finds subnets by an undocumented naming wildcard. Which discovery pattern is this, and what contract does it create?
-   ✅ **Answer:** Resource Matching. The matching pattern becomes a contract, so the provider team must communicate supported patterns and preserve them, or the dependency breaks silently. Prefer supported tags or published outputs for cross-team use.
-5. Your root's plans now take 25 minutes, lock waits queue every afternoon, and two teams commit daily. Which Glenn signals fired, and what decision do they force?
-   ✅ **Answer:** Two measurable signals fired — frequency and aggregate duration of lock delays, plus distinct operating teams greater than one — alongside Brikman's 20-minute plan-duration threshold for bloated state. Decide deliberately to split by team and lifecycle, consolidate responsibility, or merge teams.
-6. Configuration for twelve service instances now lives in twelve forked module copies. Which Morris Chapter 8 pattern scales this safely?
-   ✅ **Answer:** A Stack Parameter Registry — or versioned configuration files with pipeline parameters as the lighter step — so one codebase serves every instance and values live in a governed, auditable location.
+Close your notes and AI chat before answering. Aim for at least **5/6** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+A single root now deploys the hub network, three services, and both databases. Developers complain that onboarding is slow, debugging sprawls, and fixes cause new problems. Which Morris pattern and diagnostic apply?
+
+> [!success]- Show solution
+> This is a Monolithic Stack. The symptoms match Morris's sidebar exactly, and the leading indicator to check is multiple teams editing the same stack simultaneously. Split toward Shared, Single Service, and Micro stacks along change cohesion.
+
+### Question 2
+
+Which Azure objects best express a Micro Stack split for a data-bearing service?
+
+> [!success]- Show solution
+> Separate roots and states per concern — compute in one resource group, data in its own resource group with its own backend key and longer lifecycle — inside the workload subscription. Compute replacement must never trigger a database rebuild or restore.
+
+### Question 3
+
+A teammate proposes copying `live/prod/app` to `live/stage/app` and editing the copy per environment. Name the anti-pattern and the correct structure.
+
+> [!success]- Show solution
+> Snowflakes as Code. Keep one reusable stack or module project and differentiate instances with typed parameters through versioned `.tfvars` files, pipeline parameters, or a parameter registry.
+
+### Question 4
+
+A consumer stack finds subnets by an undocumented naming wildcard. Which discovery pattern is this, and what contract does it create?
+
+> [!success]- Show solution
+> Resource Matching. The matching pattern becomes a contract, so the provider team must communicate supported patterns and preserve them, or the dependency breaks silently. Prefer supported tags or published outputs for cross-team use.
+
+### Question 5
+
+Your root's plans now take 25 minutes, lock waits queue every afternoon, and two teams commit daily. Which Glenn signals fired, and what decision do they force?
+
+> [!success]- Show solution
+> Two measurable signals fired — frequency and aggregate duration of lock delays, plus distinct operating teams greater than one — alongside Brikman's 20-minute plan-duration threshold for bloated state. Decide deliberately to split by team and lifecycle, consolidate responsibility, or merge teams.
+
+### Question 6
+
+Configuration for twelve service instances now lives in twelve forked module copies. Which Morris Chapter 8 pattern scales this safely?
+
+> [!success]- Show solution
+> A Stack Parameter Registry — or versioned configuration files with pipeline parameters as the lighter step — so one codebase serves every instance and values live in a governed, auditable location.
 
 **Next chapter:** [[DevOps/Terraform/05_Azure_Workloads_And_Compute/01_Azure_Networking_And_Security_Patterns|Azure networking and security patterns]] applies stack thinking to the hardest shared component of all — the virtual network — with hub-and-spoke peering, NSGs and ASGs, private endpoints, and the Azure Load Balancer Lego set in canonical `azurerm ~> 4.0` code.

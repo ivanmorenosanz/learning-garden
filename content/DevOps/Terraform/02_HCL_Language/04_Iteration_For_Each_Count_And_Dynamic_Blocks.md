@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, hcl, iteration, for-each, count, dynamic-blocks]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-18
 source:
   - "Terraform: Up and Running, 3rd ed. (Brikman), Ch. 5 — loops, conditionals, and gotchas"
   - "Mastering Terraform (Tinderholt), Ch. 2 — for_each, count, for, conditionals, splat, and dynamic blocks"
@@ -93,6 +93,9 @@ resource "azurerm_subnet" "bastion" {
 
 When you switch the toggle off, Terraform destroys only `azurerm_subnet.bastion[0]`, and when you switch it on, Terraform creates only that instance. No other resource has an index that can move. That stability is why the rule in mature codebases is absolute: reserve `count` for 0/1 conditionals, and use `for_each` for every real collection.
 
+> [!question]- Think first: You remove `api` from a `count`-based subnet list, and the plan destroys and recreates the `data` subnet. Why?
+> **Solution:** Because `count` addresses are positions, so `data` moved from index 2 to index 1, and Terraform reads index 1 as a rename from `api` to `data`. A changed `name` or `address_prefixes` forces the subnet replacement while index 2 is destroyed, because `count` has no stable key to distinguish the two subnets.
+
 ## 3. How for_each works: maps, sets, and stable string addresses
 
 `for_each` solves the identity problem by keying each instance with a string from the collection itself. Over a map, each instance is addressed as `["web"]`, and inside the block `each.key` is the map key while `each.value` is the whole value for that key. Over a set of strings, each element is both key and value, so `each.key == each.value`. Removing one key from the source map then destroys exactly one instance, and every other address stays put.
@@ -157,6 +160,9 @@ resource "azurerm_subnet" "main" {
 }
 ```
 
+> [!question]- Think first: `for_each = var.service_names` fails because `service_names` is a `list(string)`. Why does Terraform reject it, and what are your two fixes?
+> **Solution:** A list offers positions rather than stable keys, so Terraform cannot tell which instance is which after an edit. Convert the list with `toset(var.service_names)` when the element is the whole configuration, or model a map of objects when instances differ by more than their name.
+
 Notice that `toset()` gives you names but not prefixes, so real code either keeps the map-of-objects form above or looks each prefix up by `each.value`; you never invent a prefix inside the loop. Prefer a map when instances differ by more than their name, and use `toset(var.list)` only when the single string is the whole configuration.
 
 Accessing instances follows the same identity rule. With `for_each`, you read one instance by key, such as `azurerm_subnet.main["web"].id`, and you read all instances as a map with `values(azurerm_subnet.main)` or with a `for` expression. With `count`, you read by index, such as `azurerm_subnet.bastion[0].id`, and a toggle that is currently off has no `[0]` to read, so you guard such reads with a conditional expression or a `try()`.
@@ -196,6 +202,9 @@ output "all_subnet_ids" {
 ```
 
 Keep the jobs separate in your head and your code gets simpler. Use `for_each` when the loop must create infrastructure, use a `for` expression when the loop must reshape data feeding an argument, an output, or a `local`, and never expect a `for` expression to create or destroy anything in Azure.
+
+> [!question]- Think first: You need subnet IDs grouped by tier, and several subnets can share a tier. Which construct fits, and what syntax captures the duplicates?
+> **Solution:** Use a `for` expression in grouping mode, such as `{for name, subnet in azurerm_subnet.main : var.subnet_tiers[name] => subnet.id...}`. The trailing ellipsis collects values from repeated keys into a list under each key instead of erroring on duplicate keys.
 
 ## 6. How dynamic blocks repeat nested blocks inside one resource
 
@@ -271,6 +280,9 @@ resource "azurerm_key_vault" "main" {
 ```
 
 Nested dynamics follow the same rule twice: an outer `dynamic "rule"` block (iterator `rule`) wraps an inner `dynamic "match_condition"` block (iterator `match_condition`) inside its `content`. The inner content can still read `rule.value` for the enclosing rule's name and order while it iterates `match_condition.value` for each condition. You rarely need this depth, so reach for it only when the provider schema truly nests repeatable blocks inside repeatable blocks, as Front Door rule sets do.
+
+> [!question]- Think first: How do you conditionally generate a single optional nested block such as `network_acls` with a `dynamic` block?
+> **Solution:** Set `for_each = var.key_vault_private_only ? ["enabled"] : []`. An empty list generates no block and a one-element list generates exactly one block, while the placeholder value itself is never used.
 
 ## 7. The inline-block versus separate-resource trap on network security groups
 
@@ -368,13 +380,109 @@ Choose separate rule resources when different teams own different rules, when ru
 - `dynamic` blocks repeat nested blocks with an iterator named after the block, support the `cond ? ["placeholder"] : []` toggle, and nest when labels differ.
 - Give every NSG exactly one rule owner: either inline `security_rule` blocks or separate `azurerm_network_security_rule` resources, never both.
 
-## Test yourself
+## Chapter exam
 
-1. You remove `api` from a `count`-based subnet list and the plan destroys and recreates the `data` subnet. Why? ✅ **Because `count` addresses are positions, so `data` moved from index 2 to index 1 and Terraform treats the rename at index 1 as a forced replacement while destroying index 2.**
-2. Why does `for_each = var.subnet_names` on a `list(string)` variable fail, and what is the fix when instances differ only by name? ✅ **Lists have no stable keys for state addresses, so you convert with `toset(var.subnet_names)` and read `each.value`; if prefixes or sizes differ per subnet, you use a map of objects instead.**
-3. Your `for_each` collection is built from `azurerm_virtual_network.main.subnet` in the same apply and Terraform errors. What are the clean fixes? ✅ **Move the names and prefixes into variables or `locals`, or read them via a data source in an earlier layer; targeted first applies with `-target` only hide the design flaw.**
-4. You need subnet IDs grouped by tier, with several subnets possibly sharing a tier. Which construct fits, and what syntax captures the duplicates? ✅ **A `for` expression in grouping mode: `{for name, subnet in azurerm_subnet.main : var.subnet_tiers[name] => subnet.id...}`, where the trailing ellipsis collects repeated keys into lists.**
-5. When is splat `[*]` the wrong choice compared with a `for` expression? ✅ **Whenever you need filtering or transformation beyond one attribute projection, because splat has no `if` clause; use `[for ... : ... if ...]` instead.**
-6. A plan forever proposes deleting an SSH rule that a separate `azurerm_network_security_rule` resource manages. What is the root cause and the fix? ✅ **The parent NSG also declares inline `security_rule` blocks, so two owners write one rule set; remove the inline blocks and keep only the separate rule resources, keyed with `for_each`.**
+Close your notes and AI chat before answering. Aim for at least **6/8** cleanly before ticking this skill in [[DevOps/Terraform/00_Study_Plan|the study plan]].
+
+### Question 1
+
+You remove `api` from a `count`-based subnet list and the plan destroys and recreates the `data` subnet. Why?
+
+> [!success]- Show solution
+> **Answer:** Because `count` addresses are positions, so `data` moved from index 2 to index 1.
+>
+> **Why:** Terraform treats the rename at index 1 as a forced replacement because the `name` and `address_prefixes` changed, and it destroys index 2 because nothing remains there.
+
+### Question 2
+
+Why does `for_each = var.subnet_names` on a `list(string)` variable fail, and what is the fix when instances differ only by name?
+
+> [!success]- Show solution
+> **Answer:** Lists have no stable keys for state addresses, so you convert with `toset(var.subnet_names)` and read `each.value`.
+>
+> **Why:** A set gives each name its own key and deduplicates the list. If prefixes or sizes differ per subnet, use a map of objects instead so each instance carries its full configuration.
+
+### Question 3
+
+Your `for_each` collection is built from `azurerm_virtual_network.main.subnet` in the same apply and Terraform errors. What are the clean fixes?
+
+> [!success]- Show solution
+> **Answer:** Move the names and prefixes into variables or `locals`, or read them via a data source in an earlier layer.
+>
+> **Why:** Terraform must know every instance address before it can build the graph, and attributes of a resource created in the same apply are unknown at that point. Targeted first applies with `-target` only hide the design flaw and make pipelines order-dependent.
+
+### Question 4
+
+You need subnet IDs grouped by tier, with several subnets possibly sharing a tier. Which construct fits, and what syntax captures the duplicates?
+
+> [!success]- Show solution
+> **Answer:** A `for` expression in grouping mode: `{for name, subnet in azurerm_subnet.main : var.subnet_tiers[name] => subnet.id...}`.
+>
+> **Why:** The trailing ellipsis collects values from repeated keys into a list under each key instead of erroring on duplicate keys, which makes it the right tool when the key repeats by design.
+
+### Question 5
+
+When is splat `[*]` the wrong choice compared with a `for` expression?
+
+> [!success]- Show solution
+> **Answer:** Whenever you need filtering or transformation beyond one attribute projection.
+>
+> **Why:** Splat has no `if` clause, so the moment you need to drop entries or reshape values you switch to `[for ... : ... if ...]`.
+
+### Question 6
+
+A plan forever proposes deleting an SSH rule that a separate `azurerm_network_security_rule` resource manages. What is the root cause and the fix?
+
+> [!success]- Show solution
+> **Answer:** The parent NSG also declares inline `security_rule` blocks, so two owners write one rule set.
+>
+> **Why:** Remove the inline blocks and keep only the separate rule resources, keyed with `for_each`, so each rule has exactly one owner and Terraform plans rule-by-rule diffs.
+
+### Question 7
+
+What does this block generate when `var.key_vault_private_only` is `false`, and what changes when it is `true`?
+
+```hcl
+dynamic "network_acls" {
+  for_each = var.key_vault_private_only ? ["enabled"] : []
+  content {
+    default_action = "Deny"
+    bypass         = "AzureServices"
+  }
+}
+```
+
+> [!success]- Show solution
+> **Answer:** When `false`, it generates zero `network_acls` blocks; when `true`, it generates exactly one block with `default_action = "Deny"` and `bypass = "AzureServices"`.
+>
+> **Why:** The empty list produces no block and the one-element list produces one, while the placeholder string `"enabled"` is never referenced inside `content`.
+
+### Question 8
+
+Given the `subnet_details` input below, what do the two locals evaluate to?
+
+```hcl
+variable "subnet_details" {
+  type = map(object({
+    address_prefix = string
+    public         = bool
+  }))
+  default = {
+    web  = { address_prefix = "10.0.10.0/24", public = true }
+    api  = { address_prefix = "10.0.20.0/24", public = false }
+    data = { address_prefix = "10.0.30.0/24", public = false }
+  }
+}
+
+locals {
+  public_prefixes = [for name, subnet in var.subnet_details : subnet.address_prefix if subnet.public]
+  prefix_by_name  = { for name, subnet in var.subnet_details : name => subnet.address_prefix }
+}
+```
+
+> [!success]- Show solution
+> **Answer:** `public_prefixes` is `["10.0.10.0/24"]`, and `prefix_by_name` is `{ web = "10.0.10.0/24", api = "10.0.20.0/24", data = "10.0.30.0/24" }`.
+>
+> **Why:** The first expression uses a trailing `if` clause to keep only the public subnet and returns a list, while the second returns a map keyed by each subnet name using the `=>` operator.
 
 **Next chapter:** Iteration is solved, but real infrastructure also needs randomness, time, keys, files, archives, and HTTP calls that have no cloud resource behind them. Continue to [[DevOps/Terraform/02_HCL_Language/05_Utility_Providers_And_State_Only_Resources|Utility providers and state-only resources]] to see how HashiCorp's utility providers persist those side effects in state without creating perpetual diffs.
