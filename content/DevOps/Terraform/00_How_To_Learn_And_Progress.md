@@ -34,16 +34,16 @@ Most learners use AI as a faster search box: they paste an error, copy the gener
 
 The strongest pattern across decades of research is that one-to-one tutoring lifts learning far above passive instruction. Adding a structured AI tutor that questions your reasoning instead of handing over code reproduces part of that effect, but only when you attempt the problem first and face a solo test afterward. Terraform is easy to fake because a copied `terraform apply` can succeed without you understanding the plan; it is hard to prove because real skill appears only when you predict a plan, diagnose a state lock, or defend a destroy with the AI closed.
 
-| Principle and study | What the evidence shows | How this guide applies it |
-|---|---|---|
-| Tutor, not search box — Bloom (1984) | One-to-one tutoring lifted students about 2 standard deviations above classroom teaching, roughly the 98th percentile | Use AI as a personal tutor that diagnoses your gaps, not as a mass-instruction chatbot |
-| Tutor, not search box — VanLehn (2011) | Meta-analysis: human tutoring produced about 0.79 SD; step-based computer tutors produced about 0.76 SD | Make the AI force step-by-step work instead of handing over finished HCL |
-| Tutor, not search box — Kestin, Miller et al. (2025, *Scientific Reports*) | Harvard physics RCT with 194 students: a pedagogically constrained AI tutor produced more than 2× the learning gains of an active-learning class in less time | A structured, question-driven AI session beats passively reading or watching a lecture |
-| Guardrails against the answer crutch — Bastani et al. (2025, *PNAS*) | Wharton math field experiment with nearly 1,000 students in Turkey: plain chat raised practice performance by 48% but students scored 17% worse on exams taken without AI; the guardrailed hint-only GPT Tutor raised practice by 127% with ±0% exam change versus control | Make the AI withhold finished HCL and ask for your attempt first, then close it for a solo test |
-| Make AI quiz you (testing effect) — Roediger & Karpicke (2006) | Repeated testing produced 61% one-week recall versus 40% for repeated rereading, while rereaders felt more confident | Answer quizzes and predict plans instead of rereading notes or AI summaries |
-| Space it out (forgetting curve) — Ebbinghaus (1885); Cepeda et al. (2006) | Retention decays without review; spaced review beats massed review and the optimal gap grows with the retention interval | Schedule recall reviews on Day 1, Day 3, Day 7, and Day 16 instead of leaving notes untouched |
-| Practice with instant feedback (deliberate practice) — Ericsson, Krampe & Tesch-Römer (1993) | Expert performance grows from effortful practice on specific weaknesses with immediate feedback, not time served | Role-play tough reviews and drills targeted at your lowest-confidence sub-skill |
-| Structure beats raw access — De Simone et al. (2025, World Bank Edo State trial in Nigeria) | Students gained about 0.3 standard deviations in six weeks through a structured routine, roughly 1.5–2 years of ordinary schooling | A repeatable daily loop produces more progress than unlimited but unstructured access to material |
+| Principle and study                                                                          | What the evidence shows                                                                                                                                                                                                                                                    | How this guide applies it                                                                         |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Tutor, not search box — Bloom (1984)                                                         | One-to-one tutoring lifted students about 2 standard deviations above classroom teaching, roughly the 98th percentile                                                                                                                                                      | Use AI as a personal tutor that diagnoses your gaps, not as a mass-instruction chatbot            |
+| Tutor, not search box — VanLehn (2011)                                                       | Meta-analysis: human tutoring produced about 0.79 SD; step-based computer tutors produced about 0.76 SD                                                                                                                                                                    | Make the AI force step-by-step work instead of handing over finished HCL                          |
+| Tutor, not search box — Kestin, Miller et al. (2025, *Scientific Reports*)                   | Harvard physics RCT with 194 students: a pedagogically constrained AI tutor produced more than 2× the learning gains of an active-learning class in less time                                                                                                              | A structured, question-driven AI session beats passively reading or watching a lecture            |
+| Guardrails against the answer crutch — Bastani et al. (2025, *PNAS*)                         | Wharton math field experiment with nearly 1,000 students in Turkey: plain chat raised practice performance by 48% but students scored 17% worse on exams taken without AI; the guardrailed hint-only GPT Tutor raised practice by 127% with ±0% exam change versus control | Make the AI withhold finished HCL and ask for your attempt first, then close it for a solo test   |
+| Make AI quiz you (testing effect) — Roediger & Karpicke (2006)                               | Repeated testing produced 61% one-week recall versus 40% for repeated rereading, while rereaders felt more confident                                                                                                                                                       | Answer quizzes and predict plans instead of rereading notes or AI summaries                       |
+| Space it out (forgetting curve) — Ebbinghaus (1885); Cepeda et al. (2006)                    | Retention decays without review; spaced review beats massed review and the optimal gap grows with the retention interval                                                                                                                                                   | Schedule recall reviews on Day 1, Day 3, Day 7, and Day 16 instead of leaving notes untouched     |
+| Practice with instant feedback (deliberate practice) — Ericsson, Krampe & Tesch-Römer (1993) | Expert performance grows from effortful practice on specific weaknesses with immediate feedback, not time served                                                                                                                                                           | Role-play tough reviews and drills targeted at your lowest-confidence sub-skill                   |
+| Structure beats raw access — De Simone et al. (2025, World Bank Edo State trial in Nigeria)  | Students gained about 0.3 standard deviations in six weeks through a structured routine, roughly 1.5–2 years of ordinary schooling                                                                                                                                         | A repeatable daily loop produces more progress than unlimited but unstructured access to material |
 
 > [!important] The core rule
 > **If AI is doing the thinking, you are not learning. Make it ask, not answer.**
@@ -69,15 +69,15 @@ flowchart LR
 
 Use this template on focused days and adjust it inside the 60–90 minute band by trimming tutor and quiz time, never by cutting cleanup.
 
-| Step | Minutes | What you do |
-|---|---|---|
-| 1. Map | 5 | Say out loud which sub-skill you target and list two questions you cannot yet answer |
-| 2. Attempt | 25 | Write HCL or predict a `terraform plan` in a blank file before opening any note or AI chat |
-| 3. Tutor | 15 | Paste the vault note and ask the Socratic Tutor prompt one question at a time |
-| 4. Quiz | 10 | Answer bug-spotting and plan-prediction questions with answers hidden until your reply |
-| 5. Teach Back | 10 | Explain the mechanism aloud to an imaginary 12-year-old and answer every "why?" |
-| 6. Solo Test | 10 | Close AI and notes, then write one block, predict one plan, or explain one mechanism alone |
-| 7. Log and cleanup | 5 | Record gaps and spaced-review dates, then verify sandbox cleanup and confirm nothing bills overnight |
+| Step               | Minutes | What you do                                                                                          |
+| ------------------ | ------- | ---------------------------------------------------------------------------------------------------- |
+| 1. Map             | 5       | Say out loud which sub-skill you target and list two questions you cannot yet answer                 |
+| 2. Attempt         | 25      | Write HCL or predict a `terraform plan` in a blank file before opening any note or AI chat           |
+| 3. Tutor           | 15      | Paste the vault note and ask the Socratic Tutor prompt one question at a time                        |
+| 4. Quiz            | 10      | Answer bug-spotting and plan-prediction questions with answers hidden until your reply               |
+| 5. Teach Back      | 10      | Explain the mechanism aloud to an imaginary 12-year-old and answer every "why?"                      |
+| 6. Solo Test       | 10      | Close AI and notes, then write one block, predict one plan, or explain one mechanism alone           |
+| 7. Log and cleanup | 5       | Record gaps and spaced-review dates, then verify sandbox cleanup and confirm nothing bills overnight |
 
 > **"Spend more time answering questions than reading answers."**
 

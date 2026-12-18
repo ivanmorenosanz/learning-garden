@@ -51,12 +51,12 @@ flowchart LR
     W --> R["Agent reasoning, tool calls, and edits"]
 ```
 
-| Layer | What it stores | Question it answers | Typical tool |
-|---|---|---|---|
-| **1. Hybrid text and semantic search** | Chunks of documents and code with lexical and vector indexes | "Where is concept X discussed?" | QMD, CocoIndex, hybrid BM25 + dense retrieval |
-| **2. Structural graph index** | Nodes and directed edges: wikilinks between notes, or AST imports and calls between symbols | "What depends on X, what breaks if I change X, and what are the hubs?" | SQLite wikilink graph, Tree-sitter or language AST repo-map |
-| **3. Episodic persistent memory** | Saved observations about past sessions: decisions, bugs, gotchas, file maps | "What did we decide, fix, or discover in previous sessions?" | Engram backed by SQLite and FTS5 |
-| **4. Working context window** | The current prompt, tool schemas, and retrieved slices | "What is the model reasoning over right now?" | Your LLM runtime |
+| Layer                                  | What it stores                                                                              | Question it answers                                                    | Typical tool                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------- |
+| **1. Hybrid text and semantic search** | Chunks of documents and code with lexical and vector indexes                                | "Where is concept X discussed?"                                        | QMD, CocoIndex, hybrid BM25 + dense retrieval               |
+| **2. Structural graph index**          | Nodes and directed edges: wikilinks between notes, or AST imports and calls between symbols | "What depends on X, what breaks if I change X, and what are the hubs?" | SQLite wikilink graph, Tree-sitter or language AST repo-map |
+| **3. Episodic persistent memory**      | Saved observations about past sessions: decisions, bugs, gotchas, file maps                 | "What did we decide, fix, or discover in previous sessions?"           | Engram backed by SQLite and FTS5                            |
+| **4. Working context window**          | The current prompt, tool schemas, and retrieved slices                                      | "What is the model reasoning over right now?"                          | Your LLM runtime                                            |
 
 The key design rule is **complementarity, not replacement**. Layer 1 gives high-recall fuzzy discovery, Layer 2 gives exact structure, and Layer 3 gives continuity across sessions. Layer 4 is deliberately small and expensive, so every other layer exists to keep irrelevant material out of it.
 
