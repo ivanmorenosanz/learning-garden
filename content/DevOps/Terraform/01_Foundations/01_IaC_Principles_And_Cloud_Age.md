@@ -121,12 +121,12 @@ A **snowflake** is any system that is difficult or impossible to rebuild because
 
 **Configuration drift** is unintended variation that accumulates over time. You create drift when you fix one instance by hand and not its siblings, when you copy code per environment and let the copies diverge, or when you patch a running server in place so its history differs from every other server.
 
-| Failure mode | How it starts | How it hurts you | Antidote |
-|---|---|---|---|
-| Snowflake server | Hand-built or hero-fixed under pressure | Nobody dares upgrade or rebuild it | Rebuild from improved code now, while the team still remembers why |
-| Snowflake environment | Staging patched differently from production | Tests in staging prove nothing about production | Same code, parameters only — see Section 5 |
-| Configuration drift | Manual change applied to one instance only | Next plan proposes a mysterious revert | Encode the change in code or revert it deliberately |
-| Snowflakes as code | Folder copied per environment, then edited divergently | Fixes land in some copies and miss others | One reusable module or stack, many parameterized instances |
+| Failure mode          | How it starts                                          | How it hurts you                                | Antidote                                                           |
+| --------------------- | ------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------ |
+| Snowflake server      | Hand-built or hero-fixed under pressure                | Nobody dares upgrade or rebuild it              | Rebuild from improved code now, while the team still remembers why |
+| Snowflake environment | Staging patched differently from production            | Tests in staging prove nothing about production | Same code, parameters only — see Section 5                         |
+| Configuration drift   | Manual change applied to one instance only             | Next plan proposes a mysterious revert          | Encode the change in code or revert it deliberately                |
+| Snowflakes as code    | Folder copied per environment, then edited divergently | Fixes land in some copies and miss others       | One reusable module or stack, many parameterized instances         |
 
 Morris's FoodSpin example makes drift concrete. A staging workaround applied to unblock a deployment never gets reverted, so staging quietly becomes a different system from production. Automation that assumes identical environments now struggles everywhere, and the team stops trusting its own test environment.
 
