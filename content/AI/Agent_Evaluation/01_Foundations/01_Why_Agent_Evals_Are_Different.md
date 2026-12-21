@@ -39,14 +39,14 @@ Four forces separate agent evals from single-turn tests:
 - **Non-determinism.** The same task can pass on one run and fail on the next. A single trial is one sample, not a verdict; you need repeated trials to estimate a success rate.
 - **Policy loopholes.** An agent can satisfy the letters of a task while breaking its intent, or find a creative path that the eval designer never imagined.
 
-| Dimension | Single-turn LLM test | Multi-turn agent evaluation |
-| --- | --- | --- |
-| Input | One prompt | A task plus tools, policies, and an environment |
-| Turns | One response | Many turns of reasoning, tool calls, and observations |
-| State | Stateless | Mutates files, databases, tickets, or external systems |
-| Failure shape | One bad answer | Early mistakes compound into later steps |
-| Grading target | Response text | Final environment state plus transcript |
-| Variance | Low to moderate | High; requires multiple trials per task |
+| Dimension      | Single-turn LLM test | Multi-turn agent evaluation                            |
+| -------------- | -------------------- | ------------------------------------------------------ |
+| Input          | One prompt           | A task plus tools, policies, and an environment        |
+| Turns          | One response         | Many turns of reasoning, tool calls, and observations  |
+| State          | Stateless            | Mutates files, databases, tickets, or external systems |
+| Failure shape  | One bad answer       | Early mistakes compound into later steps               |
+| Grading target | Response text        | Final environment state plus transcript                |
+| Variance       | Low to moderate      | High; requires multiple trials per task                |
 
 ### Case study: the τ²-bench flight-booking loophole
 

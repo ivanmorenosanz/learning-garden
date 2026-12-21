@@ -1,0 +1,335 @@
+---
+tags:
+  - ai
+  - ai-engineering
+  - ai-from-scratch
+  - nlp
+  - tokenization
+  - word-embeddings
+  - sequence-models
+  - attention
+  - information-retrieval
+created: 2026-12-21
+updated: 2026-12-21
+source:
+  - https://github.com/rohitg00/ai-engineering-from-scratch
+  - "phases/05-nlp-foundations-to-advanced/01-text-processing/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/02-bag-of-words-tfidf/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/03-word-embeddings-word2vec/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/04-glove-fasttext-subword/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/08-cnns-rnns-for-text/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/09-sequence-to-sequence/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/10-attention-mechanism/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/14-information-retrieval-search/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/19-subword-tokenization/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/20-structured-outputs-constrained-decoding/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/22-embedding-models-deep-dive/code/main.py"
+  - "phases/05-nlp-foundations-to-advanced/23-chunking-strategies-rag/code/main.py"
+---
+
+# 03 — NLP, tokenization, and pre-transformer models
+
+> Up: [[AI/AI_From_Scratch/INDEX|AI Engineering from Scratch MOC]] · Theme: [[AI/AI_From_Scratch/INDEX#Theme 2 — Deep learning, vision, NLP, and speech|Theme 2 — Deep learning, vision, NLP, and speech]] · Prev: [[AI/AI_From_Scratch/02_Neural_Networks_And_Modalities/02_Computer_Vision_And_Audio_Foundations|02 — Computer vision and audio foundations]] · Next: [[AI/AI_From_Scratch/03_Transformers_Generative_And_RL/01_Transformers_Attention_And_Scaling|01 — Transformers, attention, and scaling]]
+
+**In one sentence:** Before transformers, language models learned to turn text into vectors: counts, static embeddings, recurrent hidden states, and attention-weighted context, and every one of those building blocks still sits inside modern LLM pipelines.
+
+**If you remember only one thing:** The representation determines what the model can see: bag-of-words sees term frequencies, static embeddings see distributional similarity, recurrent models see order, and attention sees every position at once.
+
+## Prerequisites
+
+- [[AI/AI_From_Scratch/02_Neural_Networks_And_Modalities/01_Deep_Learning_Core_And_Autograd|01 — Deep learning core and autograd]] for training loops, losses, and backpropagation.
+- [[AI/AI_From_Scratch/02_Neural_Networks_And_Modalities/02_Computer_Vision_And_Audio_Foundations|02 — Computer vision and audio foundations]] for sequence framing and representation intuition.
+- [[AI/AI_From_Scratch/01_Foundations/03_Classical_ML_And_Evaluation|03 — Classical ML and evaluation]] for precision, recall, and ranking metrics.
+- Helpful background: [[AI/RAG/02_Document_Parsing_Chunking_And_Contextual_Retrieval|RAG — document parsing, chunking, and contextual retrieval]] and [[AI/RAG/03_Vector_Embeddings_And_Similarity_Search|RAG — vector embeddings and similarity search]].
+
+## 1. Text processing and bag-of-words representations
+
+Language is raw text, and models need numbers. The first pipeline is always normalization: tokenize into words or punctuation, optionally stem or lemmatize, and build a vocabulary. Tokenization decides what counts as a unit. Stemming crudely chops endings; lemmatization uses part-of-speech context to map to a dictionary form. Summarizing a document as counts of vocabulary items gives a bag-of-words vector: simple, interpretable, and order-blind.
+
+`phases/05-nlp-foundations-to-advanced/01-text-processing/code/main.py` shows the preprocessing steps with `tokenize` using `WORD_RE`, `stem_step_1a`, `LEMMA_TABLE`, `lemmatize(word, pos)`, `preprocess(text, pos_tagger=None)`, and `demo_pos_tagger`. The demo shows a concrete difference: stemming "better" does not produce "good", while `lemmatize` with the `ADJ` tag maps `"better"` to `"good"`. That matters when downstream features should treat inflected forms as one concept.
+
+`phases/05-nlp-foundations-to-advanced/02-bag-of-words-tfidf/code/main.py` implements count vectors and TF-IDF: `tokenize`, `build_vocab`, `bag_of_words`, `document_frequency`, `inverse_document_frequency(df, n_docs)`, `tfidf`, `l2_normalize`, and `cosine_similarity`. The IDF formula is `log((n_docs + 1) / (df + 1)) + 1`, which dampens common terms and boosts rare terms. Term frequency is normalized by document length so long documents do not dominate, and `l2_normalize` makes cosine similarity stable across lengths.
+
+The trade-offs are sharp. Bag-of-words cannot tell "dog bites man" from "man bites dog", and TF-IDF cannot generalize to synonyms it never saw in the vocabulary.
+
+| Representation | Captures | Loses | Typical use |
+| --- | --- | --- | --- |
+| Bag-of-words | Term presence and counts | Word order, synonyms | Fast baselines, spam filters |
+| TF-IDF | Term importance across documents | Order, semantics | Search ranking, classification |
+| Static embeddings | Distributional similarity | Context-dependent meaning | Similarity, clustering |
+| Recurrent states | Order and context | Long-range fidelity | Sequence labeling, translation |
+| Attention | Direct token-to-token links | Quadratic cost | Transformers, modern NLP |
+
+**Bad:** remove stop words and lowercase blindly when the task depends on negation or casing; "not good" collapses into "good".
+
+**Good:** choose preprocessing per task, keep a validation slice, and compare TF-IDF against an embedding baseline before adding complexity.
+
+> [!question]- Think first: Why does `tfidf` normalize term frequency by document length before multiplying by IDF?
+> **Solution:** Longer documents naturally contain more term occurrences, so raw counts would make long documents seem more relevant. Length normalization turns the term value into a rate, and IDF then downweights terms that appear across many documents.
+
+## 2. Static embeddings: Word2Vec, GloVe, FastText, and subwords
+
+Static embeddings map each word to a dense vector learned from distribution: words that appear in similar contexts receive similar vectors. Word2Vec's skip-gram model predicts context words from a center word. Training with negative sampling replaces a full softmax over the vocabulary with a binary task: the true context word is a positive example, and a handful of randomly sampled words are negatives. This makes training cost proportional to the negative sample count, not vocabulary size.
+
+`phases/05-nlp-foundations-to-advanced/03-word-embeddings-word2vec/code/main.py` implements skip-gram with negative sampling: `tokenize`, `build_vocab`, `skipgram_pairs(docs, window=2)`, `init_embeddings(vocab_size, dim, seed)`, `sigmoid`, `train_pair(W, W_prime, c_idx, ctx_idx, neg_indices, lr)`, `train(docs, dim=16, window=2, k_neg=5, epochs=200, lr=0.05, seed=0)`, and `nearest`. `train_pair` computes `pos_err = sigmoid(v_c @ u_pos) - 1.0` and negative errors `sigmoid(u_negs @ v_c)`, then updates the center and context vectors. `nearest` uses L2-normalized vectors so the dot product is cosine similarity.
+
+GloVe approaches the same goal from co-occurrence counts: factorize a global word-word co-occurrence matrix so that dot products approximate log co-occurrence ratios. FastText goes further by representing a word as the sum of its character n-grams, which gives vectors for unseen words and handles morphology better. `phases/05-nlp-foundations-to-advanced/04-glove-fasttext-subword/code/main.py` demonstrates the subword and BPE mechanics with `char_ngrams(word, n_min=3, n_max=6)`, `learn_bpe(corpus, k_merges)`, and `apply_bpe(word, merges)`.
+
+**Limitation:** static embeddings assign one vector per word type, so "bank" in "river bank" and "bank account" gets the same representation. Contextual representations, first from recurrent models and then from transformers, solve this by computing vectors from the surrounding sequence.
+
+**Bad:** assume Word2Vec vectors are meaningful axis-aligned features; the dimensions are distributed, and cosine similarity is the intended comparison.
+
+**Good:** L2-normalize embeddings and compare vectors with cosine similarity; if morphology or unseen words matter, add character n-grams as FastText does.
+
+> [!warning] Production trap
+> A nearest-neighbor list can look convincing while still reflecting frequency and corpus bias. Words with similar surface contexts cluster even when they are conceptually unrelated, and dominant senses can push rare senses out of the neighborhood. Always inspect the retrieval corpus and evaluation examples, not just one famous analogy.
+
+## 3. Recurrent networks, sequence-to-sequence, and attention
+
+Recurrent networks process tokens one at a time while carrying a hidden state. That gives them order sensitivity, but the state must compress everything seen so far. Through many steps, repeated multiplication by the recurrent weight either decays signals toward zero or explodes them. `phases/05-nlp-foundations-to-advanced/08-cnns-rnns-for-text/code/main.py` makes the vanishing problem tangible with `vanishing_gradient_sim(seq_len, recurrent_weight=0.9)`, and also shows a convolutional alternative with `conv1d_over_embeddings(embeddings, filter_matrix, bias=0.0)` and `max_pool(values)`. Convolutions see fixed local windows in parallel; recurrence sees unbounded history serially; each trades parallelism for range.
+
+The sequence-to-sequence architecture couples an encoder that compresses the input into one context vector with a decoder that generates the output token by token. That fixed-size bottleneck fails as sequences grow. `phases/05-nlp-foundations-to-advanced/09-sequence-to-sequence/code/main.py` simulates this directly with `simulate_copy_accuracy(seq_len, context_dim=8, epochs=200, n_train=300, seed=0)`. Its encoder decays a fixed context vector at rate `0.85` per step, and the copy accuracy drops as `seq_len` grows because early tokens are forgotten.
+
+Attention removes the bottleneck by letting the decoder look at every encoder hidden state and assign a weight to each. The output context is a weighted sum of encoder states. There are two classic scoring functions:
+
+- **Luong dot attention** scores `dot(decoder_state, encoder_state)`, then softmaxes the scores and takes the weighted sum.
+- **Bahdanau additive attention** projects both states, sums them, applies `tanh`, and scores with a learned vector: `v_a^T tanh(W_a s + U_a h)`.
+
+`phases/05-nlp-foundations-to-advanced/10-attention-mechanism/code/main.py` implements both: `softmax(scores)`, `dot(a, b)`, `dot_attention(decoder_state, encoder_states)`, `matvec(M, v)`, `tanh_vec(v)`, and `additive_attention(decoder_state, encoder_states, W_a, U_a, v_a)`. Each returns the context vector and the attention weights, so you can print which encoder positions the decoder focused on. The repo's demo labels positions `"cat"`, `"sat"`, `"mat"` and shows how the weight distribution shifts when the decoder state moves closer to a different token.
+
+### Sequence-to-sequence with attention
+
+```mermaid
+flowchart LR
+    TOK["Source tokens"] --> ENC["Encoder hidden states h1..hn"]
+    TS["Decoder state s_t"] --> SCORE["Score each h_i (dot or additive)"]
+    ENC --> SCORE
+    SCORE --> SM["Softmax weights alpha_i"]
+    SM --> CTX["Context vector = sum alpha_i * h_i"]
+    ENC --> CTX
+    CTX --> DEC["Decoder step and next token"]
+    TS --> DEC
+```
+
+**Bad:** compress a 500-token paragraph into a single fixed vector and expect the decoder to reproduce every entity.
+
+**Good:** keep all encoder states and let attention choose which positions to read at each decoder step.
+
+> [!question]- Think first: Why is attention more parallelizable than recurrence during training?
+> **Solution:** A recurrent layer must compute state `t` after state `t-1`, so it is inherently sequential. Attention computes scores between all positions from independent projections in one matrix operation, so training can process the whole sequence simultaneously. That parallelism is what enables transformers to scale.
+
+## 4. Subword tokenization and constrained decoding
+
+Word-level vocabularies fail on unseen words and rare morphology; character-level vocabularies produce long sequences and lose word-level meaning. Subword tokenization sits between them. Byte Pair Encoding starts with characters (plus an end-of-word marker such as `</w>`) and repeatedly merges the most frequent adjacent pair into a new token. Frequent words become single tokens, rare words break into meaningful pieces, and every string remains representable.
+
+`phases/05-nlp-foundations-to-advanced/19-subword-tokenization/code/main.py` implements the full loop with `word_counts`, `init_vocab`, `pair_counts`, `merge_pair(vocab, pair)`, `train_bpe(text, num_merges)`, and `encode_bpe(word, merges)`. `train_bpe` counts pairs weighted by word frequency, records the best pair as a merge rule, rewrites the vocabulary, and repeats. `encode_bpe` applies the learned merges in order to a new word. The end-of-word marker is important: it distinguishes `"low"` at the end of a word from `"low"` as a prefix in `"lower"`.
+
+The same tokenization discipline matters at generation time. Structured outputs require the model to emit valid strings. Instead of hoping an unconstrained sampler produces a valid format, you can mask the logits at each step so only symbols that keep the string valid receive probability. `phases/05-nlp-foundations-to-advanced/20-structured-outputs-constrained-decoding/code/main.py` demonstrates this with a finite-state machine: `class PhoneFSM` defines `valid_next`, `transition`, and `is_accept`; `mask_logits(logits, valid_indices)` sets invalid token logits to `-inf`; `softmax` ignores `-inf`; `generate_constrained` samples only valid transitions; `generate_unconstrained` samples from all tokens for comparison. The phone-number pattern `^\d{3}-\d{3}-\d{4}$` becomes a 13-state automaton.
+
+**Bad:** ask a language model to produce JSON or a phone number and run regex validation after generation, retrying on failure.
+
+**Good:** precompute the set of valid next tokens from an FSM or grammar and mask logits before sampling, so every sample is valid by construction.
+
+> [!example] End-of-word markers in BPE
+> Without `</w>`, the merge table cannot tell whether a pair occurs at the end of a word or in the middle. Keeping a distinct boundary symbol lets the tokenizer learn morphology and sentence-level tokens separately, and it keeps detokenization unambiguous.
+
+The same boundary information carries over into generation-time constraints, where the valid next symbol depends on the current state.
+
+> [!question]- Think first: Why does BPE reduce unknown-word problems compared with a fixed word vocabulary?
+> **Solution:** BPE builds vocabulary from merged character pairs, so any unseen word can be decomposed into known subword units instead of falling back to a single unknown token. The cost is longer sequences for rare words, which is a controlled trade-off rather than a hard failure.
+
+## 5. Embedding models, chunking, and retrieval
+
+Modern embedding models extend static vectors to whole passages or queries. A dense embedding maps text to a fixed-length vector, and similarity search ranks by cosine or dot product. Matryoshka representations train the vector so that any prefix of its dimensions is still a useful embedding, which lets you trade storage for quality at query time by truncating. Sparse embeddings, such as learned term weights, are complementary: they reward exact term matches that dense models sometimes smear out.
+
+`phases/05-nlp-foundations-to-advanced/22-embedding-models-deep-dive/code/main.py` illustrates these ideas with small, inspectable implementations: `tokenize`, `hash_token(token, dim, seed=0)`, `hash_embed(text, dim=256)`, `cosine`, `truncate_matryoshka(vec, new_dim)`, `rank(corpus_embs, query_emb)`, `sparse_embed`, `sparse_score(q_sparse, d_sparse)`, and `rrf_fuse(rankings, k=60)`. `truncate_matryoshka` slices to `new_dim` and renormalizes, so you can quantify how much retrieval quality survives truncation. `rrf_fuse` combines multiple rankers by summing `1 / (k + rank + 1)`.
+
+Chunking is not a preprocessing detail; it determines what can be retrieved. Chunks that are too large dilute the signal; chunks that are too small lose context.
+
+`phases/05-nlp-foundations-to-advanced/23-chunking-strategies-rag/code/main.py` implements a family of strategies: `chunk_fixed(text, size, overlap=0)`, `chunk_recursive(text, size, seps=("\n\n", "\n", ". ", " "))`, `chunk_sentence(text, sentences_per_chunk=3)`, `chunk_semantic(text, threshold=0.3, min_chars=40)`, and `chunk_parent_child(text, parent_size=800, child_size=200)`. `chunk_recursive` tries paragraph, line, sentence, then word separators, merging parts until the size budget is reached. `chunk_semantic` uses sentence embeddings and splits when adjacent cosine similarity drops below a threshold.
+
+`chunk_parent_child` indexes small child chunks for matching but retrieves the parent for context. `retrieve_recall(chunks, query, gold_substrings, top_k=3)` measures whether the gold answer appears in the top results.
+
+Lexical search still matters. BM25 scores documents for a query using term frequency saturation and length normalization: `phases/05-nlp-foundations-to-advanced/14-information-retrieval-search/code/main.py` defines `class BM25(corpus, k1=1.5, b=0.75)` with `idf(term)`, `score(query, doc_idx)`, and `rank(query, top_k=10)`, plus `reciprocal_rank_fusion(rankings, k=60)` and `fake_dense_rank(query, corpus, top_k=5)`. The `score` method uses `idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * dl / avg_dl))`. Hybrid retrieval fuses BM25 and dense rankings with reciprocal rank fusion, which is the same idea as the `rrf_fuse` helper in the embedding lesson.
+
+### Retrieval pipeline from text to ranked chunks
+
+```mermaid
+flowchart TD
+    DOC["Documents"] --> CHUNK["Chunker (fixed, recursive, semantic, parent-child)"]
+    CHUNK --> DENSE["Dense embeddings (hash_embed or trained encoder)"]
+    CHUNK --> SPARSE["Sparse or BM25 index"]
+    Q["Query"] --> QD["Query embedding"]
+    Q --> QS["Query terms"]
+    QD --> DS["Dense ranking"]
+    QS --> SS["BM25 ranking"]
+    DENSE --> DS
+    SPARSE --> SS
+    DS --> RRF["Reciprocal rank fusion (k=60)"]
+    SS --> RRF
+    RRF --> TOP["Top-k chunks for the generator"]
+```
+
+| Component | Function in repo | Trade-off |
+| --- | --- | --- |
+| Fixed chunking | `chunk_fixed` | Simple and deterministic, may cut sentences |
+| Recursive chunking | `chunk_recursive` | Respects structure, separator order matters |
+| Semantic chunking | `chunk_semantic` | Coherent topics, needs embeddings and tuning |
+| Parent-child | `chunk_parent_child` | Good retrieval precision and context, more storage |
+| BM25 | `BM25.score` | Strong exact-term recall, no synonym understanding |
+| Dense retrieval | `hash_embed` demo | Handles paraphrase, weaker on rare identifiers |
+| Fusion | `reciprocal_rank_fusion` | Robust across rankers, needs per-ranker tuning |
+
+**Bad:** embed whole 20-page documents as single chunks and retrieve top one; the matching sentence is drowned out by surrounding text.
+
+**Good:** chunk on structure, index both lexical and dense signals, and fuse rankings before passing context to a model.
+
+> [!tip] Expert corner
+> Reciprocal rank fusion needs no score calibration because it only uses rank positions. That is why it works when BM25 scores and cosine similarities live on completely different scales. The constant `k=60` damps the influence of top ranks; smaller `k` makes the top rank dominate more aggressively.
+
+Fusion is a general pattern for combining retrievers, and the same rank-based logic appears in `rrf_fuse` in the embedding lesson and in `reciprocal_rank_fusion` in the BM25 lesson.
+
+> [!question]- Think first: When would BM25 beat a dense embedding model, and why fuse them?
+> **Solution:** BM25 excels on exact rare terms such as error codes, product IDs, or proper names that an embedding model may blur into a general topic. Dense retrieval handles paraphrase and semantics. Fusing both rankings keeps exact-match precision while preserving semantic recall.
+
+## 6. Repo runbook: run and modify the NLP labs
+
+Run each lesson from the repository root. The early text lessons are pure Python; Word2Vec and later lessons use NumPy, and some neural lessons use PyTorch.
+
+```bash
+# Text processing and classical representations
+python3 phases/05-nlp-foundations-to-advanced/01-text-processing/code/main.py
+python3 phases/05-nlp-foundations-to-advanced/02-bag-of-words-tfidf/code/main.py
+
+# Static embeddings and subwords
+python3 phases/05-nlp-foundations-to-advanced/03-word-embeddings-word2vec/code/main.py
+python3 phases/05-nlp-foundations-to-advanced/04-glove-fasttext-subword/code/main.py
+
+# Recurrence, seq2seq, and attention
+python3 phases/05-nlp-foundations-to-advanced/08-cnns-rnns-for-text/code/main.py
+python3 phases/05-nlp-foundations-to-advanced/09-sequence-to-sequence/code/main.py
+python3 phases/05-nlp-foundations-to-advanced/10-attention-mechanism/code/main.py
+
+# Retrieval, tokenization, constrained decoding, embeddings, chunking
+python3 phases/05-nlp-foundations-to-advanced/14-information-retrieval-search/code/main.py
+python3 phases/05-nlp-foundations-to-advanced/19-subword-tokenization/code/main.py
+python3 phases/05-nlp-foundations-to-advanced/20-structured-outputs-constrained-decoding/code/main.py
+python3 phases/05-nlp-foundations-to-advanced/22-embedding-models-deep-dive/code/main.py
+python3 phases/05-nlp-foundations-to-advanced/23-chunking-strategies-rag/code/main.py
+```
+
+To modify behavior with a clear signal: change `window` or `k_neg` in `train` inside `03-word-embeddings-word2vec/code/main.py` and inspect `nearest` results; raise `num_merges` in `train_bpe` inside `19-subword-tokenization/code/main.py` and watch vocabulary growth slow; change `threshold` or `min_chars` in `chunk_semantic` inside `23-chunking-strategies-rag/code/main.py` and compare chunk count and `retrieve_recall`; change `k1` and `b` in `BM25` inside `14-information-retrieval-search/code/main.py` and observe how ranking shifts.
+
+| File | What it demonstrates | Primary symbols |
+| --- | --- | --- |
+| `phases/05-nlp-foundations-to-advanced/01-text-processing/code/main.py` | Tokenization, stemming, lemmatization | `tokenize`, `stem_step_1a`, `lemmatize`, `preprocess` |
+| `phases/05-nlp-foundations-to-advanced/02-bag-of-words-tfidf/code/main.py` | Sparse count and TF-IDF vectors | `bag_of_words`, `tfidf`, `cosine_similarity` |
+| `phases/05-nlp-foundations-to-advanced/03-word-embeddings-word2vec/code/main.py` | Skip-gram with negative sampling | `skipgram_pairs`, `train_pair`, `nearest` |
+| `phases/05-nlp-foundations-to-advanced/09-sequence-to-sequence/code/main.py` | Fixed-context bottleneck | `simulate_copy_accuracy` |
+| `phases/05-nlp-foundations-to-advanced/10-attention-mechanism/code/main.py` | Dot and additive attention | `dot_attention`, `additive_attention` |
+| `phases/05-nlp-foundations-to-advanced/19-subword-tokenization/code/main.py` | BPE training and encoding | `train_bpe`, `encode_bpe` |
+| `phases/05-nlp-foundations-to-advanced/20-structured-outputs-constrained-decoding/code/main.py` | Grammar-constrained sampling | `PhoneFSM`, `mask_logits`, `generate_constrained` |
+| `phases/05-nlp-foundations-to-advanced/14-information-retrieval-search/code/main.py` | Lexical ranking and fusion | `BM25`, `reciprocal_rank_fusion` |
+| `phases/05-nlp-foundations-to-advanced/23-chunking-strategies-rag/code/main.py` | Chunking and recall | `chunk_recursive`, `chunk_parent_child`, `retrieve_recall` |
+
+## Key takeaways
+
+- Tokenization and normalization define the vocabulary; stemming and lemmatization reduce morphology, and bag-of-words loses word order by design.
+- TF-IDF downweights common terms and normalizes document length; it is a strong sparse baseline for search and classification.
+- Word2Vec skip-gram with negative sampling learns dense vectors from local context, and cosine similarity is the natural comparison.
+- Recurrent models encode order but suffer from vanishing or exploding gradients; fixed-context seq2seq fails as sequence length grows.
+- Attention lets the decoder weight every encoder state, removing the fixed-vector bottleneck and enabling parallel computation.
+- BPE builds a subword vocabulary by merging frequent adjacent symbols and keeps unseen words representable.
+- Constrained decoding masks invalid token logits with an FSM or grammar, making structured outputs valid by construction.
+- Chunking, dense embeddings, sparse or BM25 retrieval, and reciprocal rank fusion form the retrieval pipeline that powers RAG systems.
+
+## Chapter exam
+
+Pass bar: score at least 6 of 8 before moving on, and mark any misses against [[AI/AI_From_Scratch/00_Study_Plan|00_Study_Plan]]. Answer each question before opening the solution.
+
+### Question 1
+
+Why does `preprocess` in `phases/05-nlp-foundations-to-advanced/01-text-processing/code/main.py` produce different outputs for `"better"` under stemming and lemmatization?
+
+> [!success]- Show solution
+> **Answer:** `stem_step_1a` only applies simple suffix rules and leaves `"better"` unchanged, while `lemmatize("better", "ADJ")` looks up `("better", "ADJ")` in `LEMMA_TABLE` and returns `"good"`. Lemmatization uses part-of-speech and a dictionary form; stemming is a cheaper morphological heuristic.
+>
+> **Why:** Choosing between them is a trade-off between linguistic accuracy and simplicity, and it changes which words share a feature.
+
+### Question 2
+
+In `tfidf`, why does the formula use `log((n_docs + 1) / (df + 1)) + 1` instead of plain `log(n_docs / df)`?
+
+> [!success]- Show solution
+> **Answer:** The `+1` terms avoid division by zero when a term appears in zero documents and make the IDF strictly positive for all terms, including the most common one. This keeps term weights usable and prevents total suppression of frequent terms.
+>
+> **Why:** Smoothing formulas protect against edge cases and produce well-behaved weights without special-case branches.
+
+### Question 3
+
+Explain how negative sampling in `train_pair` changes the cost of training Word2Vec compared with a full softmax over the vocabulary.
+
+> [!success]- Show solution
+> **Answer:** A full softmax requires a dot product and normalization over every vocabulary word for every training pair. Negative sampling instead computes the dot product for the positive context and `k_neg` random negatives, turning the task into `k_neg + 1` binary sigmoid classifications. Cost scales with `k_neg`, not the vocabulary size.
+>
+> **Why:** Vocabulary sizes are large, so replacing dense normalization with sampled negatives makes skip-gram training practical.
+
+### Question 4
+
+Why does the simulated encoder in `phases/05-nlp-foundations-to-advanced/09-sequence-to-sequence/code/main.py` lose accuracy as `seq_len` increases, and how does attention fix that failure mode?
+
+> [!success]- Show solution
+> **Answer:** The encoder compresses the whole sequence into one fixed-size context vector and decays state at rate `0.85` per token, so early tokens fade. Attention keeps all encoder hidden states and lets the decoder weight each position at each step, so long-distance information does not need to survive in a single vector.
+>
+> **Why:** A fixed-capacity bottleneck cannot preserve arbitrarily long inputs; attention turns compression into selective retrieval.
+
+### Question 5
+
+In `phases/05-nlp-foundations-to-advanced/19-subword-tokenization/code/main.py`, why does `init_vocab` append `"</w>"` to every word, and what breaks if it is removed?
+
+> [!success]- Show solution
+> **Answer:** `"</w>"` marks the end of a word so merges and encodings distinguish word-final substrings from the same characters appearing mid-word. Without it, `encode_bpe` cannot tell where a token ends, so the same character pair at a word boundary and in the middle would share merge rules, producing ambiguous tokens and worse morphology.
+>
+> **Why:** Boundary markers carry structural information that the merge algorithm otherwise cannot observe.
+
+### Question 6
+
+Why does `mask_logits` in `phases/05-nlp-foundations-to-advanced/20-structured-outputs-constrained-decoding/code/main.py` set invalid entries to `-inf` rather than `0`?
+
+> [!success]- Show solution
+> **Answer:** `softmax` exponentiates logits, so setting invalid logits to `0` would leave them on the same scale as valid logits and give them nonzero probability. Setting them to `-inf` makes `exp(-inf)` equal zero, so invalid tokens receive zero probability and only valid transitions are sampled.
+>
+> **Why:** The masking happens in logit space before normalization; `-inf` is the additive identity for forbidden outcomes.
+
+### Question 7
+
+When would a hybrid retriever using `BM25` and dense rankings beat either alone, and why does `reciprocal_rank_fusion` work without calibrating scores?
+
+> [!success]- Show solution
+> **Answer:** BM25 wins on exact rare terms such as identifiers and error codes, while dense retrieval wins on paraphrase and semantic similarity. Fusing both covers both query types. RRF uses only each document's rank position (`1 / (k + rank + 1)`), so it never compares BM25 scores to cosine similarities on incompatible scales.
+>
+> **Why:** Rank fusion is robust to arbitrary per-ranker score distributions and requires no score normalization.
+
+### Question 8
+
+You truncate a Matryoshka embedding with `truncate_matryoshka(vec, new_dim)` in `phases/05-nlp-foundations-to-advanced/22-embedding-models-deep-dive/code/main.py`. Why does the function renormalize after slicing, and what should you check before using a smaller dimension in production?
+
+> [!success]- Show solution
+> **Answer:** Slicing drops vector components, which changes the vector's norm and therefore changes dot-product and cosine scales. Renormalizing restores unit length so similarity comparisons remain consistent. Before production, evaluate retrieval quality (recall and ranking metrics) at the smaller dimension on a representative query set, because Matryoshka training makes truncation usable but not lossless.
+>
+> **Why:** Dimension reduction trades storage and latency for accuracy; only an evaluation on real queries tells you whether that trade-off is acceptable.
+
+## Build and experiment task
+
+Goal: build a small end-to-end retrieval experiment over the repo's chunking and ranking code, and measure the effect of one design choice.
+
+1. Run `python3 phases/05-nlp-foundations-to-advanced/02-bag-of-words-tfidf/code/main.py` and note the cosine similarity order of the sample documents.
+2. Read `phases/05-nlp-foundations-to-advanced/23-chunking-strategies-rag/code/main.py` and reuse `chunk_recursive`, `chunk_parent_child`, `hash_embed`, `cosine`, and `retrieve_recall` in a temporary script on a longer multi-paragraph document you write yourself.
+3. Also copy `BM25` and `reciprocal_rank_fusion` from `phases/05-nlp-foundations-to-advanced/14-information-retrieval-search/code/main.py`.
+4. For five test queries with known gold substrings, measure `retrieve_recall` for three configurations: dense only, BM25 only, and reciprocal rank fusion of the two rankings.
+5. Then repeat with `chunk_fixed` versus `chunk_recursive` at the same approximate chunk size, and record which strategy returns the gold answer more often.
+6. Finally, run `python3 phases/05-nlp-foundations-to-advanced/19-subword-tokenization/code/main.py` and then increase `num_merges` in a copy of `train_bpe`; record how vocabulary size and token length change.
+
+**Verification criteria:** your temporary experiment runs without errors, you report recall@3 for dense, BM25, and fused retrieval on the same query set, and you can explain one query where fusion beat both individual rankers and one where chunking choice changed the result.
+
+**Next chapter:** [[AI/AI_From_Scratch/03_Transformers_Generative_And_RL/01_Transformers_Attention_And_Scaling|01 — Transformers, attention, and scaling]]

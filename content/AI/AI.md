@@ -11,6 +11,7 @@ source:
   - https://modelcontextprotocol.io/docs/getting-started/intro
   - https://blog.cloudflare.com/code-mode/
   - https://grok.com/news/reinvent-the-sdlc-around-superintelligence
+  - https://github.com/rohitg00/ai-engineering-from-scratch
 ---
 
 # Artificial Intelligence (AI Engineering)
@@ -27,7 +28,7 @@ A raw Large Language Model (LLM) is a **stateless text predictor** whose built-i
 
 ```mermaid
 flowchart TB
-    U[User Request + Identity / ACLs] --> ORCH
+    U["User Request + Identity / ACLs"] --> ORCH
 
     subgraph Layer3["3. Orchestration Layer (Workflows & Agents)"]
         ORCH["Host Application / Agent Loop<br/>Routing · Planning · Guardrails · Memory · Evals"]
@@ -82,6 +83,7 @@ flowchart TB
 | Recall decisions, root causes, and prior fixes across fresh sessions | **[[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps\|Persistent Memory (SQLite FTS5 episodic memory)]]** | Re-sending stale chat history or an always-loaded `MEMORY.md` |
 | Know which notes/files depend on an item before renaming or changing it | **[[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps\|Wikilink Graph + AST Repo-Map]]** | Blind `glob → grep → full read` sweeps across the whole vault or repo |
 | Prove an agent works reliably before shipping prompt, tool, or model changes | **[[AI/Agent_Evaluation/Agent_Evaluation\|Agent Evaluation Suite (Outcome Graders + pass^k + CI Gates)]]** | Manual vibe checks or single-trial spot tests |
+| Learn how model internals, retrieval pipelines, and agent runtimes actually work by building the small version yourself | **[[AI/AI_From_Scratch/INDEX\|AI Engineering from Scratch (20-phase deep-dive track)]]** | Treating framework calls as magic and guessing when a loss or tool loop breaks |
 
 ---
 
@@ -151,3 +153,19 @@ Start at **[[AI/Agent_Evaluation/Agent_Evaluation|AI Agent Evaluation Mastery Co
 | 15 | [[AI/Agent_Evaluation/05_Practice_And_Reference/02_Cheat_Sheet_And_Decision_Matrix\|15 — Cheat sheet and decision matrix]] | 10 min | Reference all formulas, Three Gulfs/judge-split/tool-heatmap/cascade matrices, framework selectors, and a 16-symptom troubleshooting guide |
 | 16 | [[AI/Agent_Evaluation/05_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|16 — Practice exam (35 Q) and objective map]] | 60 min | Test mastery across 35 closed-book production scenarios with hidden solutions and a full 13-chapter/7-lab objective coverage map |
 | 17 | [[AI/Agent_Evaluation/05_Practice_And_Reference/04_Glossary\|17 — Agent evaluation glossary (A–Z)]] | 10 min | Look up 105 core agent-evaluation terms linked back to their defining chapters |
+
+### Track 4 — AI Engineering from Scratch (Full 20-Phase Deep-Dive & Code Walkthrough)
+
+Start at **[[AI/AI_From_Scratch/INDEX|AI Engineering from Scratch — master map of content]]** (or open the **[[AI/AI_From_Scratch/00_Study_Plan|12-day study plan]]**):
+
+| # | Note | Time | You will be able to… |
+|---|---|---|---|
+| 0 | [[AI/AI_From_Scratch/INDEX\|INDEX — Master map of content]] | 10 min | Navigate the 20-phase repo, seven themes, three suggested routes, and three flagship staged projects |
+| 0.1 | [[AI/AI_From_Scratch/00_Study_Plan\|00 — Study plan (12 daily skills)]] | 10 min | Follow a 12-day skill ladder covering all seven themes and three flagship projects, with cold drills, solo pass checks, AI tutor prompts, and a D+1/D+3/D+7/D+16 tracker |
+| 1 | [[AI/AI_From_Scratch/INDEX#Theme 1 — Foundations: setup, math, and classical ML\|Theme 1 — Foundations: setup, math, and classical ML]] | 3–5 h | Clone the repo, run the preflight, build math and autograd intuition, and evaluate classical ML models with cross-validation |
+| 2 | [[AI/AI_From_Scratch/INDEX#Theme 2 — Deep learning, vision, NLP, and speech\|Theme 2 — Deep learning, vision, NLP, and speech]] | 6–10 h | Build backprop and a mini framework, then apply convolutions, CNNs, ViT, NLP tokenization, and audio pipelines |
+| 3 | [[AI/AI_From_Scratch/INDEX#Theme 3 — Transformers, generative models, and reinforcement learning\|Theme 3 — Transformers, generative models, and reinforcement learning]] | 6–10 h | Implement attention, positional encoding, KV cache, generative models, and the RL stack behind RLHF and post-training |
+| 4 | [[AI/AI_From_Scratch/INDEX#Theme 4 — LLMs from scratch, LLM engineering, and multimodal AI\|Theme 4 — LLMs from scratch, LLM engineering, and multimodal AI]] | 8–12 h | Build a mini GPT, apply SFT/RLHF/DPO and quantization, ship RAG and LoRA, and explain multimodal models and VLMs |
+| 5 | [[AI/AI_From_Scratch/INDEX#Theme 5 — Tools, protocols, agent engineering, and multi-agent systems\|Theme 5 — Tools, protocols, agent engineering, and multi-agent systems]] | 10–14 h | Build MCP servers/clients and A2A flows, ship agent memory and workbenches, and reason about autonomous and multi-agent systems |
+| 6 | [[AI/AI_From_Scratch/INDEX#Theme 6 — Production infrastructure, safety, and alignment\|Theme 6 — Production infrastructure, safety, and alignment]] | 6–10 h | Explain vLLM/SGLang serving, latency and cost metrics, canary rollout, red-teaming, alignment, and governance gates |
+| 7 | [[AI/AI_From_Scratch/INDEX#Theme 7 — Flagship projects, capstones, and reference\|Theme 7 — Flagship projects, capstones, and reference]] | 8–12 h | Complete the Retrieval Evaluation Lab, Agent Trace Debugger, and Tool Call Firewall stage by stage with `scripts/project_test.py`, and select among capstones and reference tables |
