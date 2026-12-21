@@ -1,7 +1,7 @@
 ---
 tags: [ai, agents, workflows, tool-use, memory, learning]
 created: 2026-10-24
-updated: 2026-12-17
+updated: 2026-12-21
 source:
   - https://www.anthropic.com/research/building-effective-agents
   - https://www.anthropic.com/engineering/building-agents-with-the-claude-agent-sdk
@@ -12,7 +12,7 @@ source:
 
 # AI Agents & Agentic Workflows
 
-> Up: [[AI/AI|AI index]] · Related track: [[AI/RAG/RAG|RAG & Embeddings]]
+> Up: [[AI/AI|AI index]] · Related tracks: [[AI/RAG/RAG|RAG & Embeddings]] · [[AI/Agent_Evaluation/Agent_Evaluation|Agent Evaluation]]
 
 > [!summary] Core definition
 > An **augmented LLM** is a language model equipped with **retrieval** ([[AI/RAG/RAG|RAG]]), **tools** (functions it can ask the runtime to execute), and **memory** (state across turns).
@@ -202,4 +202,4 @@ flowchart TB
 - [Anthropic — Harness Design for Long-Running Application Development](https://www.anthropic.com/research/harness-design-long-running-apps)
 - [Model Context Protocol — Introduction](https://modelcontextprotocol.io/docs/getting-started/intro)
 
-Related: [[AI/AI|AI index]] · [[AI/RAG/RAG|RAG & Embeddings]]
+Related: [[AI/AI|AI index]] · [[AI/RAG/RAG|RAG & Embeddings]] · [[AI/Agent_Evaluation/Agent_Evaluation|AI Agent Evaluation Mastery Course]]

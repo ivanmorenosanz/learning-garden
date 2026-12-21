@@ -1,7 +1,7 @@
 ---
 tags: [ai, platform, llm-api, prompts, oauth, caching, routing, observability, learning]
 created: 2026-10-30
-updated: 2026-12-17
+updated: 2026-12-21
 source:
   - https://platform.openai.com/docs/api-reference/chat
   - https://docs.anthropic.com/en/api/messages
@@ -76,3 +76,4 @@ flowchart TB
 
 - **Knowledge grounding:** [[AI/RAG/RAG|RAG & Embeddings]] — chunking, Contextual Retrieval, embeddings math, hybrid search, RRF, reranking, RAGAS, OWASP.
 - **Reasoning & tools:** [[AI/Agents/Agents|AI Agents]] — workflows vs. agents, tool design (ACI), memory, MCP, Code Mode.
+- **Testing & reliability:** [[AI/Agent_Evaluation/Agent_Evaluation|AI Agent Evaluation]] — error analysis, deterministic and LLM-as-a-judge graders, `pass@k`/`pass^k` statistics, isolated harnesses, CI/CD gates, and red-teaming.

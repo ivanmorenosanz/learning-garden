@@ -2,7 +2,7 @@
 title: Learning Hub
 tags: [learning, hub, index]
 created: 2026-10-29
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 
 # Learning Hub — Environment-Neutral Product Theory & Study Tracks
@@ -18,7 +18,7 @@ updated: 2026-12-17
 ```mermaid
 flowchart TB
     L["Learning/ (Theory Root)"]
-    L --> AI["1. AI Engineering<br/>Platform · RAG · Embeddings · Agents · MCP · Code Mode"]
+    L --> AI["1. AI Engineering<br/>Platform · RAG · Embeddings · Agents · MCP · Code Mode · Agent Evals"]
     L --> CTX["2. Citrix & VDI<br/>Citrix Cloud · CCC · PVS · Seamless · FAS · LAS"]
     L --> MS["3. Microsoft & Cloud<br/>AD · Azure (AZ-104 & AVD) · FSLogix · AppLocker · App-V · VDI Internals · Power BI"]
     L --> IAC["4. DevOps, IaC & VCS<br/>Git · Terraform (Azure) · GitHub Actions/OIDC · Packer · Ansible"]
@@ -37,6 +37,7 @@ flowchart TB
   - **[[AI/Platform/Platform|AI Platform Engineering (Notes 01–06)]]** — LLM APIs & model selection, system-prompt architecture, identity/roles/OAuth, prompt caching & model routing, guardrails & safety, and observability & continual evaluation.
   - **[[AI/RAG/RAG|RAG & Embeddings Track (Notes 01–06)]]** — Document parsing, structure-aware & parent-child chunking, Anthropic's Contextual Retrieval, vector embeddings math (Cosine, Dot Product, L2, Matryoshka), HNSW & quantization, Hybrid Search (BM25 + Dense + RRF), Cross-Encoder reranking, RAGAS evaluation, OWASP LLM01/LLM08 security, and a 12-symptom troubleshooting cheat sheet.
   - **[[AI/Agents/Agents|AI Agents, MCP & Code Mode Track]]** — Deterministic workflows vs. autonomous ReAct agents, ACI tool design, agent memory (compaction, context resets, subagents), **[[AI/Agents/MCP|MCP (Model Context Protocol)]]**, **[[AI/Agents/Cloudflare Code Mode|Cloudflare Code Mode]]**, **[[AI/Agents/Code Mode vs MCP|Code Mode vs MCP]]**, and **[[AI/Agents/Agentic SDLC|Agentic SDLC]]**.
+  - **[[AI/Agent_Evaluation/Agent_Evaluation|AI Agent Evaluation Mastery Course (5 Themes, 16 Notes)]]** — Production-grade agent evaluation course grounded in Anthropic's *Demystifying Evals for AI Agents*, error analysis (open/axial coding), deterministic & outcome graders, calibrated LLM-as-a-judge (Cohen's κ & Rogan-Gladen), `pass@k` vs. `pass^k` & Wilson CIs, coding/conversational/research/computer-use benchmarks (SWE-bench, τ²-bench, BrowseComp, WebArena, OSWorld), isolated eval harnesses & frameworks, Swiss Cheese CI/CD & saturation, adversarial red-teaming, 12-day study plan, 5 runnable Python/pytest labs, cheat sheet, 25-question practice exam, and A–Z glossary.
 
 ---
 
@@ -125,3 +126,4 @@ flowchart TB
 - **10/12/2026:** Expanded from-scratch theory for AVD, BI reporting & VDI operations: added **AVD Chapters 04–07** (Reverse Connect/Shortpath/Private Link, Scaling Plans & Teams, FSLogix/Provisioned v2/Entra Kerberos/OneDrive KFM, Confidential VMs & HSM CMK), **Terraform Chapter 11** (`azurerm` Blob state & layered landing zones), **AD Chapter 08** (`GC://`, LDAP range paging & Task Scheduler `S4U`), and three new tracks (**`Learning/DevOps/`** covering GitHub Actions/OIDC, Packer Image Factory & Ansible for Windows; **`Learning/Microsoft/PowerBI/`** covering Star Schema/DAX/Dynamic RLS/PBIP; and **`Learning/Microsoft/Windows_VDI_Internals/`** covering MDE sealing, UEFI Secure Boot CA 2023 & WinRM parallel remoting).
 - **15/12/2026:** Added track **9. Linux & Self-Hosting** (`Learning/Self-Hosting/`, Notes 01–06); rewrote **Terraform** from scratch as a 15-chapter Azure-first book synthesized from 6 books + Terraform 1.10–1.12 / `azurerm` 4.x / OpenTofu; consolidated the `Learning/` hierarchy by moving `Terraform/` and `Git/` into `Learning/DevOps/`, adding missing domain hubs (`Core Knowledge.md`, `Monitoring.md`, `Networking.md`, `Microsoft/Azure/Azure.md`), and indexing `Learning/AI/Platform/` in this hub.
 - **16/12/2026:** Rebuilt `Learning/DevOps/Terraform/` into an AZ-104-style 8-theme, 33-note Azure-first mastery vault (12,000+ lines synthesized from all 6 books, with 10-week study plan, 8 hands-on Azure labs, CLI/HCL cheat sheet, 30-question practice exam + objective map, and A–Z glossary), verified end-to-end by independent copy-editing and technical verification worker bots.
+- **21/12/2026:** Added **AI Agent Evaluation Mastery Course** (`Learning/AI/Agent_Evaluation/`, 5 themes, 16 notes): 12-day study plan, foundations & error analysis, deterministic/outcome & calibrated LLM-as-a-judge grading, `pass@k`/`pass^k`/Wilson statistics, coding/conversational/research/computer-use benchmarks, isolated harnesses & frameworks, CI/CD Swiss Cheese defense & saturation, safety/red-team evals, 5 runnable Python/pytest labs, desk cheat sheet, 25-question practice exam, and A–Z glossary.

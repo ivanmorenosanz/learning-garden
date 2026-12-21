@@ -1,7 +1,7 @@
 ---
 tags: [ai, rag, evaluation, ragas, security, owasp, acl, learning]
 created: 2026-10-28
-updated: 2026-12-17
+updated: 2026-12-21
 source:
   - https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/
   - https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-llm-evaluation-phase
@@ -136,4 +136,4 @@ Research shows that dense embedding vectors $\mathbf{v} \in \mathbb{R}^d$ are **
 - [OWASP Top 10 for LLM Applications 2025 (LLM01 & LLM08)](https://genai.owasp.org/llm-top-10/)
 - [OWASP — RAG Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/RAG_Security_Cheat_Sheet.html)
 
-Next: [[AI/RAG/06_Cheat_Sheet_And_Troubleshooting|06 — Cheat sheet and troubleshooting]]
+Next: [[AI/RAG/06_Cheat_Sheet_And_Troubleshooting|06 — Cheat sheet and troubleshooting]] · Related deep dive: [[AI/Agent_Evaluation/Agent_Evaluation|AI Agent Evaluation Mastery Course]] (multi-turn tool/outcome grading beyond RAGAS)

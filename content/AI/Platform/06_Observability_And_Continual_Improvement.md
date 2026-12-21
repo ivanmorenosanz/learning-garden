@@ -1,7 +1,7 @@
 ---
 tags: [ai, observability, opentelemetry, langfuse, evaluation, metrics, learning]
 created: 2026-10-30
-updated: 2026-12-17
+updated: 2026-12-21
 source:
   - https://opentelemetry.io/docs/specs/semconv/gen-ai/
   - https://langfuse.com/docs/observability/data-model
@@ -124,6 +124,9 @@ flowchart LR
 - **Online:** score a sample of live traces with reference-free judges (faithfulness, answer relevancy), plus user feedback.
 - **Capability vs. regression suites** (Anthropic): regression must stay ~100%; capability evals are the hill you climb.
 - **Promote failures into the dataset:** every thumbs-down or bad trace becomes a new golden case.
+
+> [!tip] Deep dive: full AI Agent Evaluation mastery course
+> For a complete production track on evaluating multi-turn, tool-using agents — error analysis, deterministic and outcome graders, calibrated LLM-as-a-judge (Cohen's κ and Rogan-Gladen correction), `pass@k` vs. `pass^k`, isolated harnesses, CI/CD Swiss Cheese gates, and red-teaming — see **[[AI/Agent_Evaluation/Agent_Evaluation|AI Agent Evaluation Mastery Course]]**.
 
 ---
 

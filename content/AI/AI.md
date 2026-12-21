@@ -1,9 +1,10 @@
 ---
-tags: [ai, llm, rag, agents, mcp, platform, learning]
+tags: [ai, llm, rag, agents, mcp, platform, evals, learning]
 created: 2026-10-24
-updated: 2026-12-17
+updated: 2026-12-21
 source:
   - https://www.anthropic.com/research/building-effective-agents
+  - https://www.anthropic.com/research/demystifying-evals-for-ai-agents
   - https://www.anthropic.com/research/contextual-retrieval
   - https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-solution-design-and-evaluation-guide
   - https://modelcontextprotocol.io/docs/getting-started/intro
@@ -79,6 +80,7 @@ flowchart TB
 | Prove who the user is and what they may see | **[[AI/Platform/03_Identity_Roles_And_OAuth\|OAuth + RBAC + ACL filters]]** | Trusting the system prompt for authorization |
 | Recall decisions, root causes, and prior fixes across fresh sessions | **[[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps\|Persistent Memory (SQLite FTS5 episodic memory)]]** | Re-sending stale chat history or an always-loaded `MEMORY.md` |
 | Know which notes/files depend on an item before renaming or changing it | **[[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps\|Wikilink Graph + AST Repo-Map]]** | Blind `glob → grep → full read` sweeps across the whole vault or repo |
+| Prove an agent works reliably before shipping prompt, tool, or model changes | **[[AI/Agent_Evaluation/Agent_Evaluation\|Agent Evaluation Suite (Outcome Graders + pass^k + CI Gates)]]** | Manual vibe checks or single-trial spot tests |
 
 ---
 
@@ -123,3 +125,25 @@ Start at **[[AI/Agents/Agents|AI Agents Index]]**:
 | 5 | [[AI/Agents/Agentic SDLC\|Agentic SDLC]] | 20 min | Redesign an SDLC around coding agents: codebase as memory, verification CLIs & evidence artifacts, formal verification (TLA+/Kani/Lean), the Inverted Pyramid of Constraints, rule ablation, rollout phases, use cases, and cost/ROI math |
 | 6 | [[AI/Agents/Context Engineering and Token Economics\|Context Engineering and Token Economics]] | 25 min | Explain KV-cache quadratic token growth, context rot, MCP schema tax, and choose the right retrieval mechanism |
 | 7 | [[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps\|Persistent Memory, Graph Indexes, and Repo-Maps]] | 25 min | Design a four-layer agent context stack combining hybrid search, SQLite FTS5 memory, AST repo-maps, and wikilink graphs |
+
+### Track 3 — AI Agent Evaluation (Graders, Statistics, Harnesses & Production Evals)
+
+Start at **[[AI/Agent_Evaluation/Agent_Evaluation|AI Agent Evaluation Mastery Course]]** (or open the **[[AI/Agent_Evaluation/00_Study_Plan|12-day study plan]]**):
+
+| # | Note | Time | You will be able to… |
+|---|---|---|---|
+| 0 | [[AI/Agent_Evaluation/00_Study_Plan\|00 — Study plan (12 daily skills)]] | 10 min | Follow a 12-day skill ladder with cold drills, solo pass checks, AI tutor prompts, and a D+1/D+3/D+7/D+16 review tracker |
+| 1 | [[AI/Agent_Evaluation/01_Foundations/01_Why_Agent_Evals_Are_Different\|01 — Why agent evaluations are different]] | 25 min | Separate single-turn tests from multi-turn stateful agent evals, master Anthropic's 9-term taxonomy, and pair capability vs. regression suites |
+| 2 | [[AI/Agent_Evaluation/01_Foundations/02_Error_Analysis_And_Dataset_Design\|02 — Error analysis and dataset design]] | 25 min | Run open/axial coding on real traces, build Pareto failure taxonomies, write unambiguous specs with reference solutions, and balance datasets |
+| 3 | [[AI/Agent_Evaluation/02_Graders_And_Metrics/01_Deterministic_And_Outcome_Graders\|03 — Deterministic and outcome-based graders]] | 30 min | Grade environment outcomes (not rigid paths), combine fail-to-pass/pass-to-pass tests with partial credit, and prevent reward hacking |
+| 4 | [[AI/Agent_Evaluation/02_Graders_And_Metrics/02_LLM_As_Judge_And_Human_Calibration\|04 — LLM-as-a-judge and human calibration]] | 30 min | Design isolated per-dimension rubrics with `"Unknown"` escapes, control judge biases, and calibrate with Cohen's κ and Rogan-Gladen correction |
+| 5 | [[AI/Agent_Evaluation/02_Graders_And_Metrics/03_Non_Determinism_Pass_Metrics_And_Statistics\|05 — Non-determinism, pass metrics, and statistics]] | 30 min | Compute unbiased `pass@k` vs. `pass^k`, Wilson 95% CIs, McNemar/paired bootstrap significance tests, and cost per resolved task |
+| 6 | [[AI/Agent_Evaluation/03_Archetypes_And_Benchmarks/01_Coding_And_Tool_Use_Agents\|06 — Evaluating coding and tool-use agents]] | 25 min | Build multi-layer coding evals (`fix-auth-bypass`), unpack SWE-bench/Terminal-Bench/CORE-Bench/BFCL, and evaluate MCP and Code Mode agents |
+| 7 | [[AI/Agent_Evaluation/03_Archetypes_And_Benchmarks/02_Conversational_Research_And_Computer_Use_Agents\|07 — Conversational, research, and computer-use agents]] | 30 min | Build LLM user simulators (τ²-bench), check research groundedness/coverage (BrowseComp), verify GUI backend state (WebArena/OSWorld), and grade multi-agent handoffs |
+| 8 | [[AI/Agent_Evaluation/04_Harnesses_And_Production/01_Eval_Harness_Architecture_And_Frameworks\|08 — Evaluation harness architecture and frameworks]] | 30 min | Architect isolated parallel harnesses with OpenTelemetry GenAI traces and choose between Harbor, Inspect AI, Promptfoo, Braintrust, LangSmith, Langfuse, Phoenix, and DeepEval |
+| 9 | [[AI/Agent_Evaluation/04_Harnesses_And_Production/02_Production_CI_CD_Swiss_Cheese_And_Saturation\|09 — Production CI/CD, Swiss Cheese, and saturation]] | 25 min | Gate PRs/nightlies/model upgrades, combine the 6 Swiss Cheese layers, run shadow/canary rollouts, and detect and break eval saturation |
+| 10 | [[AI/Agent_Evaluation/04_Harnesses_And_Production/03_Safety_Adversarial_And_Red_Team_Evals\|10 — Safety, adversarial, and red-team evaluations]] | 25 min | Test indirect prompt injection, tool misuse, destructive-action gates, and canary exfiltration while balancing ASR against Over-Refusal Rate |
+| 11 | [[AI/Agent_Evaluation/05_Practice_And_Reference/01_Hands_On_Agent_Eval_Labs\|11 — Hands-on agent evaluation labs (Labs 1–5)]] | 3–5 h | Run 5 local Python/pytest labs covering error analysis, SQLite outcome harnesses, judge calibration, `pass^k` statistics, and CI red-team gates |
+| 12 | [[AI/Agent_Evaluation/05_Practice_And_Reference/02_Cheat_Sheet_And_Decision_Matrix\|12 — Cheat sheet and decision matrix]] | 10 min | Reference all formulas, grader/archetype matrices, bias mitigations, framework selectors, and a 12-symptom troubleshooting guide |
+| 13 | [[AI/Agent_Evaluation/05_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|13 — Practice exam (25 Q) and objective map]] | 45 min | Test mastery across 25 closed-book production scenarios with hidden solutions and a full objective coverage map |
+| 14 | [[AI/Agent_Evaluation/05_Practice_And_Reference/04_Glossary\|14 — Agent evaluation glossary (A–Z)]] | 10 min | Look up 60+ core agent-evaluation terms linked back to their defining chapters |
