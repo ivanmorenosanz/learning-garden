@@ -8,6 +8,7 @@ source:
   - https://arxiv.org/abs/2406.12045
   - https://doi.org/10.1080/01621459.1927.10502953
   - https://doi.org/10.1007/BF02295996
+  - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 5"
 ---
 
 # 3. Non-determinism, pass metrics, and statistics
@@ -194,6 +195,82 @@ Plot quality against cost or latency to find the Pareto frontier. A configuratio
 | D | 80% | 6 s | $0.30 | Non-dominated: fastest and cheapest, lowest quality |
 
 Apply hard SLOs first, such as p95 latency at most 8 seconds and cost per resolved task at most $0.60, then choose the highest-quality feasible configuration or the cheapest one that clears your quality bar. In this table, SLO filtering removes A (12 s) and C (10 s) against the 8 s ceiling, leaving B as the quality choice or D as the latency and budget choice. Recompute the frontier after every model, prompt, or harness change, and track the metrics over time so regressions in cost or latency surface as early as quality regressions.
+
+## Group-wise metrics for multiple outputs
+
+Some agents produce several outputs for one input: multiple completions, a ranked list of retrieved documents, or a set of candidate answers. Score the group as well as individual items so you capture whether at least one candidate works and whether the candidates collectively cover the right answers.
+
+| Metric | Question it answers | Definition |
+|---|---|---|
+| Success@k | Does at least one of the top k outputs succeed? | Share of inputs with at least one passing output in the top k |
+| Precision@k | How many of the top k outputs are correct? | Relevant items in the top k divided by k |
+| Recall@k | How many of all relevant items appear in the top k? | Relevant items in the top k divided by total relevant items |
+| AvgSimilarity | Are the outputs diverse rather than near-duplicates? | Mean pairwise cosine similarity of output embeddings |
+
+Success@k is the same idea as `pass@k` applied to candidate outputs or rankings: when a coding agent generates k completions, Success@k is the fraction of problems where at least one completion passes all tests. Use the unbiased `pass@k` estimator from the previous section when candidates are drawn independently. Precision@k and Recall@k divide the relevant items found in the top k by the size of the list or the total number of relevant items:
+
+$$
+\text{Precision@}k = \frac{|\text{relevant} \cap \text{top-}k|}{k}, \qquad \text{Recall@}k = \frac{|\text{relevant} \cap \text{top-}k|}{|\text{relevant}|}.
+$$
+
+High precision with low recall means the agent is right when it answers but misses many answers; the reverse means it retrieves broadly but ranks weak items at the top. For semantic quality, compare each candidate's embedding against a reference with cosine similarity, $\text{cos\_sim}(u, v) = (u \cdot v) / (\|u\|\|v\|)$, which rewards meaning match even when wording differs.
+
+For diversity, a recommender should not return near-identical candidates, and the standard metric is average pairwise semantic similarity:
+
+$$
+\text{AvgSimilarity} = \frac{1}{|P|} \sum_{(i,j) \in P} \text{cos\_sim}(e_i, e_j),
+$$
+
+where $e_i$ is the embedding of output $o_i$ and $P$ is the set of index pairs to compare. Lower average similarity means higher diversity. The choice of pairs in $P$ matters: for a fashion stylist avoiding repetition, compare today's suggestion only with the previous week's suggestions rather than every historical pair, or the metric dilutes the near-duplicates you actually care about.
+
+```python
+import math
+
+
+def precision_at_k(relevant: list[bool], k: int) -> float:
+    if not 1 <= k <= len(relevant):
+        raise ValueError("k must be in 1..len(relevant)")
+    return sum(relevant[:k]) / k
+
+
+def recall_at_k(relevant: list[bool], k: int) -> float:
+    if not 1 <= k <= len(relevant):
+        raise ValueError("k must be in 1..len(relevant)")
+    total = sum(relevant)
+    if total == 0:
+        raise ValueError("need at least one relevant item")
+    return sum(relevant[:k]) / total
+
+
+def cosine_similarity(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    if norm == 0.0:
+        raise ValueError("embeddings must be non-zero")
+    return dot / norm
+
+
+def avg_pairwise_similarity(embeddings: list[list[float]]) -> float:
+    n = len(embeddings)
+    if n < 2:
+        raise ValueError("need at least two outputs")
+    similarities = [
+        cosine_similarity(embeddings[i], embeddings[j])
+        for i in range(n)
+        for j in range(i + 1, n)
+    ]
+    return sum(similarities) / len(similarities)
+
+
+if __name__ == "__main__":
+    relevant = [True, True, False, True, False]
+    assert abs(precision_at_k(relevant, 5) - 0.6) < 1e-12
+    assert abs(recall_at_k(relevant, 3) - 2 / 3) < 1e-12
+
+    embeddings = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    assert abs(avg_pairwise_similarity(embeddings) - 1 / 3) < 1e-12
+    print("group-wise metrics verified")
+```
 
 ## Worked module: pass metrics, Wilson CI, and paired tests in Python
 
@@ -400,10 +477,11 @@ flowchart TD
 - Plan sample sizes with power analysis: detecting a +5 point lift takes roughly ten times as many tasks as a +15 point lift from a 70% baseline.
 - Compare versions on identical tasks using McNemar's test for binary outcomes or a paired bootstrap for multi-trial scores; pairing removes task-difficulty variance and sharply increases power.
 - Track turns, tool calls, tokens, TTFT, latency, and cost per resolved task alongside quality, and choose operating points from the Pareto frontier under explicit SLOs.
+- When an agent returns k candidate outputs, add group-wise metrics: Success@k (or `pass@k`) for correctness, Precision@k and Recall@k for ranking quality, semantic similarity for relevance, and AvgSimilarity for diversity using the pair set that matters.
 
 ## Chapter exam
 
-**Pass bar:** Answer at least 5 of the 7 questions correctly. If you miss two or more, review the matching section above and revisit [[AI/Agent_Evaluation/00_Study_Plan|the study plan]].
+**Pass bar:** Answer at least 5 of the 7 questions correctly. If you miss three or more, review the matching section above and revisit [[AI/Agent_Evaluation/00_Study_Plan|the study plan]].
 
 **Question 1.** An agent succeeds on 80% of trials for a task. Compute `pass@3` and `pass^3`, and say which metric better matches a product that retries with a test-backed selector versus one that runs unattended overnight.
 

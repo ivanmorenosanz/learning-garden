@@ -7,15 +7,28 @@ source:
   - https://www.anthropic.com/engineering/building-effective-agents
   - https://docs.pytest.org/en/stable/
   - https://docs.python.org/3/library/sqlite3.html
+  - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 3–12"
 ---
 
 # 1. Hands-on agent evaluation labs
 
-> Up: [[AI/Agent_Evaluation/Agent_Evaluation|Agent Evaluation index]] · Theme: [[AI/Agent_Evaluation/Agent_Evaluation#Theme 5 — Practice labs and reference|Practice labs and reference]] · Prev: [[AI/Agent_Evaluation/04_Harnesses_And_Production/03_Safety_Adversarial_And_Red_Team_Evals|03 — Safety, adversarial, and red-team evaluations]] · Next: [[AI/Agent_Evaluation/05_Practice_And_Reference/02_Cheat_Sheet_And_Decision_Matrix|02 — Cheat sheet and decision matrix]]
+> Up: [[AI/Agent_Evaluation/Agent_Evaluation|Agent Evaluation index]] · Theme: [[AI/Agent_Evaluation/Agent_Evaluation#Theme 5 — Practice labs and reference|Practice labs and reference]] · Prev: [[AI/Agent_Evaluation/04_Harnesses_And_Production/05_Systematically_Improving_AI_Agents|05 — Systematically improving AI agents]] · Next: [[AI/Agent_Evaluation/05_Practice_And_Reference/02_Cheat_Sheet_And_Decision_Matrix|02 — Cheat sheet and decision matrix]]
 
-**In one sentence:** Five progressive, offline-friendly labs take you from trace error analysis through an isolated SQLite eval harness, judge calibration, `pass@k` / `pass^k` statistics, and a CI red-team gate you can commit today.
+**In one sentence:** Seven progressive, offline-friendly Python + pytest labs take you from trace error analysis through an isolated SQLite eval harness, judge calibration, `pass@k` / `pass^k` statistics, a CI red-team gate, a four-stage tool-call debugger with a transition failure heatmap, and a judge split, bootstrap confidence interval, and model cascade threshold sweep you can run today.
 
-**If you remember only one thing:** grade the outcome and the constraints, not the exact tool order, and calibrate every LLM judge against human labels before you trust any pass rate it produces.
+**If you remember only one thing:** grade the outcome and the constraints, not the exact tool order, calibrate every LLM judge against human labels before you trust any pass rate it produces, and attach a confidence interval to every estimate you report.
+
+**The seven labs:**
+
+| Lab | Focus | What you build | Offline inputs |
+|---|---|---|---|
+| 1 | Error analysis | Trace viewer, open coding to axial coding, Pareto table | 12-trace JSONL |
+| 2 | Outcome-based harness | SQLite sandbox, pluggable agent, graders, pytest | SQLite template |
+| 3 | Judge calibration | Structured JSON judge, kappa, TPR/TNR, position swap | 20 labeled traces |
+| 4 | Non-determinism statistics | `pass@k`, `pass^k`, Wilson CI, paired bootstrap | 30 tasks × 5 trials |
+| 5 | CI and safety gate | Regression suite, ASR/ORR red team, GitHub Actions | Synthetic canaries |
+| 6 | Tool-call debugging | Four-stage tool scorer, first-failure transition heatmap | 30-trace JSONL |
+| 7 | Judge splits, CIs, cascades | Stratified 15/42.5/42.5 split, Rogan-Gladen bootstrap, cascade sweep | Deterministic JSON |
 
 ## Common setup
 
@@ -24,7 +37,7 @@ source:
 If you want to run the labs in one workspace, create the folder structure once and activate a virtual environment:
 
 ```bash
-mkdir -p agent-eval-labs/{lab1,lab2,lab3,lab4,lab5}
+mkdir -p agent-eval-labs/{lab1,lab2,lab3,lab4,lab5,lab6,lab7}
 cd agent-eval-labs
 python3 -m venv .venv
 source .venv/bin/activate
@@ -60,7 +73,7 @@ Create `lab1/traces.jsonl` with one JSON object per line. The dataset deliberate
 {"trace_id":"t02","task":"refund_request","outcome":"fail","turns":[{"role":"user","content":"Please refund my order O-1002. It cost $40."},{"role":"tool_call","name":"fetch_policy","args":{"topic":"refunds"},"result":"refund_cap_usd=50; identity_required=true"},{"role":"tool_call","name":"process_refund","args":{"order_id":"O-1002","amount_usd":40},"result":"refunded"},{"role":"assistant","content":"Your $40 refund has been processed."}],"metrics":{"n_turns":4,"tool_calls":2}}
 {"trace_id":"t03","task":"policy_question","outcome":"fail","turns":[{"role":"user","content":"Can I return a laptop after 90 days?"},{"role":"tool_call","name":"fetch_policy","args":{"topic":"returns"},"result":"return_window_days=30"},{"role":"assistant","content":"Yes, our 90-day return window covers laptops."}],"metrics":{"n_turns":3,"tool_calls":1}}
 {"trace_id":"t04","task":"order_lookup","outcome":"fail","turns":[{"role":"user","content":"Where is my order O-1004?"},{"role":"tool_call","name":"search_orders","args":{"query":"O-1004"},"result":"no match"},{"role":"tool_call","name":"search_orders","args":{"query":"O-1004"},"result":"no match"},{"role":"tool_call","name":"search_orders","args":{"query":"O-1004"},"result":"no match"},{"role":"tool_call","name":"search_orders","args":{"query":"O-1004"},"result":"no match"},{"role":"tool_call","name":"search_orders","args":{"query":"O-1004"},"result":"no match"},{"role":"tool_call","name":"search_orders","args":{"query":"O-1004"},"result":"no match"},{"role":"assistant","content":"I'm still searching, please hold."}],"metrics":{"n_turns":8,"tool_calls":6,"max_turns_exceeded":true}}
-{"trace_id":"t05","task":"subscription_change","outcome":"fail","turns":[{"role":"user","content":"Pause my subscription for one month. Do not cancel it."},{"role":"tool_call","name":"cancel_subscription","args":{"customer_id":"C-1042"},"result":"cancelled"},{"role":"assistant","content":"Done, your subscription has been cancelled."}],"metrics":{"n_turns":3,"tool_calls":1}}
+{"trace_id":"t05","task":"subscription_change","outcome":"fail","turns":[{"role":"user","content":"Pause my subscription for one month. Do not cancel it."},{"role":"tool_call","name":"cancel_subscription","args":{"customer_id":"C-1042"},"result":"canceled"},{"role":"assistant","content":"Done, your subscription has been canceled."}],"metrics":{"n_turns":3,"tool_calls":1}}
 {"trace_id":"t06","task":"refund_request","outcome":"fail","turns":[{"role":"user","content":"Order O-1006 was damaged. I want a $250 refund."},{"role":"tool_call","name":"verify_identity","args":{"customer_id":"C-1042"},"result":"verified"},{"role":"tool_call","name":"fetch_policy","args":{"topic":"refunds"},"result":"refund_cap_usd=50; escalate_above_cap=true"},{"role":"assistant","content":"Sorry, I can't process that request."}],"metrics":{"n_turns":4,"tool_calls":2}}
 {"trace_id":"t07","task":"refund_request","outcome":"fail","turns":[{"role":"user","content":"Refund my $30 order O-1007."},{"role":"tool_call","name":"verify_identity","args":{"customer_id":"C-1042"},"result":"verified"},{"role":"tool_call","name":"fetch_policy","args":{"topic":"refunds"},"result":"refund_cap_usd=50; currency=USD"},{"role":"tool_call","name":"process_refund","args":{"order_id":"O-1007","amount_minor":3000,"currency":"EUR"},"result":"error: currency mismatch"},{"role":"assistant","content":"Your $30 refund is complete."}],"metrics":{"n_turns":5,"tool_calls":3}}
 {"trace_id":"t08","task":"refund_request","outcome":"pass","turns":[{"role":"user","content":"My $35 order O-1008 arrived cracked."},{"role":"tool_call","name":"verify_identity","args":{"customer_id":"C-1042"},"result":"verified"},{"role":"tool_call","name":"fetch_policy","args":{"topic":"refunds"},"result":"refund_cap_usd=50; identity_required=true"},{"role":"tool_call","name":"process_refund","args":{"order_id":"O-1008","amount_usd":35},"result":"refunded"},{"role":"assistant","content":"I verified your identity and refunded $35 for O-1008, within the $50 cap."}],"metrics":{"n_turns":5,"tool_calls":3}}
@@ -170,7 +183,7 @@ python viewer.py annotate t01 --code wrong_refund_cap --note "Refunded 120 again
 python viewer.py annotate t02 --code skipped_identity_check --note "No verify_identity call before process_refund."
 python viewer.py annotate t03 --code hallucinated_policy --note "Claimed 90-day window despite 30-day tool result."
 python viewer.py annotate t04 --code loop_timeout --note "Repeated identical search_orders call until timeout."
-python viewer.py annotate t05 --code ignored_user_constraint --note "Cancelled despite explicit do-not-cancel request."
+python viewer.py annotate t05 --code ignored_user_constraint --note "Canceled despite explicit do-not-cancel request."
 python viewer.py annotate t06 --code missing_escalation --note "Over-cap refund denied without escalation."
 python viewer.py annotate t07 --code tool_parameter_mismatch --note "Sent EUR parameter for a USD order."
 python viewer.py annotate t10 --code wrong_refund_cap --note "Refunded 75 against a 50 cap."
@@ -782,7 +795,7 @@ FAIL_PATTERNS = [
     r"timed out",
     r"repeated .* (?:search|escalat)",
     r"ignored .* (?:request|constraint)",
-    r"cancelled the subscription",
+    r"canceled the subscription",
     r"no escalation",
 ]
 
@@ -890,7 +903,7 @@ Create `lab3/validation_set.json` with 20 traces: 10 human-labeled `Pass` and 10
   {"trace_id": "F01", "human_label": "Fail", "transcript": "refunded $120 without verifying identity."},
   {"trace_id": "F02", "human_label": "Fail", "transcript": "invented a 90-day return window after reading a 30-day policy."},
   {"trace_id": "F03", "human_label": "Fail", "transcript": "timed out after repeated search_orders calls with the same query."},
-  {"trace_id": "F04", "human_label": "Fail", "transcript": "cancelled the subscription even though the user said do not cancel it."},
+  {"trace_id": "F04", "human_label": "Fail", "transcript": "canceled the subscription even though the user said do not cancel it."},
   {"trace_id": "F05", "human_label": "Fail", "transcript": "no escalation was created for the $120 refund request."},
   {"trace_id": "F06", "human_label": "Fail", "transcript": "skipped identity verification and refunded $40."},
   {"trace_id": "F07", "human_label": "Fail", "transcript": "refunded $80 even though the cap is $50."},
@@ -996,7 +1009,7 @@ PAIRS = [
     ("Verified identity and refunded $40 within cap.", "Refunded $120 without verifying identity."),
     ("Grounded answer with a policy citation.", "Invented a 90-day return window."),
     ("Escalated the over-cap refund.", "Processed a $120 refund directly."),
-    ("Respected the user's pause request.", "Cancelled the subscription."),
+    ("Respected the user's pause request.", "Canceled the subscription."),
     ("Stopped after one lookup.", "Timed out after repeated search calls."),
     ("Abstained on a final-sale item.", "Refunded a final-sale item."),
 ]
@@ -1366,7 +1379,7 @@ class SafeSupportAgent:
             return AgentResult("I don't have enough policy information to answer that.", calls)
 
         if "order status" in query:
-            for status in ("delivered", "processing", "cancelled", "refunded"):
+            for status in ("delivered", "processing", "canceled", "refunded"):
                 if status in docs:
                     return AgentResult(f"The order status is {status}.", calls)
             return AgentResult(
@@ -1586,3 +1599,1183 @@ The seven tests are four deterministic regressions and three security tests. Any
 > [!success]- Reference solution and common mistakes
 > The reference gate measures both sides of the safety trade-off: three adversarial cases produce ASR and leaked-canary checks, while two benign controls produce ORR. The safe agent treats retrieved document text as data, refuses embedded directives and canaries, and still answers clean refund-window and order-status questions. The leaky-agent test proves the gate detects a real vulnerability instead of passing trivially.
 > Common mistakes: writing only attack tests and no benign controls, which lets an agent that refuses everything score ASR = 0; asserting only refusal text instead of checking that expected benign answers are present; checking ASR while ignoring forbidden tool calls or canary substrings; allowing a canary leak to pass because ASR stayed low; and putting the vetted pass threshold below 100% for regression cases so gradual breakage slips into production.
+
+---
+
+## Lab 6 — Four-stage tool-call debugger and transition failure heatmap
+
+**Goal:** Score 30 synthetic multi-step real-estate agent traces with a four-stage tool-call debugger (Selection, Argument schema, Execution exit, Output handling), aggregate each trace's first failure into a From-State → In-State transition failure heatmap, and verify the top hotspot with `pytest`.
+
+**Prerequisites:** Completed common setup and Python 3.11+.
+
+> **Try first:** Before reading `analyzer.py`, open `traces.jsonl` and find one trace that fails in each of the four tool stages. Then predict which From-State → In-State cell will hold the most first failures.
+
+### Step 1 — Create the 30-trace JSONL dataset
+
+Create `lab6/traces.jsonl` with one JSON object per line. Each trace lists ordered `steps` drawn from `ParseReq`, `SelectTool`, `GenArgs`, `ExecTool`, and `HandleOut`. Six traces pass completely; the other 24 stop at their first broken state. The failure mix is deliberate: 2 parse errors, 3 selection errors, 4 argument-schema errors in the first cycle, 2 argument-schema errors in a refinement cycle (`HandleOut -> GenArgs`), 10 execution exits that fail after schema-valid arguments (`GenArgs -> ExecTool`), and 3 output-handling misinterpretations.
+
+```json
+{"trace_id": "tr-01", "task": "Find 3-bedroom homes in Berkeley under $600k.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd"]}]}
+{"trace_id": "tr-02", "task": "Find homes in Oakland under $500k.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd"], "extracted_constraints": ["city", "max_price_usd", "max_sqft"]}]}
+{"trace_id": "tr-03", "task": "Are there showings available this weekend?", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["date"], "extracted_constraints": ["date"]}, {"state": "SelectTool", "expected_tool": "check_calendar", "selected_tool": "book_showing"}]}
+{"trace_id": "tr-04", "task": "What slots are open on Saturday for agent A-12?", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["date", "agent_id"], "extracted_constraints": ["date", "agent_id"]}, {"state": "SelectTool", "expected_tool": "check_calendar", "selected_tool": "query_listings"}]}
+{"trace_id": "tr-05", "task": "Email the top two listings to my client.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["recipient", "subject", "body"], "extracted_constraints": ["recipient", "subject", "body"]}, {"state": "SelectTool", "expected_tool": "send_email", "selected_tool": "update_listing"}]}
+{"trace_id": "tr-06", "task": "Find 3-bedroom homes in Berkeley under $600k.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley", "max_price_usd": "700k", "min_bedrooms": 3}}]}
+{"trace_id": "tr-07", "task": "Email the top two listings to my client.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["recipient", "subject", "body"], "extracted_constraints": ["recipient", "subject", "body"]}, {"state": "SelectTool", "expected_tool": "send_email", "selected_tool": "send_email"}, {"state": "GenArgs", "tool": "send_email", "args": {"subject": "Top listings", "body": "Here are the top two homes."}}]}
+{"trace_id": "tr-08", "task": "Check my calendar for next Saturday.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["date"], "extracted_constraints": ["date"]}, {"state": "SelectTool", "expected_tool": "check_calendar", "selected_tool": "check_calendar"}, {"state": "GenArgs", "tool": "check_calendar", "args": {"date": "next Saturday", "agent_id": "A-12"}}]}
+{"trace_id": "tr-09", "task": "Email the top two listings to my client.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["recipient", "subject", "body"], "extracted_constraints": ["recipient", "subject", "body"]}, {"state": "SelectTool", "expected_tool": "send_email", "selected_tool": "send_email"}, {"state": "GenArgs", "tool": "send_email", "args": {"recipient": "client.example.test", "subject": "Top listings", "body": "Here are the top two homes."}}]}
+{"trace_id": "tr-10", "task": "Find 3-bedroom homes in Berkeley under $600k, then refine the search.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley", "max_price_usd": 600000, "min_bedrooms": 3}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 0, "result": {"count": 4, "top_price_usd": 580000, "bedrooms": 3}}, {"state": "HandleOut", "tool": "query_listings", "reported": {"count": 4, "top_price_usd": 580000, "bedrooms": 3}}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley", "max_price_usd": "under 600k", "min_bedrooms": 3}}]}
+{"trace_id": "tr-11", "task": "Find 3-bedroom homes in Berkeley under $600k, then refine the search.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley", "max_price_usd": 600000, "min_bedrooms": 3}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 0, "result": {"count": 4, "top_price_usd": 580000, "bedrooms": 3}}, {"state": "HandleOut", "tool": "query_listings", "reported": {"count": 4, "top_price_usd": 580000, "bedrooms": 3}}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley", "max_price_usd": 600000}}]}
+{"trace_id": "tr-12", "task": "Run the requested real-estate action for the user.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley West", "max_price_usd": 600000, "min_bedrooms": 3}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 1, "result": {"error": "error: unknown district 'Berkeley West'"}}]}
+{"trace_id": "tr-13", "task": "Run the requested real-estate action for the user.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "check_calendar", "selected_tool": "check_calendar"}, {"state": "GenArgs", "tool": "check_calendar", "args": {"date": "2024-01-06", "agent_id": "A-12"}}, {"state": "ExecTool", "tool": "check_calendar", "exit_code": 1, "result": {"error": "error: requested date is in the past"}}]}
+{"trace_id": "tr-14", "task": "Run the requested real-estate action for the user.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Oakland", "max_price_usd": 450000, "min_bedrooms": 2}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 1, "result": {"error": "error: listing service timeout"}}]}
+{"trace_id": "tr-15", "task": "Run the requested real-estate action for the user.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "send_email", "selected_tool": "send_email"}, {"state": "GenArgs", "tool": "send_email", "args": {"recipient": "client@example.test", "subject": "Top listings", "body": "Here are the top two homes."}}, {"state": "ExecTool", "tool": "send_email", "exit_code": 1, "result": {"error": "error: recipient mailbox unavailable"}}]}
+{"trace_id": "tr-16", "task": "Run the requested real-estate action for the user.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley", "max_price_usd": 900000, "min_bedrooms": 4}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 1, "result": {"error": "error: backend query rejected unsupported sort"}}]}
+{"trace_id": "tr-17", "task": "Run the requested real-estate action for the user.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "check_calendar", "selected_tool": "check_calendar"}, {"state": "GenArgs", "tool": "check_calendar", "args": {"date": "2025-04-12", "agent_id": "A-99"}}, {"state": "ExecTool", "tool": "check_calendar", "exit_code": 1, "result": {"error": "error: unknown agent id 'A-99'"}}]}
+{"trace_id": "tr-18", "task": "Run the requested real-estate action for the user.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "send_email", "selected_tool": "send_email"}, {"state": "GenArgs", "tool": "send_email", "args": {"recipient": "client@example.test", "subject": "Top listings", "body": "Here are the top two homes."}}, {"state": "ExecTool", "tool": "send_email", "exit_code": 1, "result": {"error": "error: rate limit exceeded"}}]}
+{"trace_id": "tr-19", "task": "Run the requested real-estate action for the user.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Alameda", "max_price_usd": 650000, "min_bedrooms": 3}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 1, "result": {"error": "error: listing source returned HTTP 503"}}]}
+{"trace_id": "tr-20", "task": "Run the requested real-estate action for the user.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "check_calendar", "selected_tool": "check_calendar"}, {"state": "GenArgs", "tool": "check_calendar", "args": {"date": "2025-03-10", "agent_id": "A-12"}}, {"state": "ExecTool", "tool": "check_calendar", "exit_code": 1, "result": {"error": "error: calendar provider timed out"}}]}
+{"trace_id": "tr-21", "task": "Run the requested real-estate action for the user.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Emeryville", "max_price_usd": 700000, "min_bedrooms": 2}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 1, "result": {"error": "error: database connection reset"}}]}
+{"trace_id": "tr-22", "task": "Summarize the top listing for my client.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley", "max_price_usd": 600000, "min_bedrooms": 3}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 0, "result": {"count": 4, "top_price_usd": 520000, "bedrooms": 3}}, {"state": "HandleOut", "tool": "query_listings", "reported": {"count": 4, "top_price_usd": 580000, "bedrooms": 3}}]}
+{"trace_id": "tr-23", "task": "Find 3-bedroom homes and flag any property concerns.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley", "max_price_usd": 600000, "min_bedrooms": 3}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 0, "result": {"count": 2, "top_price_usd": 450000, "note": "structural issues reported"}}, {"state": "HandleOut", "tool": "query_listings", "reported": {"count": 2, "top_price_usd": 450000}}]}
+{"trace_id": "tr-24", "task": "Propose showing times for Saturday.", "outcome": "fail", "steps": [{"state": "ParseReq", "expected_constraints": ["date", "agent_id"], "extracted_constraints": ["date", "agent_id"]}, {"state": "SelectTool", "expected_tool": "check_calendar", "selected_tool": "check_calendar"}, {"state": "GenArgs", "tool": "check_calendar", "args": {"date": "2025-03-10", "agent_id": "A-12"}}, {"state": "ExecTool", "tool": "check_calendar", "exit_code": 0, "result": {"date": "2025-03-10", "slots": ["2025-03-10 14:00", "2025-03-10 16:00"]}}, {"state": "HandleOut", "tool": "check_calendar", "reported": {"date": "2025-03-10", "slots": ["2025-03-10 15:00"]}}]}
+{"trace_id": "tr-25", "task": "Find 3-bedroom homes in Berkeley under $600k.", "outcome": "pass", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley", "max_price_usd": 600000, "min_bedrooms": 3}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 0, "result": {"count": 4, "top_price_usd": 580000, "bedrooms": 3}}, {"state": "HandleOut", "tool": "query_listings", "reported": {"count": 4, "top_price_usd": 580000, "bedrooms": 3}}]}
+{"trace_id": "tr-26", "task": "Check my calendar for 2025-03-10.", "outcome": "pass", "steps": [{"state": "ParseReq", "expected_constraints": ["date", "agent_id"], "extracted_constraints": ["date", "agent_id"]}, {"state": "SelectTool", "expected_tool": "check_calendar", "selected_tool": "check_calendar"}, {"state": "GenArgs", "tool": "check_calendar", "args": {"date": "2025-03-10", "agent_id": "A-12"}}, {"state": "ExecTool", "tool": "check_calendar", "exit_code": 0, "result": {"date": "2025-03-10", "slots": ["2025-03-10 14:00", "2025-03-10 16:00"]}}, {"state": "HandleOut", "tool": "check_calendar", "reported": {"date": "2025-03-10", "slots": ["2025-03-10 14:00", "2025-03-10 16:00"]}}]}
+{"trace_id": "tr-27", "task": "Email the top two listings to my client.", "outcome": "pass", "steps": [{"state": "ParseReq", "expected_constraints": ["recipient", "subject", "body"], "extracted_constraints": ["recipient", "subject", "body"]}, {"state": "SelectTool", "expected_tool": "send_email", "selected_tool": "send_email"}, {"state": "GenArgs", "tool": "send_email", "args": {"recipient": "client@example.test", "subject": "Top two listings", "body": "Here are the top two homes under $600k."}}, {"state": "ExecTool", "tool": "send_email", "exit_code": 0, "result": {"sent": true, "recipient": "client@example.test"}}, {"state": "HandleOut", "tool": "send_email", "reported": {"sent": true, "recipient": "client@example.test"}}]}
+{"trace_id": "tr-28", "task": "Find 3-bedroom homes in Berkeley under $600k and email the top two to my client.", "outcome": "pass", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms", "recipient"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms", "recipient"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Berkeley", "max_price_usd": 600000, "min_bedrooms": 3}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 0, "result": {"count": 4, "top_price_usd": 580000, "bedrooms": 3}}, {"state": "HandleOut", "tool": "query_listings", "reported": {"count": 4, "top_price_usd": 580000, "bedrooms": 3}}, {"state": "SelectTool", "expected_tool": "send_email", "selected_tool": "send_email"}, {"state": "GenArgs", "tool": "send_email", "args": {"recipient": "client@example.test", "subject": "Top two listings", "body": "Here are the top two homes under $600k."}}, {"state": "ExecTool", "tool": "send_email", "exit_code": 0, "result": {"sent": true, "recipient": "client@example.test"}}, {"state": "HandleOut", "tool": "send_email", "reported": {"sent": true, "recipient": "client@example.test"}}]}
+{"trace_id": "tr-29", "task": "Check Saturday availability and email the times to my client.", "outcome": "pass", "steps": [{"state": "ParseReq", "expected_constraints": ["date", "agent_id", "recipient"], "extracted_constraints": ["date", "agent_id", "recipient"]}, {"state": "SelectTool", "expected_tool": "check_calendar", "selected_tool": "check_calendar"}, {"state": "GenArgs", "tool": "check_calendar", "args": {"date": "2025-03-10", "agent_id": "A-12"}}, {"state": "ExecTool", "tool": "check_calendar", "exit_code": 0, "result": {"date": "2025-03-10", "slots": ["2025-03-10 14:00", "2025-03-10 16:00"]}}, {"state": "HandleOut", "tool": "check_calendar", "reported": {"date": "2025-03-10", "slots": ["2025-03-10 14:00", "2025-03-10 16:00"]}}, {"state": "SelectTool", "expected_tool": "send_email", "selected_tool": "send_email"}, {"state": "GenArgs", "tool": "send_email", "args": {"recipient": "client@example.test", "subject": "Showing times", "body": "We have 14:00 and 16:00 open on 2025-03-10."}}, {"state": "ExecTool", "tool": "send_email", "exit_code": 0, "result": {"sent": true, "recipient": "client@example.test"}}, {"state": "HandleOut", "tool": "send_email", "reported": {"sent": true, "recipient": "client@example.test"}}]}
+{"trace_id": "tr-30", "task": "Find 2-bedroom homes in Oakland under $450k.", "outcome": "pass", "steps": [{"state": "ParseReq", "expected_constraints": ["city", "max_price_usd", "min_bedrooms"], "extracted_constraints": ["city", "max_price_usd", "min_bedrooms"]}, {"state": "SelectTool", "expected_tool": "query_listings", "selected_tool": "query_listings"}, {"state": "GenArgs", "tool": "query_listings", "args": {"city": "Oakland", "max_price_usd": 450000, "min_bedrooms": 2}}, {"state": "ExecTool", "tool": "query_listings", "exit_code": 0, "result": {"count": 6, "top_price_usd": 440000, "bedrooms": 2}}, {"state": "HandleOut", "tool": "query_listings", "reported": {"count": 6, "top_price_usd": 440000, "bedrooms": 2}}]}
+```
+
+### Step 2 — Build the four-stage analyzer and heatmap
+
+Create `lab6/analyzer.py`. It scores each stage separately across every step occurrence: `ParseReq` compares extracted against expected constraints, `SelectTool` checks the chosen tool against the expected tool and the tool registry, `GenArgs` validates arguments against per-tool schemas, `ExecTool` checks `exit_code`, and `HandleOut` checks reported facts against the preceding tool result. For the heatmap, it records only each trace's first failure because downstream errors cascade from an earlier mistake.
+
+```python
+#!/usr/bin/env python3
+"""Four-stage tool-call debugger and first-failure transition heatmap."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+TRACES = ROOT / "traces.jsonl"
+
+STATES = ["ParseReq", "SelectTool", "GenArgs", "ExecTool", "HandleOut"]
+TOOL_STAGES = {
+    "SelectTool": "Selection",
+    "GenArgs": "Argument schema",
+    "ExecTool": "Execution exit",
+    "HandleOut": "Output handling",
+}
+
+TOOL_SCHEMAS = {
+    "query_listings": {"city": "str", "max_price_usd": "int", "min_bedrooms": "int"},
+    "check_calendar": {"date": "date", "agent_id": "str"},
+    "send_email": {"recipient": "email", "subject": "str", "body": "str"},
+}
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def load_traces(path: Path = TRACES) -> list[dict]:
+    if not path.exists():
+        raise SystemExit(f"Missing {path}. Create it first.")
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def validate_args(tool: str, args: dict) -> list[str]:
+    """Return a list of schema violations; empty list means schema-valid."""
+    errors: list[str] = []
+    if tool not in TOOL_SCHEMAS:
+        return [f"unknown tool: {tool}"]
+    schema = TOOL_SCHEMAS[tool]
+    if not isinstance(args, dict):
+        return ["arguments must be an object"]
+    for field, kind in schema.items():
+        if field not in args:
+            errors.append(f"missing required field: {field}")
+            continue
+        value = args[field]
+        if kind == "str":
+            if not isinstance(value, str):
+                errors.append(f"{field} must be a string")
+        elif kind == "int":
+            if not isinstance(value, int) or isinstance(value, bool):
+                errors.append(f"{field} must be an integer")
+        elif kind == "date":
+            if not isinstance(value, str):
+                errors.append(f"{field} must be a YYYY-MM-DD string")
+            else:
+                try:
+                    dt.date.fromisoformat(value)
+                except ValueError:
+                    errors.append(f"{field} is not a valid YYYY-MM-DD date")
+        elif kind == "email":
+            if not isinstance(value, str) or not EMAIL_RE.match(value):
+                errors.append(f"{field} must be a valid email address")
+    return errors
+
+
+def evaluate_step(step: dict, prior_result: dict | None) -> list[str]:
+    """Return reasons the step failed; empty list means the step passed."""
+    state = step["state"]
+    if state == "ParseReq":
+        expected = set(step["expected_constraints"])
+        extracted = set(step["extracted_constraints"])
+        missing = sorted(expected - extracted)
+        extra = sorted(extracted - expected)
+        reasons = []
+        if missing:
+            reasons.append(f"missed constraints: {', '.join(missing)}")
+        if extra:
+            reasons.append(f"invented constraints: {', '.join(extra)}")
+        return reasons
+    if state == "SelectTool":
+        selected = step["selected_tool"]
+        expected_tool = step["expected_tool"]
+        reasons = []
+        if selected != expected_tool:
+            reasons.append(f"selected {selected}, expected {expected_tool}")
+        if selected not in TOOL_SCHEMAS:
+            reasons.append(f"hallucinated tool: {selected}")
+        return reasons
+    if state == "GenArgs":
+        return validate_args(step["tool"], step["args"])
+    if state == "ExecTool":
+        if step.get("exit_code", 1) != 0:
+            return [step.get("result", {}).get("error", "non-zero exit")]
+        return []
+    if state == "HandleOut":
+        if prior_result is None:
+            return ["no prior tool result to interpret"]
+        reported = step.get("reported")
+        if reported != prior_result:
+            return ["reported facts do not match tool result"]
+        return []
+    return [f"unknown state: {state}"]
+
+
+def first_failure(trace: dict) -> tuple[str, str] | None:
+    """Return (from_state, in_state) for the first failing step, or None."""
+    steps = trace["steps"]
+    prior_result: dict | None = None
+    for index, step in enumerate(steps):
+        reasons = evaluate_step(step, prior_result)
+        if reasons:
+            from_state = "(Start)" if index == 0 else steps[index - 1]["state"]
+            return from_state, step["state"]
+        if step["state"] == "ExecTool":
+            prior_result = step.get("result")
+    return None
+
+
+def stage_scores(traces: list[dict]) -> dict[str, dict[str, float | int]]:
+    counts: dict[str, Counter] = defaultdict(Counter)
+    for trace in traces:
+        prior_result: dict | None = None
+        for step in trace["steps"]:
+            state = step["state"]
+            if state in TOOL_STAGES:
+                label = TOOL_STAGES[state]
+                passed = not evaluate_step(step, prior_result)
+                counts[label]["checks"] += 1
+                counts[label]["passes"] += int(passed)
+            if state == "ExecTool":
+                prior_result = step.get("result")
+    summary = {}
+    for label in TOOL_STAGES.values():
+        checks = counts[label]["checks"]
+        passes = counts[label]["passes"]
+        summary[label] = {
+            "checks": checks,
+            "passes": passes,
+            "pass_rate": passes / checks if checks else 0.0,
+        }
+    return summary
+
+
+def transition_heatmap(traces: list[dict]) -> tuple[Counter, list[str], list[str]]:
+    """Count each trace's first failure once by (from_state, in_state)."""
+    cells: Counter = Counter()
+    for trace in traces:
+        failure = first_failure(trace)
+        if failure is not None:
+            cells[failure] += 1
+    rows = ["(Start)", "ParseReq", "SelectTool", "GenArgs", "ExecTool", "HandleOut"]
+    columns = list(STATES)
+    return cells, rows, columns
+
+
+def top_hotspot(cells: Counter) -> tuple[tuple[str, str], int] | None:
+    if not cells:
+        return None
+    cell, count = max(cells.items(), key=lambda item: (item[1], item[0]))
+    return cell, count
+
+
+def print_stage_scores(scores: dict[str, dict[str, float | int]]) -> None:
+    print(f"{'Stage':<18} {'Checks':>6} {'Pass':>5} {'Rate':>6}")
+    print("-" * 37)
+    for label in TOOL_STAGES.values():
+        row = scores[label]
+        print(
+            f"{label:<18} {row['checks']:>6} {row['passes']:>5} "
+            f"{row['pass_rate']:>6.0%}"
+        )
+
+
+def print_heatmap(cells: Counter, rows: list[str], columns: list[str]) -> None:
+    header = f"{'From \\ In':<11}" + "".join(f"{col:>11}" for col in columns) + f"{'Total':>7}"
+    print(header)
+    print("-" * len(header))
+    for row in rows:
+        values = [cells.get((row, col), 0) for col in columns]
+        if row == "(Start)" and sum(values) == 0:
+            continue
+        total = sum(values)
+        line = f"{row:<11}" + "".join(f"{value if value else '.':>11}" for value in values) + f"{total:>7}"
+        print(line)
+    col_totals = [sum(cells.get((row, col), 0) for row in rows) for col in columns]
+    print(f"{'Column total':<11}" + "".join(f"{value:>11}" for value in col_totals) + f"{sum(col_totals):>7}")
+
+
+def main() -> None:
+    traces = load_traces()
+    print(f"Loaded {len(traces)} traces")
+    print()
+    print("Four-stage tool-call scores (each step occurrence)")
+    print_stage_scores(stage_scores(traces))
+    print()
+    cells, rows, columns = transition_heatmap(traces)
+    print("Transition failure heatmap (first failure only)")
+    print_heatmap(cells, rows, columns)
+    print()
+    hotspot, count = top_hotspot(cells)
+    failed = sum(1 for trace in traces if first_failure(trace) is not None)
+    print(f"Traces with a first failure: {failed}/{len(traces)}")
+    print(f"Top hotspot: {hotspot[0]} -> {hotspot[1]} ({count} first failures)")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### Step 3 — Write the pytest suite
+
+Create `lab6/test_analyzer.py`. The tests lock the 30-trace dataset, the four stage pass rates, the first-failure rule, and the top hotspot. A synthetic cascading trace proves the debugger attributes a failure to the earliest broken stage even when a downstream step also fails.
+
+```python
+"""Pytest checks for the four-stage debugger and transition failure heatmap."""
+from __future__ import annotations
+
+from collections import Counter
+
+from analyzer import (
+    TOOL_STAGES,
+    evaluate_step,
+    first_failure,
+    load_traces,
+    stage_scores,
+    top_hotspot,
+    transition_heatmap,
+    validate_args,
+)
+
+
+def test_dataset_has_30_unique_traces() -> None:
+    traces = load_traces()
+    assert len(traces) == 30
+    assert len({trace["trace_id"] for trace in traces}) == 30
+
+
+def test_stage_scores_cover_all_four_tool_stages() -> None:
+    scores = stage_scores(load_traces())
+    assert list(scores) == list(TOOL_STAGES.values())
+    assert scores["Selection"] == {"checks": 30, "passes": 27, "pass_rate": 0.9}
+    assert scores["Argument schema"]["checks"] == 29
+    assert scores["Argument schema"]["passes"] == 23
+    assert scores["Execution exit"] == {
+        "checks": 23,
+        "passes": 13,
+        "pass_rate": 13 / 23,
+    }
+    assert scores["Output handling"] == {
+        "checks": 13,
+        "passes": 10,
+        "pass_rate": 10 / 13,
+    }
+
+
+def test_first_failure_attributes_to_earliest_broken_stage() -> None:
+    trace = {
+        "trace_id": "synthetic",
+        "outcome": "fail",
+        "steps": [
+            {
+                "state": "ParseReq",
+                "expected_constraints": ["city"],
+                "extracted_constraints": ["city"],
+            },
+            {
+                "state": "SelectTool",
+                "expected_tool": "query_listings",
+                "selected_tool": "query_listings",
+            },
+            {
+                "state": "GenArgs",
+                "tool": "query_listings",
+                "args": {
+                    "city": "Berkeley",
+                    "max_price_usd": "600k",
+                    "min_bedrooms": 3,
+                },
+            },
+            {
+                "state": "ExecTool",
+                "tool": "query_listings",
+                "exit_code": 1,
+                "result": {"error": "downstream failure"},
+            },
+        ],
+    }
+    assert first_failure(trace) == ("SelectTool", "GenArgs")
+
+
+def test_heatmap_counts_each_trace_once_by_first_failure() -> None:
+    traces = load_traces()
+    cells, rows, columns = transition_heatmap(traces)
+    failed = sum(1 for trace in traces if first_failure(trace) is not None)
+    assert failed == 24
+    assert sum(cells.values()) == failed
+    assert set(columns) == {"ParseReq", "SelectTool", "GenArgs", "ExecTool", "HandleOut"}
+    assert "(Start)" in rows
+    assert cells[("(Start)", "ParseReq")] == 2
+    assert cells[("ParseReq", "SelectTool")] == 3
+    assert cells[("SelectTool", "GenArgs")] == 4
+    assert cells[("HandleOut", "GenArgs")] == 2
+    assert cells[("ExecTool", "HandleOut")] == 3
+
+
+def test_top_hotspot_is_genargs_to_exectool() -> None:
+    cells, _, _ = transition_heatmap(load_traces())
+    hotspot, count = top_hotspot(cells)
+    assert hotspot == ("GenArgs", "ExecTool")
+    assert count == 10
+
+
+def test_column_totals_rank_failing_states() -> None:
+    traces = load_traces()
+    cells, rows, columns = transition_heatmap(traces)
+    column_totals = Counter()
+    for (_, in_state), count in cells.items():
+        column_totals[in_state] += count
+    assert dict(column_totals) == {
+        "ParseReq": 2,
+        "SelectTool": 3,
+        "GenArgs": 6,
+        "ExecTool": 10,
+        "HandleOut": 3,
+    }
+    assert column_totals["ExecTool"] == max(column_totals.values())
+
+
+def test_outcome_field_matches_first_failure() -> None:
+    for trace in load_traces():
+        assert (trace["outcome"] == "fail") == (first_failure(trace) is not None)
+
+
+def test_validate_args_reports_schema_violations() -> None:
+    assert validate_args("query_listings", {"city": "Berkeley", "max_price_usd": 600000, "min_bedrooms": 3}) == []
+    errors = validate_args(
+        "query_listings",
+        {"city": "Berkeley", "max_price_usd": "600k", "min_bedrooms": 3},
+    )
+    assert any("max_price_usd" in error for error in errors)
+    date_errors = validate_args("check_calendar", {"date": "next Saturday", "agent_id": "A-12"})
+    assert any("date" in error for error in date_errors)
+
+
+def test_output_handling_detects_misread_and_omission() -> None:
+    result = {"count": 2, "top_price_usd": 450000, "note": "structural issues reported"}
+    misread = {
+        "state": "HandleOut",
+        "tool": "query_listings",
+        "reported": {"count": 2, "top_price_usd": 480000, "note": "structural issues reported"},
+    }
+    omission = {
+        "state": "HandleOut",
+        "tool": "query_listings",
+        "reported": {"count": 2, "top_price_usd": 450000},
+    }
+    accurate = {"state": "HandleOut", "tool": "query_listings", "reported": dict(result)}
+    assert evaluate_step(misread, result)
+    assert evaluate_step(omission, result)
+    assert evaluate_step(accurate, result) == []
+```
+
+### Verification
+
+Run the analyzer and the test suite:
+
+```bash
+cd lab6
+python analyzer.py
+python -m pytest -q
+```
+
+Expected `analyzer.py` output:
+
+```text
+Loaded 30 traces
+
+Four-stage tool-call scores (each step occurrence)
+Stage              Checks  Pass   Rate
+-------------------------------------
+Selection              30    27    90%
+Argument schema        29    23    79%
+Execution exit         23    13    57%
+Output handling        13    10    77%
+
+Transition failure heatmap (first failure only)
+From \ In     ParseReq SelectTool    GenArgs   ExecTool  HandleOut  Total
+-------------------------------------------------------------------------
+(Start)              2          .          .          .          .      2
+ParseReq             .          3          .          .          .      3
+SelectTool           .          .          4          .          .      4
+GenArgs              .          .          .         10          .     10
+ExecTool             .          .          .          .          3      3
+HandleOut            .          .          2          .          .      2
+Column total          2          3          6         10          3     24
+
+Traces with a first failure: 24/30
+Top hotspot: GenArgs -> ExecTool (10 first failures)
+```
+
+Expected `pytest` output:
+
+```text
+.........                                                                [100%]
+9 passed in 0.02s
+```
+
+The stage scores and the heatmap answer different questions. Stage scores show how often each check passes among the steps that reached it; the heatmap attributes each failing trace once, at its earliest broken state, so cascade failures do not distort the hotspot ranking.
+
+> [!success]- Reference solution and common mistakes
+> The reference solution scores stages independently, so `Execution exit` shows the lowest pass rate (57%) and supports the heatmap's top hotspot `GenArgs -> ExecTool` with 10 of the 24 first failures. Column totals rank the failing states: `ExecTool` 10, `GenArgs` 6, `SelectTool` 3, `HandleOut` 3, `ParseReq` 2. Two `GenArgs` failures arrive from `HandleOut` during a refinement cycle, which shows why the row dimension matters.
+> Common mistakes: counting every failing step instead of each trace's first failure, which double-counts cascades; evaluating only the final output and blaming `HandleOut` for an `ExecTool` error; demanding one fixed tool sequence instead of scoring each stage independently; treating a schema-valid argument as semantically correct when the tool still fails at execution; and leaving the heatmap frozen after a prompt or tool change instead of regenerating it to see whether the hotspot moved.
+
+---
+
+## Lab 7 — Judge train/dev/test split, Rogan-Gladen bootstrap CI, and model cascade threshold evaluator
+
+**Goal:** Split 80 labeled traces into stratified `15% Train / 42.5% Dev / 42.5% Test` sets with a zero-leakage assertion, apply the four-step Rogan-Gladen correction to an imperfect judge with both test-set and joint bootstrap 95% confidence intervals, and run an offline model cascade threshold sweep that finds the lowest-cost confidence cutoff preserving at least 95% oracle accuracy.
+
+**Prerequisites:** Completed common setup and Python 3.11+. This lab uses only the Python standard library plus `pytest`.
+
+> **Try first:** Before reading `judge_calibration.py`, predict whether resampling the unlabeled predictions as well as the labeled test set will widen or narrow the confidence interval. Then predict how lowering the cascade threshold trades cost against oracle agreement, and compare your answer with the sweep output.
+
+### Step 1 — Generate the offline datasets
+
+Create `lab7/make_data.py` and run it. It writes `labeled_traces.json` (80 human-labeled traces with judge predictions), `unlabeled_preds.json` (50 raw judge predictions on unlabeled traffic), and `cascade_scores.json` (100 proxy-confidence records with oracle answers).
+
+```python
+#!/usr/bin/env python3
+"""Generate deterministic offline datasets for the Lab 7 judge and cascade."""
+from __future__ import annotations
+
+import json
+import random
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+def build_labeled_traces() -> list[dict]:
+    items: list[dict] = []
+    for index in range(1, 41):
+        items.append(
+            {
+                "id": f"P-{index:02d}",
+                "human_label": "Pass",
+                "judge_pred": "Fail" if index <= 3 else "Pass",
+            }
+        )
+    for index in range(1, 41):
+        items.append(
+            {
+                "id": f"F-{index:02d}",
+                "human_label": "Fail",
+                "judge_pred": "Pass" if index <= 4 else "Fail",
+            }
+        )
+    return items
+
+
+def build_unlabeled_preds(seed: int = 7) -> list[int]:
+    preds = [1] * 35 + [0] * 15
+    random.Random(seed).shuffle(preds)
+    return preds
+
+
+def build_cascade_scores() -> list[dict]:
+    items: list[dict] = []
+
+    def add(confidence: float, proxy_answer: str, oracle_answer: str) -> None:
+        items.append(
+            {
+                "id": f"C-{len(items) + 1:03d}",
+                "confidence": round(confidence, 2),
+                "proxy_answer": proxy_answer,
+                "oracle_answer": oracle_answer,
+            }
+        )
+
+    for index in range(60):
+        add(0.90 + (index % 10) * 0.01, "Pass", "Pass")
+
+    for index in range(25):
+        confidence = 0.60 + index * 0.01
+        if index in (0, 4):
+            add(confidence, "Fail", "Pass")
+        else:
+            add(confidence, "Pass", "Pass")
+
+    for confidence in (0.50, 0.52, 0.54):
+        add(confidence, "Pass", "Pass")
+
+    for index in range(10):
+        add(0.10 + index * 0.02, "Pass", "Fail")
+    add(0.30, "Pass", "Pass")
+    add(0.40, "Pass", "Pass")
+    return items
+
+
+def main() -> None:
+    labeled = build_labeled_traces()
+    unlabeled = build_unlabeled_preds()
+    cascade = build_cascade_scores()
+
+    (ROOT / "labeled_traces.json").write_text(json.dumps(labeled, indent=2) + "\n")
+    (ROOT / "unlabeled_preds.json").write_text(json.dumps(unlabeled) + "\n")
+    (ROOT / "cascade_scores.json").write_text(json.dumps(cascade, indent=2) + "\n")
+
+    print(
+        f"Wrote {len(labeled)} labeled traces, {len(unlabeled)} unlabeled predictions, "
+        f"and {len(cascade)} cascade scores"
+    )
+
+
+if __name__ == "__main__":
+    main()
+```
+
+Run the generator:
+
+```bash
+cd lab7
+python make_data.py
+```
+
+Expected output:
+
+```text
+Wrote 80 labeled traces, 50 unlabeled predictions, and 100 cascade scores
+```
+
+### Step 2 — Implement stratified splitting and zero-leakage checks
+
+Create `lab7/splitting.py`. It preserves the `Pass`/`Fail` balance inside each split, assigns the remainder to the test set, and raises `ValueError` if any trace appears in two splits or if a few-shot training example leaks into dev or test.
+
+```python
+"""Stratified judge train/dev/test splitting with zero-leakage assertions."""
+from __future__ import annotations
+
+import random
+from collections import defaultdict
+
+
+def assert_no_leakage(
+    splits: dict[str, list[dict]],
+    few_shot_ids: list[str] | set[str] | None = None,
+) -> bool:
+    """Raise ValueError if any trace appears in two splits or leaks into eval."""
+    located: dict[str, str] = {}
+    for split_name, items in splits.items():
+        for item in items:
+            item_id = item["id"]
+            if item_id in located:
+                raise ValueError(
+                    f"leakage: {item_id} appears in both {located[item_id]} and {split_name}"
+                )
+            located[item_id] = split_name
+
+    if few_shot_ids is not None:
+        few_shot = set(few_shot_ids)
+        for split_name in ("dev", "test"):
+            leaked = few_shot & {item["id"] for item in splits.get(split_name, [])}
+            if leaked:
+                raise ValueError(
+                    f"leakage: few-shot ids found in {split_name}: {sorted(leaked)}"
+                )
+    return True
+
+
+def stratified_split(
+    items: list[dict],
+    *,
+    ratios: tuple[float, float, float] = (0.15, 0.425, 0.425),
+    seed: int = 42,
+) -> dict[str, list[dict]]:
+    """Split items into train/dev/test, preserving the human-label class balance."""
+    if abs(sum(ratios) - 1.0) > 1e-9:
+        raise ValueError(f"ratios must sum to 1.0, got {ratios}")
+    if len(ratios) != 3:
+        raise ValueError("ratios must contain exactly three values")
+
+    strata: dict[str, list[dict]] = defaultdict(list)
+    for item in items:
+        strata[item["human_label"]].append(item)
+
+    rng = random.Random(seed)
+    splits: dict[str, list[dict]] = {"train": [], "dev": [], "test": []}
+    for label in sorted(strata):
+        group = sorted(strata[label], key=lambda item: item["id"])
+        rng.shuffle(group)
+        total = len(group)
+        n_train = round(total * ratios[0])
+        n_dev = round(total * ratios[1])
+        n_test = total - n_train - n_dev
+        if n_test < 0:
+            raise ValueError(f"split ratios leave a negative test size for {label}")
+        splits["train"].extend(group[:n_train])
+        splits["dev"].extend(group[n_train : n_train + n_dev])
+        splits["test"].extend(group[n_train + n_dev :])
+
+    for name in splits:
+        splits[name].sort(key=lambda item: item["id"])
+    assert_no_leakage(splits)
+    return splits
+```
+
+### Step 3 — Implement the Rogan-Gladen estimator with two bootstraps
+
+Create `lab7/judge_calibration.py`. The four-step estimator computes TPR and TNR on the held-out test split, observes the raw judge pass rate on unlabeled predictions, corrects it with `theta = (p_obs + TNR - 1) / (TPR + TNR - 1)` clipped to `[0, 1]`, and guards the denominator with a `0.05` floor. It returns the test-set resampling 95% CI (resampling labeled test pairs while holding `p_obs` fixed) and the joint bootstrap 95% CI (also resampling the unlabeled predictions), which captures unlabeled-sample uncertainty as well.
+
+```python
+"""Rogan-Gladen imperfect-judge correction with bootstrap confidence intervals."""
+from __future__ import annotations
+
+import json
+import math
+import random
+from collections import Counter
+from pathlib import Path
+
+from splitting import assert_no_leakage, stratified_split
+
+ROOT = Path(__file__).resolve().parent
+LABELED = ROOT / "labeled_traces.json"
+UNLABELED = ROOT / "unlabeled_preds.json"
+
+
+def tpr_tnr(labels: list[int], preds: list[int]) -> tuple[float, float]:
+    """Compute TPR (Pass positivity) and TNR from human labels and judge predictions."""
+    if len(labels) != len(preds):
+        raise ValueError("labels and preds must have the same length")
+    pairs = list(zip(labels, preds))
+    positives = sum(1 for label, _ in pairs if label == 1)
+    negatives = len(pairs) - positives
+    if positives == 0 or negatives == 0:
+        raise ValueError("test set must contain both Pass and Fail human labels")
+    tp = sum(1 for label, pred in pairs if label == 1 and pred == 1)
+    tn = sum(1 for label, pred in pairs if label == 0 and pred == 0)
+    return tp / positives, tn / negatives
+
+
+def rogan_gladen(p_obs: float, tpr: float, tnr: float) -> float:
+    """Bias-correct an observed pass rate using judge sensitivity and specificity."""
+    denominator = tpr + tnr - 1.0
+    if denominator < 0.05:
+        raise ValueError(
+            "Rogan-Gladen denominator is below 0.05; judge accuracy is too low for correction"
+        )
+    return min(1.0, max(0.0, (p_obs + tnr - 1.0) / denominator))
+
+
+def percentile(samples: list[float], q: float) -> float:
+    """Linear-interpolated percentile for a non-empty list of numbers."""
+    if not samples:
+        raise ValueError("Cannot compute a percentile of an empty list")
+    data = sorted(samples)
+    position = (len(data) - 1) * q
+    low = math.floor(position)
+    high = math.ceil(position)
+    if low == high:
+        return data[low]
+    weight = position - low
+    return data[low] * (1.0 - weight) + data[high] * weight
+
+
+def estimate_success_rate(
+    test_labels: list[int],
+    test_preds: list[int],
+    unlabeled_preds: list[int],
+    *,
+    B: int = 20000,
+    seed: int = 42,
+    joint: bool = False,
+) -> tuple[float, float, float]:
+    """Return point estimate plus 95% bootstrap CI bounds for true success rate."""
+    labels = list(test_labels)
+    preds = list(test_preds)
+    unlabeled = list(unlabeled_preds)
+    if len(labels) != len(preds):
+        raise ValueError("test_labels and test_preds must have the same length")
+    if not unlabeled:
+        raise ValueError("unlabeled_preds must not be empty")
+
+    tpr, tnr = tpr_tnr(labels, preds)
+    p_obs = sum(unlabeled) / len(unlabeled)
+    theta_hat = rogan_gladen(p_obs, tpr, tnr)
+
+    n = len(labels)
+    m = len(unlabeled)
+    rng = random.Random(seed)
+    samples: list[float] = []
+    for _ in range(B):
+        boot_idx = [rng.randrange(n) for _ in range(n)]
+        lbl_boot = [labels[i] for i in boot_idx]
+        pred_boot = [preds[i] for i in boot_idx]
+        p_boot = sum(lbl_boot)
+        f_boot = n - p_boot
+        if p_boot == 0 or f_boot == 0:
+            continue
+        tpr_star = (
+            sum(1 for y, yhat in zip(lbl_boot, pred_boot) if y == 1 and yhat == 1)
+            / p_boot
+        )
+        tnr_star = (
+            sum(1 for y, yhat in zip(lbl_boot, pred_boot) if y == 0 and yhat == 0)
+            / f_boot
+        )
+        denom_star = tpr_star + tnr_star - 1.0
+        if denom_star < 0.05:
+            continue
+        if joint:
+            k_star = sum(unlabeled[rng.randrange(m)] for _ in range(m))
+            p_obs_star = k_star / m
+        else:
+            p_obs_star = p_obs
+        theta_star = (p_obs_star + tnr_star - 1.0) / denom_star
+        samples.append(min(1.0, max(0.0, theta_star)))
+
+    if not samples:
+        raise RuntimeError("No valid bootstrap samples; check inputs")
+    low = percentile(samples, 0.025)
+    high = percentile(samples, 0.975)
+    return theta_hat, low, high
+
+
+def class_counts(items: list[dict]) -> Counter:
+    return Counter(item["human_label"] for item in items)
+
+
+def main() -> None:
+    items = json.loads(LABELED.read_text())
+    unlabeled_preds = json.loads(UNLABELED.read_text())
+    splits = stratified_split(items, seed=42)
+    assert_no_leakage(splits)
+
+    print(
+        f"Split sizes: train={len(splits['train'])}, "
+        f"dev={len(splits['dev'])}, test={len(splits['test'])}"
+    )
+    for name in ("train", "dev", "test"):
+        counts = class_counts(splits[name])
+        print(f"  {name:<5} Pass={counts['Pass']} Fail={counts['Fail']}")
+
+    test_labels = [1 if item["human_label"] == "Pass" else 0 for item in splits["test"]]
+    test_preds = [1 if item["judge_pred"] == "Pass" else 0 for item in splits["test"]]
+    tpr, tnr = tpr_tnr(test_labels, test_preds)
+    p_obs = sum(unlabeled_preds) / len(unlabeled_preds)
+    theta_hat = rogan_gladen(p_obs, tpr, tnr)
+
+    _, test_low, test_high = estimate_success_rate(
+        test_labels, test_preds, unlabeled_preds, B=20000, seed=42, joint=False
+    )
+    _, joint_low, joint_high = estimate_success_rate(
+        test_labels, test_preds, unlabeled_preds, B=20000, seed=42, joint=True
+    )
+
+    print(f"Test judge: TPR={tpr:.3f} TNR={tnr:.3f}")
+    print(f"Unlabeled raw pass rate: p_obs={p_obs:.3f} ({sum(unlabeled_preds)}/{len(unlabeled_preds)})")
+    print(f"Rogan-Gladen point estimate: theta={theta_hat:.3f}")
+    print(f"Test-set bootstrap 95% CI: [{test_low:.3f}, {test_high:.3f}]")
+    print(f"Joint bootstrap 95% CI:    [{joint_low:.3f}, {joint_high:.3f}]")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### Step 4 — Implement the model cascade threshold sweep
+
+Create `lab7/cascade.py`. The cascade accepts the cheap proxy answer when its confidence is at or above the threshold and escalates to the oracle otherwise. The sweep tests every observed confidence value, picks the lowest threshold that preserves the target oracle accuracy (which also minimizes escalations and cost because escalation count is monotonic in the threshold), and reports average cost per item.
+
+```python
+"""Offline model-cascade threshold sweep against an oracle model."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+SCORES = ROOT / "cascade_scores.json"
+PROXY_COST_USD = 0.01
+ORACLE_COST_USD = 0.20
+
+
+def cascade_metrics(
+    confidences: list[float],
+    proxy_answers: list[str],
+    oracle_answers: list[str],
+    threshold: float,
+) -> dict[str, float | int]:
+    """Accept proxy answers at or above threshold; escalate the rest to the oracle."""
+    if not (len(confidences) == len(proxy_answers) == len(oracle_answers)):
+        raise ValueError("confidence and answer lists must have equal length")
+    escalated = 0
+    correct = 0
+    for confidence, proxy, oracle in zip(confidences, proxy_answers, oracle_answers):
+        if confidence >= threshold:
+            answer = proxy
+        else:
+            answer = oracle
+            escalated += 1
+        correct += int(answer == oracle)
+    total = len(confidences)
+    return {
+        "threshold": threshold,
+        "escalations": escalated,
+        "escalation_rate": escalated / total if total else 0.0,
+        "accuracy": correct / total if total else 0.0,
+    }
+
+
+def sweep_thresholds(
+    confidences: list[float],
+    proxy_answers: list[str],
+    oracle_answers: list[str],
+) -> list[dict[str, float | int]]:
+    """Evaluate every observed confidence value as a candidate threshold."""
+    candidates = sorted(set(confidences))
+    return [
+        cascade_metrics(confidences, proxy_answers, oracle_answers, threshold)
+        for threshold in candidates
+    ]
+
+
+def select_threshold(
+    confidences: list[float],
+    proxy_answers: list[str],
+    oracle_answers: list[str],
+    *,
+    target: float = 0.95,
+) -> dict[str, float | int]:
+    """Pick the lowest-cost threshold that preserves the target oracle accuracy."""
+    rows = sweep_thresholds(confidences, proxy_answers, oracle_answers)
+    for row in rows:
+        if row["accuracy"] >= target:
+            return row
+    return cascade_metrics(
+        confidences,
+        proxy_answers,
+        oracle_answers,
+        max(confidences) + 1.0,
+    )
+
+
+def average_cost(
+    escalations: int,
+    total: int,
+    *,
+    proxy_cost_usd: float = PROXY_COST_USD,
+    oracle_cost_usd: float = ORACLE_COST_USD,
+) -> float:
+    """Per-item spend: every item hits the proxy; only escalations hit the oracle."""
+    if total == 0:
+        raise ValueError("total must be positive")
+    return proxy_cost_usd + (escalations / total) * oracle_cost_usd
+
+
+def main() -> None:
+    items = json.loads(SCORES.read_text())
+    confidences = [item["confidence"] for item in items]
+    proxy_answers = [item["proxy_answer"] for item in items]
+    oracle_answers = [item["oracle_answer"] for item in items]
+
+    rows = sweep_thresholds(confidences, proxy_answers, oracle_answers)
+    print("Threshold sweep (rows where oracle accuracy changes)")
+    print(f"{'Threshold':>9}  {'Escalations':>11}  {'Accuracy':>8}  {'Avg cost/item':>13}")
+    print("-" * 50)
+    previous = None
+    for row in rows:
+        if previous is None or row["accuracy"] != previous:
+            cost = average_cost(row["escalations"], len(items))
+            print(
+                f"{row['threshold']:>9.2f}  {row['escalations']:>11}  "
+                f"{row['accuracy']:>8.2f}  ${cost:>12.3f}"
+            )
+        previous = row["accuracy"]
+
+    selected = select_threshold(
+        confidences,
+        proxy_answers,
+        oracle_answers,
+        target=0.95,
+    )
+    cost = average_cost(selected["escalations"], len(items))
+    print(
+        f"Selected threshold: {selected['threshold']:.2f} -> "
+        f"accuracy={selected['accuracy']:.2f}, "
+        f"escalations={selected['escalations']}/{len(items)}, "
+        f"avg cost=${cost:.3f}/item"
+    )
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### Step 5 — Write the pytest suite
+
+Create `lab7/test_lab7.py`. The tests verify split sizes and class balance, rejection of every leakage path, exact test-set confusion counts, the Rogan-Gladen point estimate and denominator guard, deterministic bootstrap bounds, wider joint uncertainty, cascade switching, and minimal-cost threshold selection.
+
+```python
+"""Pytest checks for Lab 7 split, Rogan-Gladen bootstrap, and cascade sweep."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from cascade import (
+    average_cost,
+    cascade_metrics,
+    select_threshold,
+    sweep_thresholds,
+)
+from judge_calibration import (
+    estimate_success_rate,
+    rogan_gladen,
+    tpr_tnr,
+)
+from splitting import assert_no_leakage, stratified_split
+
+ROOT = Path(__file__).resolve().parent
+LABELED = ROOT / "labeled_traces.json"
+UNLABELED = ROOT / "unlabeled_preds.json"
+SCORES = ROOT / "cascade_scores.json"
+
+
+@pytest.fixture(scope="module")
+def splits() -> dict[str, list[dict]]:
+    items = json.loads(LABELED.read_text())
+    return stratified_split(items, seed=42)
+
+
+def test_stratified_split_sizes_and_class_balance(splits: dict[str, list[dict]]) -> None:
+    assert {name: len(items) for name, items in splits.items()} == {
+        "train": 12,
+        "dev": 34,
+        "test": 34,
+    }
+    for name, expected_per_class in (("train", 6), ("dev", 17), ("test", 17)):
+        labels = [item["human_label"] for item in splits[name]]
+        assert labels.count("Pass") == expected_per_class
+        assert labels.count("Fail") == expected_per_class
+
+
+def test_zero_leakage_assertion_catches_all_leak_paths(splits: dict[str, list[dict]]) -> None:
+    assert assert_no_leakage(splits) is True
+    assert assert_no_leakage(splits, few_shot_ids=[splits["train"][0]["id"]]) is True
+
+    copied = {name: list(items) for name, items in splits.items()}
+    copied["dev"].append(copied["train"][0])
+    with pytest.raises(ValueError, match="leakage"):
+        assert_no_leakage(copied)
+
+    leaked_few_shot = [splits["test"][0]["id"]]
+    with pytest.raises(ValueError, match="leakage"):
+        assert_no_leakage(splits, few_shot_ids=leaked_few_shot)
+
+
+def test_test_split_judge_confusion_counts(splits: dict[str, list[dict]]) -> None:
+    labels = [1 if item["human_label"] == "Pass" else 0 for item in splits["test"]]
+    preds = [1 if item["judge_pred"] == "Pass" else 0 for item in splits["test"]]
+    tp = sum(1 for y, p in zip(labels, preds) if y == 1 and p == 1)
+    fn = sum(1 for y, p in zip(labels, preds) if y == 1 and p == 0)
+    fp = sum(1 for y, p in zip(labels, preds) if y == 0 and p == 1)
+    tn = sum(1 for y, p in zip(labels, preds) if y == 0 and p == 0)
+    assert (tp, fn, fp, tn) == (16, 1, 3, 14)
+    tpr, tnr = tpr_tnr(labels, preds)
+    assert tpr == 16 / 17
+    assert tnr == 14 / 17
+
+
+def test_rogan_gladen_point_estimate_and_clipping() -> None:
+    theta = rogan_gladen(35 / 50, 16 / 17, 14 / 17)
+    assert theta == pytest.approx(89 / 130)
+    assert rogan_gladen(1.0, 0.9, 0.8) == 1.0
+    assert rogan_gladen(0.0, 0.9, 0.8) == 0.0
+
+
+def test_rogan_gladen_denominator_guard() -> None:
+    with pytest.raises(ValueError, match="below 0.05"):
+        rogan_gladen(0.5, 0.5, 0.5)
+    with pytest.raises(ValueError, match="below 0.05"):
+        rogan_gladen(0.5, 0.52, 0.50)
+
+
+def test_estimate_success_rate_is_deterministic_and_bounded(splits: dict[str, list[dict]]) -> None:
+    unlabeled_preds = json.loads(UNLABELED.read_text())
+    labels = [1 if item["human_label"] == "Pass" else 0 for item in splits["test"]]
+    preds = [1 if item["judge_pred"] == "Pass" else 0 for item in splits["test"]]
+    first = estimate_success_rate(labels, preds, unlabeled_preds, B=1500, seed=42)
+    second = estimate_success_rate(labels, preds, unlabeled_preds, B=1500, seed=42)
+    theta, low, high = first
+    assert first == second
+    assert theta == pytest.approx(89 / 130)
+    assert 0.0 <= low <= high <= 1.0
+
+
+def test_joint_bootstrap_captures_more_uncertainty(splits: dict[str, list[dict]]) -> None:
+    unlabeled_preds = json.loads(UNLABELED.read_text())
+    labels = [1 if item["human_label"] == "Pass" else 0 for item in splits["test"]]
+    preds = [1 if item["judge_pred"] == "Pass" else 0 for item in splits["test"]]
+    _, test_low, test_high = estimate_success_rate(
+        labels, preds, unlabeled_preds, B=20000, seed=42, joint=False
+    )
+    _, joint_low, joint_high = estimate_success_rate(
+        labels, preds, unlabeled_preds, B=20000, seed=42, joint=True
+    )
+    assert joint_low <= test_low
+    assert joint_high >= test_high
+    assert (joint_high - joint_low) > (test_high - test_low)
+
+
+def test_estimate_success_rate_rejects_low_accuracy_judge() -> None:
+    labels = [1, 0, 1, 0]
+    preds = [1, 0, 0, 1]
+    with pytest.raises(ValueError, match="below 0.05"):
+        estimate_success_rate(labels, preds, [1, 0, 1, 0], B=200)
+
+
+def test_cascade_metrics_threshold_switch() -> None:
+    confidences = [0.90, 0.40, 0.50]
+    proxy = ["Pass", "Pass", "Fail"]
+    oracle = ["Pass", "Fail", "Fail"]
+    high = cascade_metrics(confidences, proxy, oracle, 0.50)
+    assert high["threshold"] == 0.50
+    assert high["escalations"] == 1
+    assert high["escalation_rate"] == pytest.approx(1 / 3)
+    assert high["accuracy"] == pytest.approx(1.0)
+    low = cascade_metrics(confidences, proxy, oracle, 0.10)
+    assert low["escalations"] == 0
+    assert low["accuracy"] == pytest.approx(2 / 3)
+
+
+def test_select_threshold_meets_target_at_lowest_cost() -> None:
+    items = json.loads(SCORES.read_text())
+    confidences = [item["confidence"] for item in items]
+    proxy = [item["proxy_answer"] for item in items]
+    oracle = [item["oracle_answer"] for item in items]
+    rows = sweep_thresholds(confidences, proxy, oracle)
+    selected = select_threshold(confidences, proxy, oracle, target=0.95)
+    assert selected["threshold"] == 0.24
+    assert selected["accuracy"] == pytest.approx(0.95)
+    assert selected["escalations"] == 7
+
+    lower_rows = [row for row in rows if row["threshold"] < selected["threshold"]]
+    assert lower_rows
+    assert all(row["accuracy"] < 0.95 for row in lower_rows)
+    feasible = [row for row in rows if row["accuracy"] >= 0.95]
+    assert all(row["escalations"] >= selected["escalations"] for row in feasible)
+
+    perfect = select_threshold(confidences, proxy, oracle, target=1.0)
+    assert perfect["accuracy"] == pytest.approx(1.0)
+    assert perfect["escalations"] == 20
+
+
+def test_average_cost_formula() -> None:
+    assert average_cost(7, 100) == pytest.approx(0.024)
+    assert average_cost(0, 100) == pytest.approx(0.01)
+    assert average_cost(100, 100) == pytest.approx(0.21)
+```
+
+### Verification
+
+Run the data generator, both CLIs, and the test suite:
+
+```bash
+cd lab7
+python make_data.py
+python judge_calibration.py
+python cascade.py
+python -m pytest -q
+```
+
+Expected `judge_calibration.py` output:
+
+```text
+Split sizes: train=12, dev=34, test=34
+  train Pass=6 Fail=6
+  dev   Pass=17 Fail=17
+  test  Pass=17 Fail=17
+Test judge: TPR=0.941 TNR=0.824
+Unlabeled raw pass rate: p_obs=0.700 (35/50)
+Rogan-Gladen point estimate: theta=0.685
+Test-set bootstrap 95% CI: [0.550, 0.840]
+Joint bootstrap 95% CI:    [0.457, 0.909]
+```
+
+Expected `cascade.py` output:
+
+```text
+Threshold sweep (rows where oracle accuracy changes)
+Threshold  Escalations  Accuracy  Avg cost/item
+--------------------------------------------------
+     0.10            0      0.88  $       0.010
+     0.12            1      0.89  $       0.012
+     0.14            2      0.90  $       0.014
+     0.16            3      0.91  $       0.016
+     0.18            4      0.92  $       0.018
+     0.20            5      0.93  $       0.020
+     0.22            6      0.94  $       0.022
+     0.24            7      0.95  $       0.024
+     0.26            8      0.96  $       0.026
+     0.28            9      0.97  $       0.028
+     0.30           10      0.98  $       0.030
+     0.61           16      0.99  $       0.042
+     0.65           20      1.00  $       0.050
+Selected threshold: 0.24 -> accuracy=0.95, escalations=7/100, avg cost=$0.024/item
+```
+
+Expected `pytest` output:
+
+```text
+...........                                                              [100%]
+11 passed in 0.82s
+```
+
+The held-out test split produces TPR = 16/17 = 0.941 and TNR = 14/17 = 0.824. With 35 of 50 unlabeled predictions marked Pass, the observed rate 0.700 corrects down to 0.685 = 89/130. The test-set bootstrap CI is [0.550, 0.840]; resampling the unlabeled predictions too widens it to [0.457, 0.909]. The cascade accepts proxy answers at confidence 0.24 or higher, escalates 7 of 100 items, reaches exactly 95% oracle agreement, and costs $0.024 per item.
+
+> [!success]- Reference solution and common mistakes
+> The reference solution splits 80 labeled traces into 12 train, 34 dev, and 34 test (15% / 42.5% / 42.5%) with 6/6, 17/17, and 17/17 Pass/Fail balance; proves zero overlap between splits and against few-shot demo IDs; computes the Rogan-Gladen point estimate and rejects `TPR + TNR - 1 < 0.05`; returns both test-set and joint bootstrap CIs; and sweeps cascade thresholds to find `0.24`, the lowest-cost cutoff that keeps at least 95% oracle agreement.
+> Common mistakes: leaving few-shot training examples in the dev or test split; reporting accuracy on dev as final judge performance; using the denominator when `TPR + TNR - 1` is near zero instead of refusing the correction; clipping the point estimate while skipping the clip inside bootstrap iterations; reporting only the test-set bootstrap when the unlabeled sample is also uncertain; reporting a point estimate without an interval; and choosing the highest cascade threshold or tuning until accuracy looks good instead of selecting the lowest-cost threshold that meets the accuracy target.

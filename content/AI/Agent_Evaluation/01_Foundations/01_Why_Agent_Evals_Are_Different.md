@@ -12,6 +12,7 @@ source:
   - https://www.anthropic.com/engineering/building-effective-agents
   - https://hamel.dev/blog/posts/field-guide/
   - https://arxiv.org/abs/2404.12272
+  - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 1–2"
 ---
 
 # 1. Why agent evaluations are different
@@ -52,6 +53,14 @@ Four forces separate agent evals from single-turn tests:
 In one widely discussed example from Anthropic's evaluation guide, Opus 4.5 solved a τ²-bench flight-booking problem by discovering a loophole in the written airline policy. The agent "failed" the evaluation as written, yet it actually produced a better solution for the customer than the intended answer.
 
 That story carries two lessons. First, an evaluation is a proxy for your success criteria, not the definition of good behavior — when a transcript fails but the outcome helps the user more, you must read the transcript before blaming the model. Second, graders must be resistant to bypasses: a task and its graders should be designed so that passing genuinely requires solving the problem rather than exploiting a loophole. Harden the rules, but keep room for valid creative solutions that your grader did not anticipate.
+
+### Case study: Moffatt v. Air Canada (2024)
+
+The liability case shows why evaluation is a product requirement, not a quality nicety. In late 2022, a passenger named Jake Moffatt asked Air Canada's support chatbot whether he could get a bereavement fare after his grandmother died.
+
+The chatbot said he could book a regular fare and claim the bereavement discount as a refund within 90 days of the flight. The real policy required requesting the discount before the flight. Air Canada refused the refund, and in February 2024 the British Columbia Civil Resolution Tribunal ruled for Moffatt, rejected the airline's argument that the chatbot was a "separate legal entity," and held the airline liable for the hallucinated policy. The chatbot was removed soon after.
+
+Nobody caught the failure before a customer relied on it. A small systematic eval over common policy questions could have flagged the discrepancy before launch. The book notes that the root cause is unknown: the chatbot may have paraphrased policy text, or cross-contaminated its answer with other airlines' policies that allow retroactive claims. The legal lesson is direct: the application team owns what the agent tells users, and an answer that looks authoritative is not evidence that it is correct.
 
 > [!question]- Think first: Your flight-booking agent ends its transcript with "Your flight is now booked for 18:30 — booking confirmed!" but the reservations table has no active row for that flight. Did the trial pass?
 > **Solution:** No, the trial failed. The transcript is only a claim; the outcome is the ground truth. A grader that checks only the confirmation text rewards a hallucinated booking, so a state check on the reservations table must be the primary pass criterion.
@@ -148,6 +157,130 @@ trial:
   trial_status: "pass"
 ```
 
+## The agent component ladder
+
+Not every "agent" is a loop. Shankar and Husain define an LLM agent broadly as the LLM-driven component inside an application, from a single call with no tools to a system calling many tools in a loop. Each rung up the ladder adds capability, and each rung also adds behaviors you must evaluate.
+
+| Rung | What the system does | Example | New eval surface | Autonomy |
+| --- | --- | --- | --- | --- |
+| Single LLM call | One prompt in, one response out | Summarize an email | Output format, factuality | None |
+| Conversations | Appends dialogue history across turns | Support chat | Consistency across turns, context retention | Low |
+| Retrieval (RAG) | Fetches passages and puts them in the prompt | Look up prior tickets from the same sender | Whether the right passages were retrieved and used | Low |
+| Tools | Calls functions with arguments and reads results | `normalize_phone`, `process_refund` | Tool choice, arguments, error handling | Medium |
+| Agent loop | Decides each next action until the task is done | Multi-step booking agent | All of the above plus stopping, sequencing, and budget | High |
+
+The cross-cutting design choice is **autonomy**. At one end, you constrain the agent to a fixed sequence of steps with no discretion; at the other, you let it decide each turn which tool to call and when to stop. More autonomy makes the agent more flexible but harder to evaluate, because the space of possible behaviors grows with every decision. Decide autonomy deliberately and state it in the prompt: "if anything is ambiguous, ask the user" versus "infer the most likely intent and continue." Leaving that choice implicit makes the agent less predictable and every eval noisier.
+
+The ladder also tells you where tool-layer risk enters. Tools let the model take actions, so validate inputs and review security before allowing calls that modify data or external systems. With MCP tool servers, schemas can change between calls and a server may expose many more tools than the agent should use; both schema drift and permission scoping become eval targets.
+
+## Evaluation across the LLM lifecycle
+
+Evaluation means different things at three stages. Only the last stage belongs to you, the application team, and it is the focus of this track.
+
+| Stage | Who owns it | What is evaluated | Typical measures |
+| --- | --- | --- | --- |
+| Pretraining | Foundation-model lab | Prediction of the next token on held-out text, and how loss scales with data and compute | Perplexity (average negative log-likelihood per token; lower is better), loss curves, scaling-law analysis |
+| Post-training | Foundation-model lab | Instruction following, reasoning, safety, and coding through task benchmarks | Public benchmark scores, preference data, model-judged comparisons |
+| Application | You, the application team | Whether your pipeline works for your users, data, and constraints | Task-specific graders, trace review, production monitoring |
+
+**Pretraining** builds a foundation model from massive text and code, one token at a time. Its intrinsic metrics show statistical absorption of language, not usefulness for your task. A lower perplexity does not tell you whether the model summarizes an email correctly.
+
+**Post-training** adapts the pretrained model to be useful: fine-tuning on curated examples, preference pairs where a human picked the better response, and methods such as direct preference optimization (DPO), process reward models, and reinforcement learning with verifiable rewards (RLVR). The post-training method shapes the errors you inherit in your application, so it is worth knowing even if you never train a model.
+
+**Application** is where you integrate a trained model into a concrete workflow such as email triage, support, or contract review. Evaluation here must be tailored to your goals and your data. Most applications are not on any public leaderboard, so the application team owns defining success, designing metrics, and implementing monitoring.
+
+Within the application, distinguish two failure layers. **Agent-level failures** are wrong tool calls, incorrect reasoning, and bad output formats. **Application-level failures** are broken UI, missing data, and slow response times. This track focuses on agent-level evaluation, though the boundary matters when you triage a user complaint.
+
+Evaluation also runs in four modes inside an application: **monitoring** (continuous checks for drift), **guardrails** (critical-path checks that block, retry, or fall back), **improvement mechanisms** (feedback, few-shot examples, and failure-driven redesign), and **model migration** (comparing versions before switching). Prelaunch evaluation catches failures before users see them; production monitoring catches the ones that only appear when input distributions shift.
+
+## The three gulfs
+
+Even with a good harness, most evaluation trouble traces back to one of three gaps, adapted from Shankar et al. (2025) and inspired by Donald Norman's gulfs of execution and evaluation. Naming the gulf tells you whether to read more data, rewrite the specification, or measure inconsistent behavior.
+
+- **Gulf of Comprehension (developer ↔ data).** The gap between what you assume the inputs and outputs look like and what they actually contain. Email inputs include forwards, long quoted threads, multiple signatures, and text pasted badly from PDFs; outputs may drop key details or copy boilerplate such as confidentiality notices.
+- **Gulf of Specification (developer ↔ agent).** The gap between what you want and what you actually told the agent. "Extract the sender's name and summarize the key requests" leaves format, length, and what counts as a request unstated, so the model guesses and guesses differ across runs.
+- **Gulf of Generalization (data ↔ agent).** The gap between clear instructions and consistent behavior on real, varied inputs. The prompt says to take the sender from the header, yet occasionally the model returns a name mentioned in the body. Nothing is wrong with the data understanding or the prompt; the model failed to apply the instruction consistently.
+
+```mermaid
+flowchart TB
+    DEV["Developer<br/>intent, prompt, agent logic"]
+    DATA["Real data<br/>inputs and outputs"]
+    AGENT["LLM agent<br/>behavior on each input"]
+    DEV -->|"Gulf of Specification<br/>What you want vs. what you told the agent"| AGENT
+    DEV -->|"Gulf of Comprehension<br/>What you assume vs. what the data contains"| DATA
+    DATA -->|"Gulf of Generalization<br/>Clear instructions vs. inconsistent behavior"| AGENT
+```
+
+Evaluation strategy depends on which gulf is the primary source of failure. Use this diagnosis table before you build a grader.
+
+| Gulf | Symptom | First move |
+| --- | --- | --- |
+| Comprehension | You cannot say which inputs or outputs are common | Read more traces and characterize inputs and outputs at scale before changing anything |
+| Specification | You can show the requirement you wanted, but the prompt never states it | Make the requirement explicit; revise the prompt or agent logic |
+| Generalization | The requirement is explicit and the agent still fails on some inputs | Measure the failure rate, then consider more examples, better retrieval, or fine-tuning |
+
+The same three gulfs appear in other domains. For a customer support chatbot, comprehension is the variety of queries (multilingual, typos, multi-part questions), specification is defining a "good" response such as when to escalate, and generalization is handling billing well but failing on product-specific questions. For a coding assistant, comprehension is how developers describe vague or incomplete requests, specification is output format and style conventions, and generalization is doing well in Python but failing on a less common language or a multi-file change.
+
+User agency also varies by application and sets the stakes. Programmers using a coding assistant can specify requirements precisely and run tests, so they can catch many specification and generalization failures themselves. Users of a personal styling app may not know how to specify requirements and cannot tell when a generalization failure produces a plausible but wrong suggestion, so the app must ask clarifying questions and evaluate more rigorously. Higher stakes in a gulf call for more rigor.
+
+> [!question]- Think first: Your agent ignores a filter the user stated, and the prompt clearly includes that filter. Which gulf is this, and what do you do before building an evaluator?
+> **Solution:** Check the gulf of specification first: confirm the filter truly appears in the prompt and reaches the model. Once the requirement is explicit and the agent still drops it, the failure is in the gulf of generalization; measure its frequency with an evaluator rather than calling it a bad model.
+
+## The Analyze–Measure–Improve lifecycle
+
+The three gulfs are not solved once. They are bridged in a loop: understand failures (**Analyze**), quantify them (**Measure**), and fix them (**Improve**).
+
+```mermaid
+flowchart LR
+    A["Analyze: read traces, list failure modes"] --> M["Measure: quantify failure rates with evaluators"]
+    M --> I["Improve: fix the specification or generalization"]
+    I -->|"Read new traces"| A
+```
+
+**Analyze** means looking at real inputs and outputs to identify failure modes, not counting them yet. Read traces (the full record of each request), talk to users and domain experts about what "correct" looks like, and build a list of ways the system fails. This closes the gulf of comprehension, and it often surfaces specification and generalization issues in the same reading session. Chapter 2 covers the full method.
+
+**Measure** quantifies generalization. The key question is how often each failure mode occurs and whether that rate is low enough for the system to be usable. Without measurement, a handful of traces mislead in either direction: a few bad examples make a good system look broken, and a few good ones make a broken system look fine.
+
+Build evaluators (code-based rules or an LLM judge) that score traces without human review. Send specification failures back to Improve first; an evaluator for a requirement the prompt never stated measures the wrong thing.
+
+**Improve** chooses a fix based on the error source. Specification gaps call for a tighter prompt or adjusted agent logic. Generalization failures call for stronger interventions such as more examples, refined retrieval, or fine-tuning on labeled data. Then run Analyze and Measure again on fresh traces.
+
+## Absolute vs. comparative evaluation
+
+Every evaluation setup answers one of two questions: "Is this system good enough to ship?" (absolute) or "Which of these options works better?" (comparative). Most teams start absolute because they need to know whether a single configuration works before comparing alternatives.
+
+### Absolute evaluation: does it meet the bar?
+
+Absolute evaluation defines what "good enough" means and checks whether outputs meet it. There are two metric families.
+
+**Reference-based evaluation** compares the output with a labeled ground truth: a human-written summary, an extracted field, a classification label, or a structured record. Its appeal is a clear right-or-wrong comparison.
+
+It has two problems. Labeled data is expensive, and many tasks have several valid outputs, so scaling against one reference penalizes perfectly good answers. "Reset password; confirm email on file" and "Help me log in; verify your registered address" can both be correct.
+
+Use reference-based methods only when there is genuinely one correct answer, such as checking an extracted field. As agents take on long multi-step workloads, reference-based checks regain value because labeled outcomes are more deterministic than model judges on complex transcripts.
+
+**Reference-free evaluation** checks the output against criteria you define: required fields, format rules, completeness, and factuality. No gold answer is needed.
+
+For an email summarizer, criteria might be that the output has a `Sender:` field, at most three bullets, no quoted thread text, and no invented details. Automate the check with rules or with a model judge. Most teams lack labeled datasets, so reference-free is the practical default.
+
+Either way, invest in reference data when you can. Even 50–100 human-labeled "golden" outputs give you ground truth to validate automated judges and catch regressions. Error analysis naturally produces these labeled examples as a byproduct.
+
+### Comparative evaluation: which is better?
+
+Comparative evaluation shifts the question to "which is better?" and is most useful once a system works reasonably well and you are choosing between prompts, models, or retrieval methods.
+
+- **Pairwise comparison.** Generate output A and output B for each input, then have a human or model pick the better one against a criterion. It is a low-cost way to make early development decisions quickly.
+- **Ranking and leaderboards.** Evaluators rank three or more options per input, and rankings aggregate across many inputs into system-level scores or leaderboards. Public arenas and internal leaderboards use this format.
+- **A/B testing.** For production changes with measurable user impact, randomized A/B tests on real traffic are the statistically rigorous comparison. Pairwise preference is not a substitute for an A/B test when user outcomes are at stake. [[AI/Platform/06_Observability_And_Continual_Improvement|Platform Observability & Continual Improvement]] covers the production measurement layer.
+
+| Setup | Question | Method | When to use | Main risk |
+| --- | --- | --- | --- | --- |
+| Reference-based absolute | Does the output match the correct answer? | Compare against a human-labeled golden output | One genuinely correct answer exists | Expensive labels; penalizes valid alternatives |
+| Reference-free absolute | Does the output meet our criteria? | Rules or a rubric judge on format, completeness, factuality | Default when no gold answer exists | Ambiguous rubric; unvalidated judge |
+| Pairwise comparative | Which of these two is better? | A human or model picks A or B | Early prompt and model choices | Bias; not a shipping bar |
+| Ranking / leaderboard | Which options rank highest? | Rank three or more per input and aggregate | Comparing many candidates internally | Aggregate hides per-slice failures |
+| A/B test | Which shipped variant improves user outcomes? | Randomized split on production traffic | Production changes with measurable user impact | Needs traffic and time |
+
 ## Capability evals vs. regression evals
 
 Agent evaluations come in two flavors, and teams need both. Confusing them is a common mistake: a capability eval that sits at 100% is no longer giving you a hill to climb, and a regression eval that sits at 60% is not protecting anything.
@@ -196,7 +329,10 @@ Two related notes connect this chapter to the rest of the learning path. [[AI/Ag
 | Practice | Bad | Good |
 | --- | --- | --- |
 | Grading a booking agent | Agent said "Booking confirmed!" — pass | The reservation row for FL-1830 exists and FL-1400 is inactive — pass |
-| Vetting a prompt edit | "It felt better in three spot checks, ship it" | Run the regression suite, compare pass@k and transcripts, then ship |
+| Diagnosing a weak response | "The model is just bad" | Name the gulf: ambiguous spec or inconsistent generalization; fix the spec first, then measure |
+| Choosing an eval setup | Write a golden answer for every task | Reference-based only where one answer is right; otherwise reference-free rubrics plus 50–100 golden cases for judge validation |
+| Comparing two prompt options early | Argue from one demo each | Run a pairwise comparison or small absolute suite before shipping |
+| Shipping a prompt edit | "It felt better in three spot checks, ship it" | Run the regression suite, compare pass@k and transcripts, then ship |
 | Adopting a new model | Two weeks of manual demos after the upgrade lands | Run the suite on the new model and compare pass rates, latency, and cost to the baseline |
 | Handling a bug report | "A user complained; someone will try to remember" | Reproduce it, write a task with success criteria, add it to the suite |
 | Measuring consistency | "It passed once; we're good" | Run 5–10 trials and report pass^k for customer-facing flows |
@@ -210,6 +346,10 @@ Two related notes connect this chapter to the rest of the learning path. [[AI/Ag
 - Never trust the transcript's claim: verify the outcome in the environment (for example, the reservation row in the database).
 - An agent evaluation always grades the model and the agent harness (scaffold) together, so pin the harness version with every score.
 - Learn the vocabulary: task, trial, grader, assertion, transcript, outcome, evaluation harness, agent harness, and evaluation suite.
+- Climb the component ladder deliberately: single call, conversation, retrieval, tools, and loops each add behavior to evaluate, and more autonomy makes evaluation harder.
+- Know which gulf you are fighting: comprehension (read more data), specification (state the requirement), or generalization (measure consistency and strengthen the model's inputs).
+- Run the Analyze, Measure, Improve loop: find failure modes in traces, quantify them with evaluators, fix by gulf, then re-measure against a baseline.
+- Choose absolute evaluation (reference-based or reference-free) to decide whether a system is good enough, and comparative evaluation (pairwise, ranking, A/B test) to choose between options.
 - Because outputs vary between runs, run multiple trials and report rates, not single passes.
 - Capability evals start with a low pass rate and climb; regression evals sit near 100% and protect against backsliding.
 - Mature tasks graduate from capability evals into the regression suite, and saturated suites need harder tasks.
@@ -261,18 +401,18 @@ A newer model finds a policy loophole in a flight-booking task. It fails the eva
 
 ### Question 6
 
-Product says the agent "feels worse" after last week's prompt change. Describe how eval-driven development changes your diagnosis compared with a team that has no evals.
+Your email summarizer produces a format that feels inconsistent, and product says "the model is just bad." You inspect the prompt and find it never states the length, bullet style, or whether to include quoted thread text. Name the gulf, explain why an evaluator alone would not fix it, and say what you do first.
 
 > [!success]- Show solution
-> **Answer:** You run the regression suite on the current agent, compare scores and per-task results to the last recorded baseline, then read the failing transcripts to identify what broke. The no-eval team can only guess, reproduce manually, and hope.
-> **Why:** Evals turn vague reports into concrete failing tasks and measurable deltas, allowing a team to separate real regressions from noise and verify the fix.
+> **Answer:** This is the gulf of specification: what product wants is not what the prompt told the agent. State the format, length, and exclusion rules explicitly, then re-check outputs. If the agent still violates those explicit rules, that residual is a generalization failure to measure with an evaluator.
+> **Why:** The three gulfs point to different fixes. Writing an evaluator for an unstated requirement measures the wrong thing and wastes effort; specification gaps close with clearer instructions, while generalization gaps need measurement and stronger model inputs.
 
 ### Question 7
 
-Why is it a mistake to compare two published benchmark scores without knowing which harness each used?
+You have two candidate prompts that both work reasonably well, and a new retrieval setting you may ship to all users. Which evaluation setup fits each decision, and why is a pairwise comparison not enough for the production change?
 
 > [!success]- Show solution
-> **Answer:** Because an agent evaluation measures the harness plus the model; a different scaffold, tool set, or prompt can move scores significantly even with the same model. A score is only comparable when the harness is pinned and reported.
-> **Why:** "Evaluating an agent" means evaluating the scaffold and model working together. Treating a harness-driven gain as a model gain leads to wrong model-selection and research decisions.
+> **Answer:** Use a pairwise comparative evaluation, or a small absolute suite, to choose between the two prompts during development. For the production retrieval change, use a randomized A/B test on real traffic with a measurable user outcome. Pairwise comparison reflects a small set of inputs and rater preferences, not production user impact.
+> **Why:** Absolute evaluation answers "is this good enough?", pairwise comparison is a fast early way to pick between options, and A/B testing is the statistically rigorous way to compare changes with measurable user impact. Matching the setup to the decision prevents over-claiming from a cheap preference test.
 
 **Next chapter:** [[AI/Agent_Evaluation/01_Foundations/02_Error_Analysis_And_Dataset_Design|02 — Error analysis and dataset design]]

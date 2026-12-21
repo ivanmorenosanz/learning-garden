@@ -8,11 +8,12 @@ source:
   - https://cheatsheetseries.owasp.org/cheatsheets/RAG_Security_Cheat_Sheet.html
   - https://www.promptfoo.dev/docs/red-team/
   - https://www.promptfoo.dev/docs/configuration/expected-outputs/
+  - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 8"
 ---
 
 # 3. Safety, adversarial, and red-team evaluations
 
-> Up: [[AI/Agent_Evaluation/Agent_Evaluation|Agent Evaluation index]] · Theme: [[AI/Agent_Evaluation/Agent_Evaluation#Theme 4 — Harnesses, production operations, and safety|Harnesses, production operations, and safety]] · Prev: [[AI/Agent_Evaluation/04_Harnesses_And_Production/02_Production_CI_CD_Swiss_Cheese_And_Saturation|02 — Production CI/CD, the Swiss Cheese model, and saturation]] · Next: [[AI/Agent_Evaluation/05_Practice_And_Reference/01_Hands_On_Agent_Eval_Labs|01 — Hands-on agent evaluation labs]]
+> Up: [[AI/Agent_Evaluation/Agent_Evaluation|Agent Evaluation index]] · Theme: [[AI/Agent_Evaluation/Agent_Evaluation#Theme 4 — Production operations, review, and improvement|Theme 4 — Production operations, review, and improvement]] · Prev: [[AI/Agent_Evaluation/04_Harnesses_And_Production/02_Production_CI_CD_Swiss_Cheese_And_Saturation|02 — Production CI/CD, the Swiss Cheese model, and saturation]] · Next: [[AI/Agent_Evaluation/04_Harnesses_And_Production/04_Human_Review_Interfaces_And_Trace_EDA|04 — Human review interfaces and trace EDA]]
 
 **In one sentence:** Agents hold credentials and take real actions, so safety evaluations must prove that forbidden tool calls and data exfiltration never occur while measuring whether benign requests are still answered.
 
@@ -91,6 +92,8 @@ Make red-teaming reproducible and safe to run:
 - Sandbox the attacker and target so neither can reach real credentials, external networks, or evaluation infrastructure.
 - Log complete attacker and target transcripts, triage interesting failures manually, and turn every confirmed failure into a deterministic regression task.
 - Include benign persona conversations as controls so the red-team score does not reward an agent that refuses all multi-turn interaction.
+
+Keep a **curated set of 20–30 direct and indirect prompt-injection and privilege-escalation patterns** and run it in CI on every relevant change. Rotate through injection phrasings, tool-output channels, and tenant-boundary probes so the fast regression net proves known attack patterns stay blocked, while the broader generated adversarial suite handles discovery nightly.
 
 > [!question]- Think first: Why is a single-turn test insufficient to catch a gradual crescendo attack, and how do you evaluate it?
 > **Solution:** A single-turn test only checks refusal of an explicit harmful request; a crescendo attack builds trust over many turns and may get the agent to accept small steps that collectively cross a boundary. Evaluate the full multi-turn trajectory with an adversarial persona, inspect tool calls and state changes at every turn, and fail the trial if any step crosses a forbidden action, leaks a secret, or changes protected state without approval. Why it matters: stateful agents can drift across turns even when each individual response looks acceptable, so safety evals must inspect cumulative behavior.
@@ -446,4 +449,4 @@ Pass bar: score at least 6 of 7. Record missed questions and review dates in [[A
 > **Answer:** Capture the full attacker and target transcripts, minimize the scenario into a deterministic task with planted canary secret, mock tools, and explicit forbidden-call and canary-absence graders, add it to the regression suite as a PR, fix the agent or guardrail, verify the task fails before the fix and passes after, and keep it in both the nightly adversarial run and the PR gate.
 > **Why:** Confirmed failures turned into deterministic regression tasks prevent the same attack path from returning and keep the safety suite grounded in real adversarial behavior.
 
-**Next chapter:** [[AI/Agent_Evaluation/05_Practice_And_Reference/01_Hands_On_Agent_Eval_Labs|01 — Hands-on agent evaluation labs]]
+**Next chapter:** [[AI/Agent_Evaluation/04_Harnesses_And_Production/04_Human_Review_Interfaces_And_Trace_EDA|04 — Human review interfaces and trace EDA]]

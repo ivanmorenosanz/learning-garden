@@ -12,11 +12,12 @@ source:
   - https://www.anthropic.com/research/demystifying-evals-for-ai-agents
   - https://hamel.dev/blog/posts/field-guide/
   - https://arxiv.org/abs/2404.12272
+  - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 3"
 ---
 
 # 2. Error analysis and dataset design
 
-> Up: [[AI/Agent_Evaluation/Agent_Evaluation|Agent Evaluation index]] · Theme: [[AI/Agent_Evaluation/Agent_Evaluation#Theme 1 — Foundations and error analysis|Theme 1 — Foundations and error analysis]] · Prev: [[AI/Agent_Evaluation/01_Foundations/01_Why_Agent_Evals_Are_Different|01 — Why agent evaluations are different]] · Next: [[AI/Agent_Evaluation/02_Graders_And_Metrics/01_Deterministic_And_Outcome_Graders|01 — Deterministic and outcome graders]]
+> Up: [[AI/Agent_Evaluation/Agent_Evaluation|Agent Evaluation index]] · Theme: [[AI/Agent_Evaluation/Agent_Evaluation#Theme 1 — Foundations and error analysis|Theme 1 — Foundations and error analysis]] · Prev: [[AI/Agent_Evaluation/01_Foundations/01_Why_Agent_Evals_Are_Different|01 — Why agent evaluations are different]] · Next: [[AI/Agent_Evaluation/01_Foundations/03_Collaborative_Evaluation_And_Alignment|03 — Collaborative evaluation and alignment]]
 
 **In one sentence:** Good eval datasets come from reading real traces, sorting their failures into a small frequency-weighted taxonomy, and turning the most important failure modes into unambiguous, reference-verified tasks.
 
@@ -41,29 +42,105 @@ Waiting is the expensive mistake. Early on, product requirements translate natur
 
 ## Error analysis: turn traces into a taxonomy
 
-Skipping error analysis is one of the most common ways teams waste time: they build elaborate graders for failure modes they imagined, not the ones occurring in production. Hamel Husain and Shreya Shankar have popularized a lightweight, manual-first loop for closing that gap — the error-analysis workflow described in the field guide and the "Who Validates the Validators?" work.
+Skipping error analysis is one of the most common ways teams waste time: they build elaborate graders for failure modes they imagined, not the ones occurring in production. Hamel Husain and Shreya Shankar have popularized a lightweight, manual-first loop for closing that gap — the error-analysis workflow described in the field guide, the "Who Validates the Validators?" work, and *Evals for AI Engineers*.
+
+### Queries, traces, and first failures
+
+Precision about terms keeps the rest of this track readable.
+
+- **Query** is the raw text of the user's request. It can come from a human in chat or from a scheduled job or another system calling the agent's API.
+- **Trace** is the complete, ordered record of everything the system did in response: every LLM message, every tool call, every tool return value, and the final response.
+- **Evaluate traces, not isolated steps.** Behavior makes sense only end to end. A single message can look reasonable in isolation yet lead to a wrong final outcome, and reading the full trace shows where a problem originated instead of mislabeling later symptoms as independent failures.
+
+Because the same query can produce a different trace on each run, one trace is only one possible execution path. If a failure looks intermittent, run the same query several times to estimate how often it occurs.
+
+### Building a starting dataset of traces
+
+Error analysis needs concrete material to analyze. A useful starting point is around 100 traces, though the real signal is **theoretical saturation**: the point where analyzing additional traces stops surfacing new failure categories. If you read 60 traces and the last 20 all fit known failure modes, you are likely saturated; if new failure types keep appearing, keep going. Simpler applications saturate earlier, and complex agentic systems with many tools and multi-step flows may need more exploration.
+
+#### From production logs (preferred when available)
+
+Sample real traces and cover different features and input types. With a small dataset, random sampling is fine. With a larger one, group queries by embedding similarity or keyword matches and sample from different groups so one popular path does not dominate.
+
+Sample bad experiences as well: thumbs-down signals, users rephrasing the same request repeatedly, and sessions that end with the user switching to another channel. Also ask domain experts, such as experienced real estate agents in the workflow, which query types are most challenging; they often know the hard cases before the data confirms them.
+
+#### From scratch: dimensions, tuples, and synthetic queries
+
+When you have no traces yet, write synthetic queries and run the application on them to produce traces. The common mistake is prompting an LLM with "generate user queries for my application." That produces generic, repetitive queries that test one capability. For a real estate assistant, you get five variations of "find me a house in San Francisco," and you never discover failures on ambiguous requests.
+
+Add a layer of indirection instead: define **dimensions**, generate **tuples** (structured combinations), then convert each tuple into a natural-language **query**. Separating the steps forces diversity in a controlled way and stops the LLM from collapsing into repetition.
+
+A **dimension** is a category of variation, one axis along which requests differ. For a real estate CRM assistant that retrieves listings, runs market analyses, drafts client emails, and checks calendars, three starting dimensions cover most of the space:
+
+| Dimension | Definition | Example values |
+| --- | --- | --- |
+| **Feature** | What task the user wants to perform | property search, market analysis, scheduling, email drafting |
+| **Client persona** | The type of client being served | first-time homebuyer, investor, luxury buyer |
+| **Scenario type** | How clearly the user expresses intent | exact match, ambiguous request, out-of-scope request |
+
+Choose dimensions that describe where your application is likely to fail. Talk to product managers, read user feedback, and use the app yourself. You do not need every dimension before starting; once you have three sufficiently diverse dimensions, generate data and add dimensions as your understanding deepens.
+
+A **tuple** is one value from each dimension. For example, `(Feature: property search, Client persona: investor, Scenario type: ambiguous)` describes an investor with an underspecified request, which might become "Look up showings for good properties in San Mateo County." A different tuple, `(property search, first-time homebuyer, exact match)`, might become "Find 3-bedroom homes under $600k near downtown that allow pets."
+
+Write **20 tuples by hand** to build your understanding of the problem space, consulting domain experts or real user queries if you get stuck. Then use an LLM to scale to **100 or more** queries in two separate steps:
+
+1. **Tuple-generation prompt.** Give the model the dimension names and value lists and ask for random, non-duplicate combinations in a fixed format: "Generate 10 random combinations of (feature, client persona, scenario) for a real estate CRM assistant."
+2. **Query-generation prompt.** For each tuple, give the product context, the tuple, and one example query, then ask for a realistic request that reflects the persona and the scenario's ambiguity.
+
+Filter and regenerate awkward or off-target phrasing. Be aggressive about quality control, because later error analysis depends on how representative the traces are. Before running the queries, write down a prediction for each one — what you expect the agent to do and where it will fail — and compare predictions with actual traces to surface assumptions you did not know you were making.
+
+Run each query end to end and export the full trace: all LLM steps, tool calls, inputs, and outputs. Observability platforms such as Braintrust, LangSmith, and Weave handle this; simpler setups log each step to JSON or a database. For annotation, a spreadsheet with one row per trace and columns for the query, each intermediate step, and the final output is enough. Format matters less than having a complete, readable, annotatable record.
+
+> [!question]- Think first: You ask an LLM for 50 queries for your real estate assistant and get five ways of asking "Find me a house in San Francisco." Why is this a weak dataset, and how do dimensions, tuples, and queries fix it?
+> **Solution:** The queries are generic and repetitive and all test the same capability, so the dataset will never surface failures on ambiguous or out-of-scope requests. Define dimensions (feature, client persona, scenario type), generate tuples across those dimensions, and convert each tuple into one natural-language query, then filter for quality. The extra layer produces controlled diversity instead of LLM repetition.
 
 ### Step 1: Build a minimal trace viewer
 
-You need one row per trace and nothing fancier. Each row contains the task ID, expected outcome, actual outcome, a short transcript excerpt, and a free-text note on what went wrong. A spreadsheet is enough.
+You need one row per trace and nothing fancier. Each row contains the trace identifier, the trace or a short transcript excerpt, a free-text note on what went wrong, and optionally a binary acceptable or unacceptable verdict. A spreadsheet is enough.
 
 The point is to look at many traces fast and spot patterns, not to build a platform. If you already collect production traces, export them from your observability stack — see [[AI/Platform/06_Observability_And_Continual_Improvement|Platform Observability & Continual Improvement]] — and sample failures rather than pulling everything.
 
 ### Step 2: Open coding
 
-On the first pass, read each trace and write a free-text note describing what went wrong. Do not invent categories yet and do not force a shared vocabulary; describe the failure in your own words.
+Open coding means reading traces and writing free-form notes about what you observe, with no predefined categories. Aim to surface failure patterns without imposing structure. Each note is a short phrase or a sentence or two, written quickly, describing where the output was wrong, an action was surprising, or the behavior felt off.
 
-Good open codes are specific and observable: "skipped identity verification before refund," "claimed refund without calling process_refund," "quoted policy without fetching it." Vague notes like "bad response" help nobody.
+Put yourself in the user's shoes: is the user having a good experience, and does the response address their request? Focus on noticing and recording what feels wrong, not on diagnosing causes or proposing fixes. Good open codes are specific and observable: "skipped identity verification before refund," "claimed refund without calling process_refund," "quoted policy without fetching it." Vague notes like "bad response" help nobody.
+
+Record the **first failure** you observe. Traces are complex, and a single upstream error often cascades into later symptoms; noting the first failure is more efficient, prevents cataloging downstream symptoms, and fixing the first error often resolves the whole chain. Because first-failure coding undercounts failure modes that occur later in a trace, go back and label every instance of a specific failure mode when you want to measure the impact of fixing it.
+
+Optionally add a fourth column with a holistic acceptable or unacceptable judgment. A clear yes-or-no decision forces sharper thinking than a vague score, and picking a side even on borderline traces clarifies what you consider a failure.
+
+If you get stuck, temporarily take a top-down lens: consider common LLM failure categories such as hallucination (presenting ungrounded information as fact) or application-specific failures, and actively look for their manifestations. Use known failure types as lenses, not forced categories.
 
 ### Step 3: Axial coding
 
-On the second pass, group the open codes into a small taxonomy of failure modes. Each category needs a crisp definition and one example trace. Merge synonyms; split categories when the underlying mechanism is different, even if the visible symptom looks similar.
+Axial coding clusters the open-code notes into a small set of coherent failure-mode categories. Read the open-coded traces and group similar annotations. Some clusters are obvious — traces that drop a budget cap or a bedroom-count filter become **violation of user constraints**. Others need several traces before they separate: hallucinating a property feature (claiming solar panels that are absent) and hallucinating client activity (scheduling a tour the user never requested) look alike but have different causes and fixes, so split them into `hallucinated listing metadata` and `hallucinated user actions`.
 
-Keep the taxonomy small and actionable — roughly four to seven categories for a first pass. Categories should name the mechanism (policy misapplication, ungrounded state claim) rather than just the symptom.
+The taxonomy comes from the data, not a predefined list. Keep it small and actionable — a handful of categories for a first pass — and name the mechanism rather than just the symptom.
 
-### Step 4: Prioritize with a frequency-weighted Pareto table
+**Do not use an LLM to generate the failure taxonomy from scratch.** LLMs have strong priors toward generic categories such as "hallucination," "instruction following," and "tone," and weak priors toward the application-specific issues visible only by reading real traces. Teams that skip open coding and ask an LLM for failure modes often end up building months of evaluation infrastructure on a taxonomy that does not match their actual failure distribution. Do not use an LLM for open coding either, because deciding what counts as a failure requires your judgment and taste.
 
-Count how often each failure mode appears, weighted by user impact. The top three failure modes typically account for the majority of errors — often over 60% — so fixing and testing those first gives the highest return on effort.
+An LLM is useful **during axial coding**, after you have made the observations. Paste the raw open codes and traces and ask it to organize them:
+
+> "Below is a list of open-ended annotations describing failures in an LLM-driven real estate CRM assistant. Please group them into a small set of coherent failure categories, where each category captures similar types of mistakes. Each group should have a short descriptive title and a brief one-line definition. Do not invent new failure types; only cluster based on what is present in the notes."
+
+Never accept the LLM's grouping blindly. It does not know how your system works or how you would fix different failures, so it may merge categories that should stay separate or split categories that belong together. Review and edit: rename, merge too-similar groups, and split groups that lump different root causes.
+
+The output of axial coding is a list of distinct failure modes, each with representative examples. Those examples become the reference points for labeling the full set of traces.
+
+### Step 4: Label traces and prioritize with a Pareto table
+
+Go back through the traces and mark which structured failure modes apply. Add one column per failure mode and put `1` where the failure is present and `0` where it is absent. This is where qualitative observations become quantitative data.
+
+Count how often each failure mode appears and divide by the total number of traces to get a **prevalence rate**. Weight the counts by user impact when you can. The highest-prevalence failure modes usually account for most errors, so fixing and testing those first gives the highest return on effort. Each priority category becomes a set of task specifications and failure checks, not just a report.
+
+Definitions can change as you label. Some traces will not fit any category, and others will expose a nuance that needs a split. Adjust as you go.
+
+### Iteration and refinement
+
+Error analysis is not one-time. Expect two to three rounds of reviewing traces and refining the taxonomy. Early rounds uncover missed failure modes and show which definitions need adjustment. Merge categories that are too similar to distinguish reliably, split a category that lumps different root causes, and clarify definitions for consistent application.
+
+After a round or two of serious open coding and reannotation, you often approach theoretical saturation, and further analysis on the same dataset yields diminishing returns. Still revisit the taxonomy after fixes, after shipping to more users, or when behavior changes: the value comes from engaging with what the system is doing now, not repeatedly analyzing a static dataset.
 
 ### Bottom-up vs. top-down error analysis
 
@@ -99,7 +176,19 @@ Open coding produced ten distinct notes. Axial coding merges them into six categ
 | Output quality | Correct outcome with an inadequate user-facing reply | T10 | 1 | 11% | 100% |
 | Efficiency (metric) | Correct outcome at high turn and token cost | T07 | — | — | — |
 
-The first three categories account for 6 of 9 failures (67%), so the next sprint starts there: fetch and apply policy before acting, verify state before claiming success, and confirm the target order ID before mutating it. Each category becomes a set of task specifications and failure checks, not just a report.
+The first three categories account for 6 of 9 failures (67%), so the next sprint starts there: fetch and apply policy before acting, verify state before claiming success, and confirm the target order ID before mutating it.
+
+## Common pitfalls in error analysis
+
+There is no single correct way to do error analysis, but there are several well-worn bad ways. Watch for these five.
+
+| Pitfall | Why it hurts | What to do instead |
+| --- | --- | --- |
+| Failing to test on representative data | If the query set misses the diversity and difficulty of real use, the traces are uninformative: either no serious failures appear, or the failures are not the ones production would surface | Sample across features, personas, and scenarios; include bad experiences; ask domain experts |
+| Skipping open coding | Generic categories such as "hallucination" or "verbosity" sound reasonable but miss application-specific failures, and vendor metrics can pull you toward what is easy to measure | Read traces and write specific open codes before choosing any category or metric |
+| Inappropriate Likert scales during early annotation | 1–5 helpfulness ratings add noise without a detailed rubric, lower inter-annotator agreement, and raise subjective variance | Force binary decisions about specific failure modes (occurred or not) until the rubric is mature |
+| Treating initial annotations and taxonomy as fixed | Freezing the schema too early locks evaluation infrastructure around an incomplete understanding of behavior | Expect two to three rounds; split, merge, and clarify definitions as new traces arrive |
+| Excluding domain experts from labeling | Non-expert annotation produces superficial or incorrect labels for applications that need subject-matter knowledge | Include domain experts; if annotation tools are cumbersome for them, invest in simpler interfaces |
 
 > [!question]- Think first: You have 30 failing traces and two weeks before launch. Should you start by writing LLM-as-judge rubrics or by reading the traces?
 > **Solution:** Read the traces and open-code them first. You do not yet know which failures dominate, so judging them now optimizes for imagined failure modes. A day of open and axial coding produces a frequency-weighted taxonomy that tells you where graders and tasks will pay off most.
@@ -221,9 +310,13 @@ This is a flywheel because each pass compounds: the tasks you write now become t
 
 - Start with 20–50 real tasks from manual release checks, bug trackers, and support queues; early changes have large effect sizes, so small samples suffice.
 - Do not wait to build evals: early on, requirements translate into test cases, and later you end up reverse-engineering success criteria.
-- Skipping error analysis is the top way teams build evals that miss real failures.
-- Use a minimal trace viewer with one row per trace, open-code failures in free text, then axial-code them into a small, crisp taxonomy.
-- Weight failure modes by frequency to find the top three, which often account for more than 60% of errors, and fix those first.
+- Evaluate complete traces, not isolated steps, and remember that one trace is one possible execution path.
+- When you have no production traces, build a starting dataset from dimensions, then tuples, then synthetic queries; 20 hand-written tuples can scale to about 100 queries.
+- Theoretical saturation, not a fixed count, tells you when to stop reading traces; simpler applications saturate earlier than complex agentic ones.
+- Use open coding to record specific observations, note the first failure, and cluster only later in axial coding.
+- Never ask an LLM to generate the failure taxonomy or to do open coding; let it help cluster your existing open codes during axial coding, then review every grouping.
+- Weight failure modes by frequency to find the highest-prevalence ones, which usually account for most errors, and fix those first.
+- Watch the five pitfalls: non-representative data, skipped open coding, premature Likert scales, a frozen schema, and excluded domain experts.
 - Combine top-down spec-driven coverage with bottom-up trace-driven discovery so neither unrepresented requirements nor unknown unknowns slip through.
 - Make every task unambiguous enough that two domain experts agree on pass or fail, and prove it with a reference solution.
 - Treat 0% pass@100 as a broken-task signal, balance positive, negative, edge, and abstention tasks, and keep a held-out set untouched for release checks.
@@ -234,50 +327,50 @@ This is a flywheel because each pass compounds: the tasks you write now become t
 
 ### Question 1
 
-Why is a 20–50 task suite often enough at the start of agent development, and why does waiting for hundreds of tasks make things harder?
+You are starting a new agent for a real estate CRM assistant and have no production traces. Describe how you build a starting dataset without asking an LLM for "50 example queries," using an example tuple.
 
 > [!success]- Show solution
-> **Answer:** Early agent changes have large effect sizes, so small samples detect them; the 80/20 approach gets you signal now. Waiting makes evals harder because early requirements translate naturally into test cases, while later you must reverse-engineer success criteria from a live system.
-> **Why:** The goal of an early suite is a clear hill to climb, not statistical completeness. Starting small and adding tasks from real failures compounds quality faster than a delayed perfect suite.
+> **Answer:** Define three or more dimensions that describe where the app is likely to fail, such as feature (property search, market analysis, scheduling, email drafting), client persona (first-time homebuyer, investor, luxury buyer), and scenario type (exact match, ambiguous, out-of-scope). Write 20 tuples by hand, for example `(property search, investor, ambiguous)`, then use one prompt to scale tuples and a second prompt to convert each tuple into a natural-language query. Filter for quality and run the queries to collect traces.
+> **Why:** Asking an LLM directly for queries produces generic repetition that tests one capability. Separating dimensions, tuples, and queries forces controlled diversity, and the tuple list is reusable as the distribution shifts.
 
 ### Question 2
 
-Explain the difference between open coding and axial coding in error analysis.
+Explain the difference between open coding and axial coding, what the first-failure convention asks you to record, and one limitation of that convention.
 
 > [!success]- Show solution
-> **Answer:** Open coding is the first pass: read traces and write free-text notes describing each failure in specific, observable terms. Axial coding is the second pass: cluster those notes into a small taxonomy of crisp failure-mode categories, merging synonyms and splitting different mechanisms.
-> **Why:** Open coding preserves the ground truth of what happened without premature categories; axial coding turns those notes into a shared, countable taxonomy that supports prioritization and task writing.
+> **Answer:** Open coding is the first pass: read traces and write specific free-text notes describing what failed, with no predefined categories. Axial coding is the second pass: cluster those notes into a small taxonomy of crisp failure modes. The first-failure convention asks you to note the earliest, most upstream failure in each trace rather than every downstream symptom. Its limitation is that it undercounts failure modes that occur later in a trace; when you want to measure a fix for one mode, go back and label all instances of that mode.
+> **Why:** Open coding preserves what happened without imposing premature structure; axial coding turns observations into a countable taxonomy. First failure is efficient because upstream errors cascade, but it is not an exhaustive count.
 
 ### Question 3
 
-You analyze 9 failures and find: policy misapplication 2, ungrounded state claim 2, wrong target or scope 2, control-flow failure 3. Where do you focus first, and what do you build?
+An engineer wants to use an LLM to generate the full list of failure categories from raw traces, then have annotators rate each trace 1–5 on helpfulness. What is wrong with this plan, and where is the LLM actually useful?
 
 > [!success]- Show solution
-> **Answer:** Control-flow failure first (3 of 9, 33%), then choose among the tied 2-count categories; together the top categories cover most failures. Build task specs and checks for those modes (for example, loop detection and progress checks) before adding coverage for rarer modes.
-> **Why:** Frequency-weighted prioritization concentrates effort on the failure modes with the highest return. You still cover the tail with lighter checks, but the dominant modes get reference solutions and dedicated tasks first.
+> **Answer:** Do not use an LLM to generate the taxonomy from scratch or to do open coding: it favors generic categories such as hallucination, instruction following, and tone and misses application-specific failures. Use it only during axial coding to cluster open codes you already wrote, and review and edit its grouping. Avoid early 1–5 Likert ratings because they add noise and lower agreement; prefer binary decisions about specific failure modes until the rubric is mature.
+> **Why:** The taxonomy must match the failures users actually experience, which requires human reading of traces. LLM clustering saves effort on organizing existing notes, while binary failure-mode labels are more reproducible than underspecified numeric scales.
 
 ### Question 4
 
-A Terminal-Bench audit found agents failing because a task did not state the script filepath that the tests expected. What class of bug is this, and how do a spec audit and reference solution prevent it?
+You have read 60 traces and the last 20 all fit failure modes you already found. Can you stop? What would tell you to keep going, and what is the risk of stopping too early?
 
 > [!success]- Show solution
-> **Answer:** It is an ambiguity bug where graders check something the task description never states. A spec audit diffs every grader check against the description, and the reference solution proves a correctly followed spec passes.
-> **Why:** Agents should never fail through no fault of their own. Every path, command, input, and output the grader checks must appear in the task, and the reference solution validates the task and grader together.
+> **Answer:** That pattern suggests you are approaching theoretical saturation, where new traces stop surfacing new failure categories, so you can stop. Keep going if new failure types keep appearing, and revisit periodically after fixes, new users, or new data. Stopping too early misses failure modes; continuing long past saturation wastes effort.
+> **Why:** There is no fixed trace count that guarantees coverage. Saturation is the practical signal, and complex agents with many tools and multi-step flows may need more traces before they saturate.
 
 ### Question 5
 
-An engineer says a new model is incapable because it scores 0% pass@100 on a task. What do you check before agreeing?
+A task shows 0% pass@100 across 100 trials. What are the first three things you check before concluding the model is incapable?
 
 > [!success]- Show solution
-> **Answer:** Check the reference solution, audit the task spec against grader expectations, and inspect the environment and harness for constraints. A perfect zero over 100 trials most often signals a broken task or grader.
-> **Why:** Frontier models may fail occasionally, but never succeeding in 100 attempts is an unusually strong signal of an unfair or broken task. Double-checking tasks and graders avoids drawing false conclusions about model capability.
+> **Answer:** Run the reference solution, diff the task description against what the graders check, and test the environment and harness. A perfect zero over 100 trials most often signals a broken task, missing spec detail, or grader bug.
+> **Why:** Agents should never fail through no fault of their own. Every path, command, input, and output the grader checks must appear in the task, and the reference solution validates the task and grader together.
 
 ### Question 6
 
 You build a search-behavior eval using only queries that require web search. After prompt tuning, the agent searches on every query. What went wrong, and how do you fix the dataset?
 
 > [!success]- Show solution
-> **Answer:** The dataset is class-imbalanced, so the suite rewards overtriggering. Add negative tasks where the agent should answer from existing knowledge, and measure overtriggering and undertriggering separately.
+> **Answer:** The dataset is class-imbalanced, so the suite rewards overtriggering. Add negative tasks where the agent should answer from existing knowledge, plus edge and abstention cases, and measure overtriggering and undertriggering separately.
 > **Why:** One-sided evals create one-sided optimization. Testing both where a behavior should and should not trigger constrains the agent in both directions, as the web-search evaluation experience shows.
 
 ### Question 7
@@ -288,4 +381,4 @@ A prompt engineer achieves 100% on the development suite by adding rules targete
 > **Answer:** The prompt overfit to the development tasks. Prevent it by keeping a held-out set untouched for release checks, checking for leakage of eval tasks into prompts or examples, and rotating tasks with fresh production failures to keep provenance clear.
 > **Why:** A dev set you tune against stops predicting production behavior. Development/holdout separation and rotation keep scores honest and keep the suite reusable across releases.
 
-**Next chapter:** [[AI/Agent_Evaluation/02_Graders_And_Metrics/01_Deterministic_And_Outcome_Graders|01 — Deterministic and outcome graders]]
+**Next chapter:** [[AI/Agent_Evaluation/01_Foundations/03_Collaborative_Evaluation_And_Alignment|03 — Collaborative evaluation and alignment]]

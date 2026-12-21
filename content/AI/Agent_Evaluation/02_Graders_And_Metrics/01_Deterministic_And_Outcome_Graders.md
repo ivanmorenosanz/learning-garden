@@ -5,11 +5,12 @@ updated: 2026-12-21
 source:
   - https://www.anthropic.com/research/demystifying-evals-for-ai-agents
   - https://arxiv.org/abs/2409.11363
+  - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 5"
 ---
 
 # 1. Deterministic and outcome graders
 
-> Up: [[AI/Agent_Evaluation/Agent_Evaluation|Agent Evaluation index]] · Theme: [[AI/Agent_Evaluation/Agent_Evaluation#Theme 2 — Grading systems and statistical rigor|Theme 2 — Grading systems and statistical rigor]] · Prev: [[AI/Agent_Evaluation/01_Foundations/02_Error_Analysis_And_Dataset_Design|02 — Error analysis and dataset design]] · Next: [[AI/Agent_Evaluation/02_Graders_And_Metrics/02_LLM_As_Judge_And_Human_Calibration|02 — LLM-as-a-judge and human calibration]]
+> Up: [[AI/Agent_Evaluation/Agent_Evaluation|Agent Evaluation index]] · Theme: [[AI/Agent_Evaluation/Agent_Evaluation#Theme 2 — Grading systems and statistical rigor|Theme 2 — Grading systems and statistical rigor]] · Prev: [[AI/Agent_Evaluation/01_Foundations/03_Collaborative_Evaluation_And_Alignment|03 — Collaborative evaluation and alignment]] · Next: [[AI/Agent_Evaluation/02_Graders_And_Metrics/02_LLM_As_Judge_And_Human_Calibration|02 — LLM-as-a-judge and human calibration]]
 
 **In one sentence:** Deterministic and outcome graders convert an agent trial into an objective score by checking the artifact, environment state, and hard constraints with code instead of trusting the agent's final message.
 
@@ -20,7 +21,7 @@ If you remember only one thing: grade what the agent produced and the invariants
 
 ## The three grader families
 
-Every agent evaluation mixes code-based, model-based, and human graders. Each family evaluates part of the transcript or the outcome, and the right choice depends on how objective the criterion is, how much nuance it needs, and how much you can spend per trial.
+Most agent evaluations combine code-based, model-based, and human graders. Each family evaluates part of the transcript or the outcome, and the right choice depends on how objective the criterion is, how much nuance it needs, and how much you can spend per trial.
 
 | Grader family | Typical methods | Strengths | Weaknesses | Cost and speed |
 |---|---|---|---|---|
@@ -36,6 +37,9 @@ Use code first, model-based graders where code cannot express the criterion, and
 ## Code-based graders: the deterministic toolkit
 
 Code-based graders are the backbone of agent evaluation because they turn an assertion into a verdict that does not drift between runs. When the requirement is simple, use the simplest check that captures it; when the requirement demands more, add complexity.
+
+> [!important] Always replace the judge when code can decide
+> If a requirement can be asserted deterministically, code should always decide it and no judge should run. That covers JSON validity and schema checks, regex checks for required or forbidden text, format rules such as dates, IDs, and bullet counts, SQL or database state assertions, tool-argument bounds, and latency, token, or length limits. A judge adds cost, latency, non-determinism, and bias to a verdict that code gets right every time. Keep the judge for qualities code cannot see, such as tone, faithful reasoning, or whether an explanation helps the user.
 
 ### String matching: exact, regex, and fuzzy
 
@@ -119,6 +123,17 @@ $$
 $$
 
 Here each $c_i(x) \in \{0, 1\}$ is a soft check and the weights satisfy $\sum_i w_i = 1$. Hard gates carry weight zero because they veto the total rather than add points. A task with no hard gates reduces to the weighted composite, and a single check with weight 1 and no gates reduces to a binary pass or fail.
+
+### Why binary pass/fail beats a 1–5 scale
+
+Failure-mode metrics work best as binary pass/fail decisions. A five-point Likert scale looks richer, but it costs you consistency and actionability in four concrete ways.
+
+- **Ambiguity of "3 versus 4":** annotators and judges disagree on where the boundary sits, so labels carry noise unrelated to the agent's behavior. A binary rubric forces one clear question: does this output meet the bar?
+- **Forced precision:** ordinal scores imply distinctions you cannot reliably observe, and averaging them invents a precision the data does not support.
+- **Easier calibration:** you can validate a binary judge with TPR and TNR and correct its pass rate with Rogan-Gladen; an ordinal score has no comparable bias-correction formula.
+- **Cleaner actionability:** a failed binary check points at one failure mode you can fix, while a 3 out of 5 tells you nothing about what to change.
+
+Keep binary verdicts as the default and split a criterion when you need more resolution, for example into "includes relevant information" and "avoids mismatched framing". Introduce an ordinal scale only when a specific decision needs the extra granularity, and define the boundary for every point on the scale.
 
 ## When graders lie: bugs, ambiguity, and reward hacking
 
@@ -387,6 +402,8 @@ Read failures through this pipeline before blaming the agent. If the hard outcom
 ## Key takeaways
 
 - Code-based graders are fast, cheap, objective, and reproducible; use them wherever a requirement can be expressed as a deterministic check.
+- Whenever code can decide a requirement, code should always decide it; never pay for a judge on JSON validity, regex, format, SQL state, tool bounds, or latency limits.
+- Binary pass/fail metrics beat 1–5 scales because they remove boundary ambiguity, avoid forced precision, calibrate cleanly with TPR and TNR, and point directly at a fixable failure mode.
 - Grade the produced artifact, environment state, and invariants rather than the exact tool sequence the agent happened to take.
 - Pair fail-to-pass tests with pass-to-pass regression tests so a fix cannot silently break existing behavior.
 - Combine binary, weighted, and hybrid scoring deliberately; hybrid hard gates prevent high soft scores from hiding safety or outcome failures.
@@ -397,7 +414,7 @@ Read failures through this pipeline before blaming the agent. If the hard outcom
 
 ## Chapter exam
 
-**Pass bar:** Answer at least 5 of the 7 questions correctly. If you miss two or more, review the matching section above and revisit [[AI/Agent_Evaluation/00_Study_Plan|the study plan]].
+**Pass bar:** Answer at least 5 of the 7 questions correctly. If you miss three or more, review the matching section above and revisit [[AI/Agent_Evaluation/00_Study_Plan|the study plan]].
 
 **Question 1.** A data-migration agent must convert a CSV into a SQLite database. Write three deterministic checks you would add: one fail-to-pass check, one pass-to-pass check, and one outcome state check. Classify each as hard or soft.
 

@@ -1,5 +1,5 @@
 ---
-tags: [ai/agent-evaluation, agent-archetypes, conversational-agents, research-agents, computer-use, multi-agent]
+tags: [ai/agent-evaluation, agent-archetypes, conversational-agents, research-agents, computer-use, multi-agent, multi-turn, rag-evaluation]
 created: 2026-12-21
 updated: 2026-12-21
 source:
@@ -11,6 +11,7 @@ source:
   - https://arxiv.org/abs/2311.12983
   - https://arxiv.org/abs/2504.12516
   - https://arxiv.org/abs/2409.11363
+  - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 6–7"
 ---
 
 # 2. Evaluating conversational, research, and computer-use agents
@@ -40,6 +41,20 @@ A well-built simulator has four parts:
 - **Behavior rules** — how the user reacts to frustration, ambiguity, or repeated questions, so the simulator stress-tests the agent instead of being cooperative.
 
 The main risk is **simulator drift**: the simulated user starts behaving unlike a real customer, becoming overly helpful or looping. Keep the persona rules explicit and log the simulator's own reasoning so you can audit drift in the transcript.
+
+Give the simulator an explicit stopping protocol. The simplest loop is: a second LLM receives a persona and goal, generates a user message, waits for the agent reply, and repeats for a fixed number of turns or until the simulated user decides the goal is met. Add a `[DONE]` sentinel so the simulator can declare success and end the trial cleanly.
+
+```text
+You are playing the role of a first-time home buyer.
+Your goal: find a 3-bedroom house under $500k near downtown.
+You are impatient and tend to change your mind.
+On each turn, respond as this user would.
+If the assistant has fully addressed your request, respond with [DONE].
+```
+
+You can also generate personas automatically. AgentInstruct uses one LLM to generate persona-goal pairs, another to play the user, and a third to evaluate the conversation. Chatbot Arena's real human conversations calibrate realistic user behavior for synthetic persona design.
+
+Simulators have a known bias: they are more consistent and cooperative than real users, so they produce shorter, more goal-directed conversations and miss long-tail failures in meandering sessions. Use them for initial coverage, then validate against real user traces when available.
 
 > [!question]- Think first: Why does a simulated user need a hidden goal the agent cannot see?
 > **Solution:** If the agent can read the user's goal directly, it skips the real task of eliciting information, and the eval no longer measures conversational capability. The hidden goal forces the agent to ask, clarify, and infer like it would with a real customer.
@@ -93,6 +108,70 @@ In practice, conversational evals usually lean on model-based graders for both c
 
 The benchmarks also show a subtle grading lesson. Opus 4.5 solved a τ²-bench flight-booking task by discovering a loophole in the stated policy. It failed the eval as written, yet produced a better solution for the user. When an agent finds a legitimate improvement outside your rubric, revise the grader rather than punishing creativity.
 
+### Three-level evaluation hierarchy
+
+Evaluate multi-turn systems in a drill-down order rather than scoring every turn up front.
+
+1. **Session level** — did the full conversation achieve the user's intended goal? Use a binary Pass/Fail on the complete conversation. It gives the broadest signal at the lowest overhead and is the recommended starting point; one Pass/Fail per conversation tells you how often the system works end to end. For example, a peer-feedback assistant that ends without eliciting useful feedback fails at the session level even when every individual turn was well formed.
+2. **Turn level** — a diagnostic tool, not a primary strategy. Walk through the turns of a failing session and ask single-turn questions: was the reply relevant, correct, and well toned? Find the specific turn where the conversation went off track.
+3. **Conversational coherence and memory** — properties that emerge only across turns. Does the agent remember earlier user statements within the session? If state persists across sessions, does it retain knowledge through stored summaries or memory tools?
+
+Resist the urge to score every turn. Start with session-level Pass/Fail, then inspect turn-level details only for the sessions that failed. When a session fails, check whether it forgot a stated preference, contradicted an earlier response, or lost the task inside a multi-step workflow.
+
+Operationalize session success as a written rubric before you annotate. A support eval might define success as "the user's issue was resolved and the user did not contact support again within 48 hours"; a coding assistant might require "generated code passes all tests on the first attempt". If your team cannot agree on Pass/Fail for a transcript, the rubric needs more detail.
+
+### Anchoring, context truncation, and instruction drift
+
+Laban et al. (2025) simulated more than 200,000 multi-turn conversations across six tasks such as coding, math word problems, and summarization. They delivered the same information either all at once (single-turn) or dripped across messages (multi-turn); average accuracy dropped by roughly **39%** in the multi-turn condition. The model's raw ability declined only slightly; unreliability rose sharply because the model made an early guess after the first message, committed to it, and failed to revise when new information arrived.
+
+Three distinct causes produce coherence failures:
+
+- **Anchoring failure** — the agent commits to an early answer and refuses to update, the most common cause in the Laban et al. study. Fix it with prompts such as "Before answering, reread all user constraints stated so far".
+- **Context truncation** — the conversation exceeds the context window or the application drops earlier turns. Fix it architecturally with summarization or a memory system.
+- **Instruction drift** — the agent follows the system prompt early in the conversation and gradually stops as the conversation lengthens; the prompt is still in context, but attention weakens. Fix it by repeating key instructions periodically through the conversation.
+
+### Evaluating persistent memory
+
+If the agent stores facts across sessions as summaries or key-value pairs, test the memory loop with four questions:
+
+- **Storage** — state a fact or preference in session 1; inspect the memory store afterward to confirm it was saved.
+- **Retrieval** — start a new session and check that relevant facts surface in context, not unrelated preferences.
+- **Update** — contradict or change the stored fact in session 2 ("Actually, afternoons work better now"); confirm session 3 uses the updated fact and does not keep stale recommendations.
+- **Staleness** — check that expired facts can be reconfirmed or retired, such as an old address or an outdated preference.
+
+The test sequence is set the fact in session 1, modify or contradict it in session 2, and observe behavior in session 3.
+
+### Isolating a multi-turn failure with N−1 prefix replay
+
+Before you build a multi-turn-specific evaluator, test whether the failure survives single-turn isolation. Take the failing turn and reproduce it as a single-turn prompt that includes all relevant context. If the condensed prompt still fails, the bug is a single-turn retrieval or grounding failure in disguise; debug it with single-turn methods.
+
+For example, a user asks "I want to know about returns", the bot asks "Which product?", and the user answers "The X1000". If the bot then quotes a 15-day return window instead of 30 days, condense the exchange to "What is the return window for product X1000?" A failure that persists is a retrieval or grounding issue, not a conversational memory issue.
+
+By contrast, a user says "I love sci-fi", answers questions about actors, and receives a recommendation for the romantic comedy *The Love Llama*. That failure disappears under single-turn isolation because it is exactly about carrying an earlier constraint across turns.
+
+To test cross-turn memory systematically, truncate a trace at turn $N-1$ and replay the prefix as input, sampling the model multiple times to measure how often it retains or drops a constraint. Build a dataset of **N−1 turn prefixes** from real conversations or generated synthetically, then measure short-term memory and consistency at scale. These failures often take ten or more turns to appear and are more likely with smaller or non-frontier models.
+
+> [!question]- Think first: A long conversation fails at turn 8. You condense the failing turn and all relevant context into a single-turn prompt, and the model now answers correctly. Is this a single-turn or multi-turn failure, and what do you measure next?
+> **Solution:** It is a genuinely multi-turn failure because the error depends on the cross-turn sequence. Replay the N−1 prefix up to turn 7 and sample multiple times to measure how often the model retains the constraint, then inspect anchoring, context truncation, and instruction drift. If the condensed prompt had failed instead, you would treat it as a single-turn bug and debug retrieval or grounding first.
+
+### Stratifying by conversation length
+
+Agent behavior correlates with conversation length; an agent that works in the first two turns can degrade at turn eight or ten. Build eval sets that include varied conversation lengths and stratify results into buckets such as **2–4 turns**, **5–9 turns**, and **10+ turns**, reporting success rates separately for each bucket.
+
+A sharp drop at one bucket tells you where to debug and narrows the cause to context truncation, instruction drift, or another length-dependent failure. Testing only short conversations hides all position-dependent failures.
+
+### Perturbation testing and median brittleness score
+
+Perturbation testing starts from traces the agent already passes and applies small realistic changes to check whether it still passes. Common perturbations include:
+
+- **Changing the user's goal mid-conversation** — insert "Actually, my partner hates sci-fi. Can we do a thriller instead?" after a sci-fi request and check whether the agent updates its recommendation.
+- **Adding ambiguity** — rephrase a clear user message as vague or underspecified and check whether the agent asks for clarification rather than guessing.
+- **Contradicting the agent** — the user replies "No, that's wrong" after an answer and you check whether the agent corrects course or doubles down.
+
+Perturbation testing differs from adversarial testing. Adversarial testing hunts worst-case inputs, while perturbation testing applies naturalistic variations real users actually make, so it is easier to start with and closer to production failure modes.
+
+Quantify robustness with a **median brittleness score**. For each passing trace, count how many perturbations it takes to make the agent fail; the median across traces is the brittleness score. A median of 1 means one small change breaks the agent, a much more fragile state than a median of 5. Track the score across releases to catch regressions that exact-match test sets miss.
+
 ## Research and synthesis agents
 
 Research agents gather, synthesize, and analyze information, then produce an answer or report. Simple unit tests fail here because success is open-ended and judged relative to the task: what counts as "comprehensive" or "correct" depends on context.
@@ -113,7 +192,80 @@ Combine three targeted checks instead of one blurry score:
 
 For questions with an objectively correct answer, such as a company's Q3 revenue, add an exact-match factual anchor. An LLM judge can then check the open-ended synthesis for coherence and completeness on top of these checks. Because research quality is subjective, calibrate the rubric regularly against expert human judgment.
 
-For retrieval and RAG-specific metrics such as faithfulness and context precision, see [[AI/RAG/05_RAG_Evaluation_And_Security|RAG Evaluation and Security]] rather than duplicating them here.
+Classical retrieval and RAG metrics, including the Precision@k, Recall@k, MRR, and NDCG@k formulas and RAGAS faithfulness details, live in [[AI/RAG/05_RAG_Evaluation_And_Security|RAG Evaluation and Security]]. This section covers the synthetic dataset design, chunking optimization, and grounding diagnostics that turn those metrics into an evaluation workflow.
+
+### Synthetic RAG evaluation
+
+A RAG pipeline has four stages — query construction, retrieval, reranking, and generation — and each can fail independently. Because the consumer of retrieved context is the LLM, first-stage retrieval needs **high recall**: if a relevant passage never reaches the candidate set, no prompt tuning or generator upgrade fixes the answer. Use two-stage retrieval to balance coverage and quality: a broad first pass over embeddings or BM25, or hybrid retrieval combining both, returns high-recall candidates, and a reranker scores query and document together to raise precision.
+
+Evaluate retrieval alone before tuning generation. Measure retrieval with Recall@k or hit rate@k for coverage and with MRR or NDCG@k for ranking quality. Treat chunking, embedding model, and reranking as separate variables.
+
+To build an evaluation set without manual labeling, generate synthetic question-answer-context triples. Split documents into chunks using the same units the retriever indexes, then ask an LLM to extract one salient fact from each chunk and write a question directly answered by that fact. The chunk plus fact plus question forms a triple whose correct retrieval target is known by construction.
+
+```text
+You are a helpful assistant generating synthetic QA pairs for retrieval
+evaluation.
+
+Given a chunk of text, extract a specific, self-contained fact from it.
+Then write a question that is directly and unambiguously answered by that
+fact alone. Return your output in the following JSON format:
+
+{
+  "fact": "...",
+  "question": "..."
+}
+
+Chunk:
+"{text_chunk}"
+```
+
+### Generating discriminative synthetic queries
+
+Basic synthetic questions are too easy because they copy the exact wording of one chunk, so keyword search finds the chunk trivially. Production queries use different phrasing, compare topics, or require discrimination between similar documents. Harden the dataset with a three-step discriminative query process:
+
+1. **Select target chunk A** containing a clear fact-based answer.
+2. **Retrieve similar distractor chunks B and C** with an embedding model or keyword search; they must resemble A without containing the answer.
+3. **Generate a discriminative question** that only chunk A answers while reusing terminology and themes from B or C.
+
+For a financial-news corpus, chunk A might read "In April 2020, the company reported a 17% drop in quarterly revenue, its largest decline since 2008." Chunk B might read "The company experienced significant losses in 2008 during the financial crisis but rebounded by the end of 2009." The generated question is "When did the company experience its largest revenue decline since the 2008 financial crisis?" Only chunk A answers it; chunk B is a plausible distractor that shares company, year, and financial-crisis vocabulary.
+
+Filter synthetic questions for realism before using them. Rate a sample manually, then use those labeled examples in a few-shot prompt to another LLM to score the rest on a **1–5 realism scale** with a one-line explanation. A natural query like "Show me 3-bedroom houses in the North Berkeley area with a backyard" earns a 5; an artificial aggregation like "If I combine the square footage of all houses listed in zip code 94704, what is the total?" earns a low score. Graded 1–5 ratings are appropriate for filtering synthetic data quality, whereas binary labels remain the better choice for measuring system output failures.
+
+Synthetic data is a bootstrap, not a substitute for production traffic. Always supplement with **20–30 real logged user queries** before concluding that retrieval or generation works, because synthetic questions skew extractive and miss ambiguous, multi-hop, and judgment-based requests.
+
+### Chunking grid search and lost-in-the-middle
+
+A **chunk** is the unit of text the retriever can return. Chunks that are too small split a single idea across passages; chunks that are too large dilute the relevant sentence with noise and waste context tokens. Fixed-size chunking cuts consecutive segments of a set token count, and overlap makes consecutive chunks share tokens so sentence boundaries are not lost. With a chunk size of 256 tokens and an overlap of 128, chunk 1 covers tokens 1–256 and chunk 2 covers tokens 129–384.
+
+Treat chunk size and overlap as tunable evaluation variables. Reindex the corpus for each candidate pair, then compare retrieval metrics on the evaluation set.
+
+| Chunk size (tokens) | Overlap (tokens) | Recall@5 | NDCG@5 |
+|---|---|---|---|
+| 128 | 0 | 0.82 | 0.69 |
+| 128 | 64 | 0.88 | 0.75 |
+| 256 | 0 | 0.86 | 0.74 |
+| **256** | **128** | **0.89** | **0.77** |
+| 512 | 0 | 0.80 | 0.72 |
+| 512 | 256 | 0.83 | 0.74 |
+
+In this illustrative grid, **256 tokens with 128 overlap** wins, overlap improves results at every chunk size, and very large 512-token chunks perform worse than medium chunks because they carry more irrelevant text. The exact optimum depends on your documents and queries, but chunking alone can move retrieval metrics substantially.
+
+Structural or semantic chunking splits at headings, paragraph breaks, and topic shifts so each chunk holds one coherent topic. Contextual augmentation prepends the document title and section headings to a chunk before embedding so references such as "Table 2" become self-contained.
+
+Rank order matters as much as retrieval. In the **lost-in-the-middle** effect, multi-document QA accuracy forms a U-shaped curve across 20 retrieved documents: accuracy is highest when the answer sits at position 1 or position 20 and drops by **more than 30 percentage points** at position 10 in the middle. Metric choice should match the question shape: factoid questions can use MRR or hit rate@k, while multi-hop and synthesis questions need Recall@k or NDCG@k.
+
+### Context-swapping grounding diagnostic
+
+Generation quality has two dimensions: **faithfulness** (the answer accurately reflects retrieved context rather than leaking parametric knowledge) and **relevance** (the answer addresses what the user asked). Faithfulness failures take three forms: hallucinations (information absent from the context), omissions (relevant context ignored), and misinterpretations (context distorted).
+
+Use **context swapping** as a cheap diagnostic before scaling automated judges. Replace the retrieved context with an altered or contradictory fact from an unrelated topic, then rerun the same query. If the answer stays roughly the same, the generator is ignoring retrieved evidence and relying on its pretraining weights, which is a grounding problem.
+
+The result can be subtle because the answer may still be correct by coincidence; the risk appears when the model does not already know the answer and hallucinates instead of using context. Fix the prompt first, not the retriever: instruct the model to base the answer only on the provided documents or to say when the documents do not contain the answer.
+
+Separately evaluate retrieval correctness from answer correctness. A case where retrieval succeeded but the answer is wrong points at generation or output handling; a case where retrieval failed but the answer is coincidentally correct still hides a retrieval defect that will surface on harder queries.
+
+> [!question]- Think first: You swap the retrieved context for an unrelated topic, rerun the query, and the answer barely changes. Which component is failing, and where do you fix it first?
+> **Solution:** The generator is ignoring the retrieved context and answering from parametric knowledge, so this is a grounding failure rather than a retrieval failure. Fix the prompt first with an explicit instruction to answer only from the provided documents or to say the context is insufficient, then verify with a faithfulness judge. The fact that the answer might still look correct is why the swap diagnostic matters.
 
 ### BrowseComp, GAIA, and CORE-Bench
 
@@ -122,9 +274,6 @@ For retrieval and RAG-specific metrics such as faithfulness and context precisio
 **GAIA** poses realistic assistant questions that require reasoning, multimodal understanding, web browsing, and tool use together. Like BrowseComp, it separates the hard search and synthesis work from a verifiable final answer. The shared pattern is: hard to find, easy to verify.
 
 **CORE-Bench** asks agents to reproduce computational results from published scientific repositories. Its grading audit is the same cautionary tale told in the coding chapter: a 42% score rose to 95% once rigid matching, ambiguous specs, and nondeterministic tasks were fixed, reminding you to verify the grader before trusting a low research score.
-
-> [!question]- Think first: A research eval uses a single LLM-judge score for the whole report. Name two distinct problems this hides.
-> **Solution:** It blurs groundedness, coverage, and source quality into one number, so you cannot tell whether a low score means unsupported claims, missing facts, or weak sources. It also gives the judge one vague target instead of isolated, checkable dimensions, which makes calibration harder.
 
 ## Computer-use and browser agents
 
@@ -222,6 +371,10 @@ The simulator, agent, and tools form the trial; the graders read both the transc
 - Computer-use agents must be graded on backend or OS state, never on an on-screen confirmation; WebArena and OSWorld are the reference benchmarks.
 - Match input mode to context: DOM for text-heavy pages and screenshots for visual layouts, and evaluate whether the agent picks correctly.
 - Multi-agent systems need handoff fidelity, loop detection, duplication checks, token-amplification limits, and root-cause credit assignment.
+- Start multi-turn evaluation at session-level Pass/Fail, then drill into turn-level and coherence analysis; watch for anchoring, context truncation, and instruction drift.
+- Test memory across sessions for storage, retrieval, update, and staleness, and isolate failures with single-turn checks before replaying N−1 prefixes.
+- Stratify conversations into 2–4, 5–9, and 10+ turn buckets, and quantify robustness with perturbation testing and a median brittleness score.
+- Synthetic RAG data needs discriminative queries built against similar distractors, a 1–5 realism filter, and 20–30 real logged queries; optimize chunking by grid search and diagnose grounding with context swapping.
 
 ## Chapter exam
 
@@ -239,11 +392,11 @@ The simulator, agent, and tools form the trial; the graders read both the transc
 > **Answer:** `state_check` for the corrected invoice in the backend, `tool_calls` for identity verification and the billing-adjustment call within policy limits, `transcript` with a `max_turns` limit, and an `llm_rubric` for empathy, clarity, and policy grounding.
 > **Why:** Billing resolution requires both the outcome state and the interaction quality to be correct, and tool constraints prevent unauthorized changes.
 
-**3. Why do binary unit tests fail for research agents, and what three checks replace them?**
+**3. A team generates synthetic RAG questions and sees Recall@5 of 0.95, yet real users still get wrong answers. What are two flaws in the synthetic set, what process hardens it, and what diagnostic proves the generator grounds in context?**
 
 > [!success]- Show solution
-> **Answer:** Research has open-ended outputs, shifting live ground truth, and expert disagreement on comprehensiveness. Replace them with groundedness, coverage, and source-quality checks, plus exact-match anchors and an expert-calibrated LLM rubric.
-> **Why:** Research quality is judged relative to the task, so no single executable test captures whether a report is comprehensive and well-sourced.
+> **Answer:** Synthetic questions often copy the exact wording of their source chunk, which makes retrieval artificially easy, and they miss real ambiguity, multi-hop questions, and judgment calls. Harden the set with three-step discriminative queries — pick target chunk A, retrieve similar distractor chunks B and C, and generate a question only A answers — filter with a 1–5 realism prompt, and supplement with 20–30 real logged user queries. To prove grounding, swap retrieved context for an altered or contradictory fact from another topic; if the answer barely changes, the generator leaks parametric knowledge and the prompt needs an explicit context-only instruction.
+> **Why:** Good synthetic recall can coexist with bad production retrieval and an ungrounded generator; validation on real queries and a context-swap check separate those failures.
 
 **4. An agent clicks "Submit order," sees a confirmation page, and stops. Is the eval passed? What must the grader check?**
 
@@ -251,11 +404,11 @@ The simulator, agent, and tools form the trial; the graders read both the transc
 > **Answer:** Not necessarily. The grader must verify backend state, such as the order existing in the database or filesystem, rather than trusting the confirmation page.
 > **Why:** Confirmation banners can render even when the transaction failed, so outcome verification belongs in the backend, not the UI.
 
-**5. When is DOM extraction more efficient than screenshots, and when do you need screenshots?**
+**5. An agent passes short conversations but fails at turn 10. How do you isolate whether the failure is single-turn or multi-turn, and how do you measure brittleness across releases?**
 
 > [!success]- Show solution
-> **Answer:** DOM extraction is more efficient for text-heavy pages like summarizing Wikipedia. Screenshots are more efficient for visual layouts like browsing shopping filters, where pulling the entire DOM would be token-heavy.
-> **Why:** The two modes trade latency against token cost, so evals should check the agent picks the right tool for the page type.
+> **Answer:** Condense the failing turn and all relevant context into a single-turn prompt. If it still fails, the bug is single-turn in disguise; if it now passes, the failure is genuinely multi-turn. Replay an N−1 prefix up to the failing turn and sample multiple times to measure retention and consistency, stratify results into 2–4, 5–9, and 10+ turn buckets, and run perturbation tests on passing traces (mid-conversation goal changes, added ambiguity, contradictions). Report the median brittleness score, the median number of perturbations needed to break a passing trace, and track it release over release.
+> **Why:** Length-dependent failures hide in short test sets, and naturalistic perturbations expose fragility that exact-match conversations miss.
 
 **6. A multi-agent system produces a wrong final answer. What four extra dimensions should your eval inspect besides the final outcome?**
 
