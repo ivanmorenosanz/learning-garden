@@ -1,0 +1,294 @@
+---
+tags:
+  - ai
+  - ai-engineering
+  - foundation-models
+  - rag
+  - agents
+  - memory
+created: 2026-12-22
+updated: 2026-12-22
+source:
+  - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 6"
+---
+
+# 02 — RAG, agents, and memory
+
+> Up: [[AI/AI_Engineering/AI_Engineering|AI Engineering index]] · Theme: [[AI/AI_Engineering/AI_Engineering#Theme 3 — Context construction: prompting, RAG, and agents|Theme 3 — Context construction: prompting, RAG, and agents]] · Prev: [[AI/AI_Engineering/03_Prompting_RAG_And_Agents/01_Prompt_Engineering_And_Defense|01 — Prompt engineering and defense]] · Next: [[AI/AI_Engineering/04_Finetuning_And_Datasets/01_Finetuning_Memory_And_PEFT|01 — Finetuning, memory bottlenecks, and PEFT]]
+
+**In one sentence:** RAG, agents, and memory systems construct the right query-specific context at runtime—turning a static foundation model into an up-to-date, tool-using system that can perceive and act on external data.
+
+**If you remember only one thing:** Long context windows do not eliminate RAG or memory—more irrelevant tokens still raise cost, latency, and "lost in the middle" errors, and multi-step agent accuracy decays exponentially with step count.
+
+## Prerequisites
+
+- Instruction design, context efficiency (NIAH / lost in the middle), and indirect prompt injection defenses from [[AI/AI_Engineering/03_Prompting_RAG_And_Agents/01_Prompt_Engineering_And_Defense|01 — Prompt engineering and defense]].
+- Evaluation concepts (precision, recall, AI judges) from [[AI/AI_Engineering/02_Evaluation_And_Model_Selection/01_Evaluation_Methodology_And_Judges|01 — Evaluation methodology and AI judges]].
+- Deep-dive companions: [[AI/RAG/RAG|RAG & Embeddings]] and [[AI/Agents/Agents|AI Agents & Workflows]].
+
+## 1. Retrieval-augmented generation (RAG) architecture
+
+Instructions stay mostly constant across queries, but **context** changes for every user question. **Context construction** for foundation models plays the same role as feature engineering in classical ML: giving the model the exact information it needs to answer accurately without hallucinating.
+
+**RAG** pairs two components: a **retriever** that fetches relevant chunks from external memory (documents, databases, chat history, or the web) and a **generator** that reads those chunks and writes the answer. The retriever has two jobs: **indexing** (preparing and storing data ahead of time) and **querying** (fetching the top *k* relevant chunks at request time).
+
+```mermaid
+flowchart LR
+    D["External documents"] --> C["Chunking and indexing"]
+    C --> IDX["Search index (BM25 / vector DB)"]
+    Q["User query"] --> RET["Retriever (top-k chunks)"]
+    IDX --> RET
+    RET --> P["Prompt assembly (instructions + chunks + query)"]
+    P --> LLM["Generator LLM"]
+    LLM --> A["Grounded answer"]
+```
+
+### Why long context does not kill RAG
+
+Even with 1M–2M token context windows, RAG remains essential for two reasons. First, enterprise and personal datasets grow indefinitely—they rarely shrink to fit inside a single prompt. Second, stuffing unnecessary text into the prompt adds token cost, increases latency, and triggers the "lost in the middle" attention drop. As a rough rule of thumb, Anthropic has suggested that if your entire knowledge base fits under **200,000 tokens** (roughly 500 pages), putting it straight in the prompt can work well without RAG.
+
+## 2. Retrieval algorithms: term-based, embedding-based, and hybrid
+
+Every retriever ranks documents by relevance to the query. Rather than dividing algorithms into *sparse vs. dense* (which awkwardly groups sparse neural embeddings like SPLADE with keyword search), Chip Huyen divides them into **term-based** and **embedding-based** retrieval.
+
+### Term-based (lexical) retrieval: TF-IDF, inverted index, and BM25
+
+**Term-based retrieval** matches exact keywords. It uses two intuitions: a term appearing often in one document (**term frequency, TF**) signals relevance to that topic, while a term appearing in almost every document (like `"the"` or `"for"`) carries little signal (**inverse document frequency, IDF**).
+
+In plain English, **TF-IDF** rewards documents that repeat rare, informative query words. Mathematically:
+
+$$\text{IDF}(t) = \log\frac{N}{C(t)}, \qquad \text{Score}(D, Q) = \sum_{i=1}^{q} \text{IDF}(t_i) \times f(t_i, D)$$
+
+Here $N$ is the total number of documents, $C(t)$ is how many contain term $t$, and $f(t_i, D)$ is how often $t_i$ appears in document $D$. **Worked example:** In a corpus of $N = 10$ documents, if a rare term appears in $C(t) = 2$ documents, its raw ratio $N/C(t)$ is $5$ (versus $10/5 = 2$ for a common term). If document $D$ mentions that rare term $3$ times, it contributes far more score than a stop word appearing everywhere.
+
+Search engines like **Elasticsearch** (built on Lucene) execute this fast using an **inverted index**—a lookup table mapping each term to the list of `(document_id, term_frequency)` pairs containing it. **Okapi BM25** improves on naive TF-IDF by normalizing for document length so long documents do not win simply by having more words. It remains a fast, formidable baseline out of the box.
+
+Watch out for **tokenization** edge cases: naive word splitting breaks multi-word phrases like `"hot dog"` into `"hot"` and `"dog"`. Using common n-grams, lowercasing, and removing stop words helps preserve intent.
+
+### Embedding-based (semantic) retrieval and ANN algorithms
+
+Term-based search fails on vocabulary mismatches (searching `"transformer architecture"` may return movies or electrical gear). **Embedding-based retrieval** converts both chunks and queries into dense vectors representing meaning, stores them in a **vector database**, and finds the $k$ nearest vectors (using metrics like cosine similarity).
+
+Exact **k-nearest neighbors (k-NN)** compares the query vector against every vector in the database—accurate, but too slow at scale. Production systems use **Approximate Nearest Neighbor (ANN)** algorithms that trade a small amount of recall for massive speedups:
+
+| Algorithm | Core idea | Main trade-off |
+| --- | --- | --- |
+| **LSH** (Locality-Sensitive Hashing) | Hash similar vectors into the same bucket | Fast, low-memory build; lower accuracy and slower queries |
+| **HNSW** (Hierarchical Navigable Small World) | Multi-layer graph connecting similar vectors | Very fast queries and high recall; heavy RAM and build time |
+| **IVF** (Inverted File Index) | K-means clusters (~100–10,000 vectors/cluster); search nearest centroids | Balanced memory and speed; sensitive to cluster count |
+| **PQ** (Product Quantization) | Split vectors into lower-dimensional compressed subvectors | Dramatically smaller memory and faster distance math; slight precision loss |
+| **Annoy** | Random binary trees splitting the vector space | Simple, lightweight read-only index; less accurate than HNSW |
+
+Compare vector indexes using four **ANN-Benchmarks** metrics: **recall** (fraction of true nearest neighbors found), **QPS** (queries per second), **build time**, and **index size**. Term-based search is cheaper and faster to query and index, while embedding-based search captures natural-language meaning and can be finetuned—though embeddings can obscure exact codes like `EADDRNOTAVAIL (99)`.
+
+### Evaluating retrievers and combining them with hybrid search
+
+Evaluate a retriever on **context precision** (what fraction of retrieved chunks are relevant) and **context recall** (what fraction of all relevant chunks were retrieved). For ranking order, use **NDCG**, **MAP**, or **MRR**. Also evaluate embeddings independently (e.g., on **MTEB**) and end-to-end RAG answer quality (using frameworks like **BEIR** for IR benchmarks).
+
+Because lexical and semantic search catch different things, production systems use **hybrid search**—running both in **sequence** (cheap term search fetches candidates, then semantic/reranker refines) or in **parallel** as an ensemble merged with **Reciprocal Rank Fusion (RRF)**.
+
+In plain language, RRF gives higher-ranked documents a larger reciprocal score across every retriever list and adds them together. The formula uses a smoothing constant $k$ (typically $60$) so no single rank-1 result dominates too harshly:
+
+$$\text{Score}(D) = \sum_{i=1}^{n} \frac{1}{k + r_i(D)}$$
+
+**Worked example:** Suppose $k = 60$ and Document A is ranked **#1** by BM25 and **#3** by vector search, while Document B is ranked **#2** by BM25 and **#2** by vector search:
+
+- $\text{Score}(A) = \frac{1}{60 + 1} + \frac{1}{60 + 3} = \frac{1}{61} + \frac{1}{63} \approx 0.01639 + 0.01587 \approx 0.03227$ (unrounded: `0.032266`).
+- $\text{Score}(B) = \frac{1}{60 + 2} + \frac{1}{60 + 2} = \frac{2}{62} \approx 0.03226$ (unrounded: `0.032258`—nearly tied!).
+
+By contrast, using a naive $1/r$ without $k$ would give A $1 + 0.33 = 1.33$ and B $0.5 + 0.5 = 1.0$, wildly over-weighting rank #1.
+
+> [!question]- Think first: A developer replaces BM25 with pure dense-vector search on an error-troubleshooting knowledge base, and users suddenly complain they cannot find exact code `EADDRNOTAVAIL (99)`. What is the cleanest fix?
+> **Solution:** Switch to **hybrid search** combining BM25 (which excels at exact rare codes and product IDs) with dense embeddings (which handle paraphrased descriptions), then merge both ranked lists with **RRF**.
+
+## 3. Retrieval optimization and RAG beyond text
+
+Four practical tactics sharply boost RAG hit rates before you ever touch the generator model:
+
+1. **Chunking strategy:** Split documents by fixed length (characters, words, tokens), **recursive structure** (sections → paragraphs → sentences), or domain-specific splitters (ASTs for code, Q&A pairs for FAQs). Always add a small **overlap** (e.g., 20 characters on a 2,048-character chunk) so facts like `"I left my wife a note"` are not severed across chunk boundaries. Smaller chunks fit more diverse topics into the prompt, but double your index size, embedding cost, and search space—and can lose document-wide context.
+2. **Reranking:** Use a fast, cheap retriever to pull a broad candidate set, then apply a stronger reranker (or **recency weighting** for emails, news, or stocks) to trim down to the top chunks that fit the prompt.
+3. **Query rewriting:** Follow-up questions like `"How about Emily Doe?"` are ambiguous out of context. Use a lightweight LLM step to rewrite them into standalone queries (`"When was the last time Emily Doe bought something from us?"`) before retrieval.
+4. **Contextual retrieval:** Prepend metadata (tags, extracted error codes, related FAQ questions) or a short **50–100 token LLM-generated summary** situating each chunk inside its parent document before indexing—dramatically reducing orphaned chunks.
+
+> [!example] Bad vs. good chunk indexing
+> **Bad:** Indexing a raw chunk that says `"Revenue rose 12% YoY in Q3"` with no header—neither BM25 nor vector search knows which company or year it describes.
+>
+> **Good:** Prepending `"From Acme Corp 2024 Q3 Earnings Report (Section: North America): "` before generating the BM25 index entry and embedding vector.
+
+### RAG beyond text: multimodal and tabular/SQL RAG
+
+RAG is not limited to prose. **Multimodal RAG** retrieves images, audio, or video alongside text—either by matching metadata/captions or using shared multimodal embeddings. **Tabular/SQL RAG** lets the model answer analytical questions over structured tables by generating and executing SQL queries against the database rather than pasting giant CSVs into the prompt.
+
+> [!question]- Think first: Why is halving your chunk size from 512 tokens to 256 tokens not a "free" accuracy win for embedding-based RAG?
+> **Solution:** Halving chunk size doubles the number of chunks you must embed, store, and search—increasing cost and latency—and increases the chance that a chunk loses surrounding document context unless you also add contextual headers or overlap.
+
+## 4. Agents: environments, tools, planning, and reflection
+
+A RAG system is actually a simple **agent** whose tool is a retriever. More generally, an **AI agent** is anything that perceives its **environment** and acts upon it using a **tool inventory**. The LLM serves as the brain: it reads task feedback, plans actions, calls tools, and checks whether the goal is met.
+
+### Three categories of tools
+
+- **Knowledge augmentation (read-only):** Text/image retrievers, SQL readers, internal search, and web browsing APIs that prevent the model from going stale.
+- **Capability extension:** Tools that cover inherent LLM weaknesses—calculators (models routinely miss arithmetic like `199,999 / 292`), calendars, unit converters, code interpreters, OCR, or image generators. In the **Chameleon** study, adding 13 tools boosted GPT-4 accuracy by **+11.37%** on ScienceQA and **+17%** on TabMWP.
+- **Write actions (high stakes):** Modifying databases, sending emails, or transferring money. Never give an autonomous agent unguarded write access to sensitive systems without strict permissions and human approval gates.
+
+### Why multi-step agents need stronger models: compounding errors
+
+Every autonomous step multiplies your failure probability. If a model has **95% accuracy per step**:
+
+- Over **1 step**: $0.95^1 = 95.0\%$ success.
+- Over **10 steps**: $0.95^{10} \approx 59.9\%$ (~60%) success.
+- Over **100 steps**: $0.95^{100} \approx 0.59\%$ (~0.6%) success.
+
+That exponential drop explains why agents need strong planners, fewer redundant steps, and explicit validation checkpoints.
+
+### Decoupled planning, function calling, and control flows
+
+Instead of blindly executing steps inside one giant prompt (risking a runaway 1,000-step loop), **decouple planning from execution** across three roles: a **plan generator**, a **plan validator** (heuristics like banning unavailable tools or capping step count, or an AI judge), and an **executor**. Add an **intent classifier** up front to route in-scope requests to the right tools and reject `IRRELEVANT` queries before burning tokens.
+
+```mermaid
+flowchart LR
+    Q["User task"] --> PG["1. Plan generator"]
+    PG --> PV["2. Plan validator (heuristics / judge)"]
+    PV -- "Invalid" --> PG
+    PV -- "Valid" --> EX["3. Tool execution (function calling)"]
+    EX --> REF["4. Reflection and error check"]
+    REF -- "Incomplete / error" --> PG
+    REF -- "Done" --> OUT["Final response"]
+```
+
+When invoking tools via **function calling**, APIs typically support three modes: `required` (must call at least one tool), `none` (no tools), and `auto` (model chooses). For robustness against renamed APIs, generate high-level **natural-language plans** first and translate each step into the exact function call with a smaller model. Real plans also use four **control flows**: **sequential**, **parallel**, **if statements** (branching), and **for loops** (iterating until a condition holds).
+
+### Reflection and error correction: ReAct and Reflexion
+
+**Reflection** checks progress at key gates—feasibility, plan quality, after each tool output, and final completion. **ReAct** interleaves `Thought → Act → Observation` inside each step so the agent plans and reflects as it goes. **Reflexion** separates an **evaluator** (scores outcomes) from a **self-reflection module** (diagnoses what went wrong so the next attempt avoids repeating the mistake).
+
+Always audit your **tool selection**: run ablation studies to drop unused tools, plot tool-call distributions, and refactor or remove tools the model repeatedly misuses. Adding too many tool descriptions bloats the prompt and hurts selection accuracy.
+
+### Agent failure modes and evaluation
+
+Beyond standard generation bugs, evaluate agents across three unique failure classes:
+
+1. **Planning failures:** Calling an **invalid tool** not in the inventory, calling a **valid tool with invalid parameters**, calling a **valid tool with incorrect parameter values**, **goal failure** (violating constraints like budget or deadline), or **reflection failure** (claiming success when only 40 of 50 items were assigned).
+2. **Tool failures:** External API timeouts, schema errors, or silently wrong tool outputs.
+3. **Efficiency failures:** Taking too many steps, burning excessive tokens, or running too slowly to meet the task deadline.
+
+> [!question]- Think first: An agent needs to run 10 sequential tool calls, and each call is 90% reliable. What is the overall probability that the entire 10-step trajectory succeeds without retries?
+> **Solution:** $0.90^{10} \approx 34.9\%$. Even a seemingly solid 90% per-step reliability collapses to roughly one-in-three end-to-end success across 10 steps—which is why reflection, retries, and tighter plans are essential.
+
+## 5. Memory systems and management
+
+Agents and long conversations generate far more state than a single context window can hold. Chip Huyen organizes AI memory into three tiers based on **frequency of use**:
+
+- **Internal knowledge (model weights):** Facts needed across almost all tasks; updated only via training or finetuning.
+- **Short-term memory (context window):** Fast, limited-capacity working memory for the current task or conversation.
+- **Long-term memory (external stores):** Persistent databases or vector stores accessed via retrieval; cheap to grow and easy to delete or update without retraining.
+
+A memory system supports personalization across sessions, consistency in subjective judgments, overflow handling during long tasks, and **structural integrity** (storing tables or queues cleanly instead of flattening them into prose).
+
+### Short-term memory eviction and summarization
+
+Reserve part of the context window for retrieved long-term memories. For example, if you reserve **30%** of the context window for long-term retrieval, short-term conversation history can use at most **70%** before triggering eviction.
+
+- **FIFO (First In, First Out):** Drop the oldest messages first. Simple, but dangerous when early messages define the core goal or constraints of the entire session.
+- **Summarization and entity tracking:** Compress older turns into a running summary while preserving key named entities, removing natural-language redundancy.
+- **Reflection-based memory updates:** After each action, ask the model whether the new fact should be **inserted**, **merged** with an existing memory, or **replace** an outdated/contradicting fact.
+
+> [!tip] Expert corner
+> Pair summarization with explicit **contradiction handling**. Decide up front whether newer facts overwrite older ones automatically (best for user preferences like an updated address) or whether an evaluator resolves conflicts.
+
+## Key takeaways
+
+- **RAG** constructs query-specific context at runtime via a retriever (indexing + querying) and a generator; it stays vital even with million-token context windows.
+- **Term-based retrieval** (TF-IDF, inverted index, BM25) is fast, cheap, and exact for rare codes; **embedding-based retrieval** (dense vectors + ANN algorithms like HNSW, IVF, PQ, LSH) captures semantic meaning.
+- **Hybrid search** merged with **Reciprocal Rank Fusion (RRF)** combines lexical precision and semantic recall reliably.
+- Optimize RAG with **recursive/overlapping chunking**, **reranking**, **query rewriting**, and **contextual retrieval** headers before scaling up models.
+- **Agents** extend models with **knowledge**, **capability**, and **write-action** tools; decouple **planning, validation, and execution** to avoid runaway loops and compound errors ($0.95^{10} \approx 60\%$).
+- Patterns like **ReAct** and **Reflexion** interleave reasoning, action, and self-correction, trading extra tokens and latency for higher task success.
+- Organize memory into **internal weights**, **short-term context**, and **long-term external stores**, replacing naive FIFO eviction with summarization or reflection when early constraints matter.
+
+## Chapter exam
+
+Pass bar: answer **6 of 8** correctly without peeking, then log your result in [[AI/AI_Engineering/00_Study_Plan|00_Study_Plan]].
+
+### Question 1
+
+Why does Chip Huyen group SPLADE with embedding-based retrieval rather than term-based retrieval?
+
+> [!success]- Show solution
+> **Answer:** Because SPLADE's operations, strengths, and weaknesses resemble dense embedding retrieval even though it outputs sparse vectors.
+>
+> **Why:** Dividing methods into *term-based vs. embedding-based* instead of *sparse vs. dense* avoids miscategorizing learned sparse embeddings alongside classical keyword matching.
+
+### Question 2
+
+What problem does **Okapi BM25** solve compared to naive TF-IDF?
+
+> [!success]- Show solution
+> **Answer:** BM25 normalizes term-frequency scores by document length.
+>
+> **Why:** Without length normalization, longer documents naturally contain query terms more often and dominate rankings unfairly.
+
+### Question 3
+
+Between **HNSW** and **LSH**, which generally gives faster, more accurate queries at the cost of higher memory and build time?
+
+> [!success]- Show solution
+> **Answer:** HNSW (Hierarchical Navigable Small World).
+>
+> **Why:** HNSW builds a detailed multi-layer similarity graph that enables fast, high-recall traversal, whereas LSH is faster and lighter to build but less accurate at query time.
+
+### Question 4
+
+Compute the **RRF** score (with $k = 60$) for a document ranked **#1** by BM25 and **#4** by vector search.
+
+> [!success]- Show solution
+> **Answer:** $\frac{1}{61} + \frac{1}{64} \approx 0.01639 + 0.01563 = 0.03202$.
+>
+> **Why:** RRF sums $\frac{1}{k + r_i(D)}$ across retrievers, smoothly combining heterogeneous ranking scales without letting a single #1 rank dominate.
+
+### Question 5
+
+Why do multi-turn RAG chatbots need **query rewriting** before hitting the retriever?
+
+> [!success]- Show solution
+> **Answer:** Follow-up turns (like `"How about Emily Doe?"`) omit crucial context and pronouns needed for standalone retrieval.
+>
+> **Why:** Rewriting the query into a self-contained question ensures the retriever searches for the user's true intent.
+
+### Question 6
+
+A 20-step autonomous agent has 95% accuracy per step. Approximately what is its end-to-end success rate?
+
+> [!success]- Show solution
+> **Answer:** $0.95^{20} \approx 35.8\%$.
+>
+> **Why:** Multi-step agent errors compound exponentially, making planning validation, reflection, and step reduction critical.
+
+### Question 7
+
+Name the three subcategories of **tool-use planning failures**.
+
+> [!success]- Show solution
+> **Answer:** 1. Calling an **invalid tool** not in the inventory, 2. calling a **valid tool with invalid parameters**, and 3. calling a **valid tool with incorrect parameter values**.
+>
+> **Why:** Distinguishing these three tells you whether to fix the tool descriptions, schema validation, or upstream reasoning/parameter extraction.
+
+### Question 8
+
+Why can naive **FIFO** eviction break a long-running coding or planning agent?
+
+> [!success]- Show solution
+> **Answer:** FIFO drops the oldest messages first, which often contain the original task goal, constraints, and rules.
+>
+> **Why:** Summarization, entity tracking, or reflection-based memory updates preserve critical constraints while still freeing context space.
+
+## Build and experiment task
+
+Build a minimal hybrid-retrieval demo in Python over 15–20 short technical notes (including at least 3 exact error codes like `EADDRNOTAVAIL`):
+
+1. Implement a simple BM25 scorer and a cosine-similarity embedding scorer (or mock embeddings) over chunked text with and without prepended document-title headers.
+2. Merge both rankings using **Reciprocal Rank Fusion (RRF)** with $k = 60$.
+3. Test 5 queries (2 exact error codes, 2 paraphrased questions, 1 ambiguous follow-up rewritten into a standalone query) and compare **context precision** for BM25-only, vector-only, and RRF hybrid search.
+
+**Next chapter:** Now that you have covered prompting, RAG, agents, and memory—all techniques that leave model weights frozen—move to [[AI/AI_Engineering/04_Finetuning_And_Datasets/01_Finetuning_Memory_And_PEFT|01 — Finetuning, memory bottlenecks, and PEFT]] to learn when and how to adapt the weights directly.

@@ -1,11 +1,12 @@
 ---
 tags: [ai, llm, rag, agents, mcp, platform, evals, learning]
 created: 2026-10-24
-updated: 2026-12-21
+updated: 2026-12-22
 source:
   - https://www.anthropic.com/research/building-effective-agents
   - https://www.anthropic.com/research/demystifying-evals-for-ai-agents
   - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026)"
+  - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025)"
   - https://www.anthropic.com/research/contextual-retrieval
   - https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-solution-design-and-evaluation-guide
   - https://modelcontextprotocol.io/docs/getting-started/intro
@@ -84,6 +85,7 @@ flowchart TB
 | Know which notes/files depend on an item before renaming or changing it | **[[AI/Agents/Persistent Memory, Graph Indexes, and Repo-Maps\|Wikilink Graph + AST Repo-Map]]** | Blind `glob → grep → full read` sweeps across the whole vault or repo |
 | Prove an agent works reliably before shipping prompt, tool, or model changes | **[[AI/Agent_Evaluation/Agent_Evaluation\|Agent Evaluation Suite (Outcome Graders + pass^k + CI Gates)]]** | Manual vibe checks or single-trial spot tests |
 | Learn how model internals, retrieval pipelines, and agent runtimes actually work by building the small version yourself | **[[AI/AI_From_Scratch/INDEX\|AI Engineering from Scratch (20-phase deep-dive track)]]** | Treating framework calls as magic and guessing when a loss or tool loop breaks |
+| Design, evaluate, adapt, optimize, and operate a foundation-model app end to end | **[[AI/AI_Engineering/AI_Engineering\|AI Engineering Course (Chip Huyen, Ch. 1–10)]]** | Jumping to finetuning or multi-agent loops before evaluation, prompting, and context work |
 
 ---
 
@@ -169,3 +171,18 @@ Start at **[[AI/AI_From_Scratch/INDEX|AI Engineering from Scratch — master map
 | 5 | [[AI/AI_From_Scratch/INDEX#Theme 5 — Tools, protocols, agent engineering, and multi-agent systems\|Theme 5 — Tools, protocols, agent engineering, and multi-agent systems]] | 10–14 h | Build MCP servers/clients and A2A flows, ship agent memory and workbenches, and reason about autonomous and multi-agent systems |
 | 6 | [[AI/AI_From_Scratch/INDEX#Theme 6 — Production infrastructure, safety, and alignment\|Theme 6 — Production infrastructure, safety, and alignment]] | 6–10 h | Explain vLLM/SGLang serving, latency and cost metrics, canary rollout, red-teaming, alignment, and governance gates |
 | 7 | [[AI/AI_From_Scratch/INDEX#Theme 7 — Flagship projects, capstones, and reference\|Theme 7 — Flagship projects, capstones, and reference]] | 8–12 h | Complete the Retrieval Evaluation Lab, Agent Trace Debugger, and Tool Call Firewall stage by stage with `scripts/project_test.py`, and select among capstones and reference tables |
+
+### Track 5 — AI Engineering: Building Applications with Foundation Models (Chip Huyen Course)
+
+Start at **[[AI/AI_Engineering/AI_Engineering|AI Engineering — master course index]]** (or open the **[[AI/AI_Engineering/00_Study_Plan|12-day study plan]]**):
+
+| # | Note | Time | You will be able to… |
+|---|---|---|---|
+| 0 | [[AI/AI_Engineering/AI_Engineering\|AI Engineering — Master course index]] | 10 min | Navigate Chapters 1–10, six themes, six hands-on labs, cheat sheet, practice exam, and glossary |
+| 0.1 | [[AI/AI_Engineering/00_Study_Plan\|00 — Study plan (12 daily skills)]] | 10 min | Follow a 12-day skill ladder with cold drills, solo pass checks, AI tutor prompts, 5 role-play personas, and a D+1/D+3/D+7/D+16 tracker |
+| 1 | [[AI/AI_Engineering/AI_Engineering#Theme 1 — Foundations and foundation models\|Theme 1 — Foundations and foundation models]] | 1.5–2 h | Map the three-layer AI stack, scope use cases, explain pre/post-training, tune sampling, and enforce structured outputs (Ch. 1–2) |
+| 2 | [[AI/AI_Engineering/AI_Engineering#Theme 2 — Evaluation methodology and model selection\|Theme 2 — Evaluation methodology and model selection]] | 1.5–2 h | Interpret perplexity and exact/similarity metrics, de-bias AI judges, run build-vs-buy selection, and build a 3-step eval pipeline (Ch. 3–4) |
+| 3 | [[AI/AI_Engineering/AI_Engineering#Theme 3 — Context construction: prompting, RAG, and agents\|Theme 3 — Context construction: prompting, RAG, and agents]] | 1.5–2 h | Version and defend prompts against injection, design hybrid/multimodal RAG, and architect agents with tools, planning, and memory (Ch. 5–6) |
+| 4 | [[AI/AI_Engineering/AI_Engineering#Theme 4 — Adaptation: finetuning and dataset engineering\|Theme 4 — Adaptation: finetuning and dataset engineering]] | 2–3 h | Calculate GPU memory budgets, apply LoRA/QLoRA and model merging, and curate, synthesize, deduplicate, and distill training data (Ch. 7–8) |
+| 5 | [[AI/AI_Engineering/AI_Engineering#Theme 5 — Production optimization, architecture, and user feedback\|Theme 5 — Production optimization, architecture, and user feedback]] | 2–3 h | Diagnose prefill vs. decode bottlenecks (TTFT/TPOT), optimize serving, build the 5-step progressive stack, and extract user feedback (Ch. 9–10) |
+| 6 | [[AI/AI_Engineering/AI_Engineering#Theme 6 — Practice labs and reference\|Theme 6 — Practice labs and reference]] | 4–6 h | Run six local labs, apply the one-page decision matrix, pass the 30-question closed-book exam, and review the A–Z glossary |
