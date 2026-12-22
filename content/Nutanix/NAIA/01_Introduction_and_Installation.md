@@ -1,7 +1,7 @@
 ---
 tags: [nutanix, learning, ai, kubernetes, installation]
 created: 2026-11-18
-updated: 2026-11-18
+updated: 2026-12-22
 source:
   - Nutanix University — NAIA 6.10, Module 2 "Introduction and Installation"
 ---
@@ -10,7 +10,7 @@ source:
 
 > Up: [[Nutanix/NAIA/NAIA|Nutanix NAIA index]] · Next: [[Nutanix/NAIA/02_Users_Models_Endpoints|02 — Users, Models & Endpoints]]
 
-**In this chapter** we meet **Nutanix Enterprise AI (NAI)** — the product that turns a Kubernetes cluster into a governed home for LLM inference — and build its foundations end to end: what NAI is and how it relates to GPT-in-a-box, the three deployment types and their license minimums, every requirement and sizing number, the software stack underneath, cluster preparation on NKP, EKS, AKS and GKE, where the product files come from, and the three install paths (NKP catalog, Helm, air-gapped). The Nutanix platform under it all is [[Nutanix/ECA/01_Nutanix_Platform_and_Prism|ECA 01]]'s territory; the LLM/endpoint concepts NAI manages are the ones the [[AI/AI|Learning/AI hub]] tracks cover — this chapter is the bridge that lands them on Nutanix infrastructure.
+**In this chapter** we meet **Nutanix Enterprise AI (NAI)** — the product that turns a Kubernetes cluster into a governed home for LLM inference — and build its foundations end to end: what NAI is and how it relates to GPT-in-a-box, the three deployment types and their license minimums, every requirement and sizing number, the software stack underneath, cluster preparation on NKP, EKS, AKS and GKE, where the product files come from, and the three install paths (NKP catalog, Helm, air-gapped). The Nutanix platform under it all is [[Nutanix/ECA/01_Nutanix_Platform_and_Prism|ECA 01]]'s territory; the LLM/endpoint concepts NAI manages are the ones the [[AI/00_MOCs/MOC_AI|Learning/AI hub]] tracks cover — this chapter is the bridge that lands them on Nutanix infrastructure.
 
 ---
 
@@ -18,7 +18,7 @@ source:
 
 Nutanix backs its enterprise-AI pitch — rapid deployment and scaling, less complexity and cost, secure high-performance access to insights — with **two solutions that answer two different questions**. **Nutanix Enterprise AI (NAI)** is the *product*: a solution that lets you securely **deploy, manage, and monitor AI models and inference endpoints on a Kubernetes cluster**. **Nutanix GPT-in-a-box** is the *blueprint*: a **validated reference architecture** for a secure generative pre-trained transformer (GPT) solution running privately on the Nutanix Cloud Platform. The exam-tying sentence: **NAI is the AI management product that powers the GPT-in-a-box solution.**
 
-Zooming in on the product: NAI is an **AI model and endpoint management solution** for deploying GenAI models **on-prem or in the public cloud**. Its simple UI creates, manages and secures **LLMs and endpoints**; it integrates **out-of-the-box with NVIDIA NIM and Hugging Face** for validated LLMs, and also takes **your own custom or fine-tuned models**. Around that core: **role-based access control (RBAC)** for scaling across teams, **secure APIs** for enterprise AI apps, and **built-in metrics and monitoring** for visibility into gaps or problems. If the vocabulary — LLM, inference endpoint, API key — is new, the [[AI/AI|Learning/AI hub]] is the vault's theory home for it: NAI is a management plane over exactly those concepts, parked on the infrastructure you know from [[Nutanix/ECA/01_Nutanix_Platform_and_Prism|ECA 01]].
+Zooming in on the product: NAI is an **AI model and endpoint management solution** for deploying GenAI models **on-prem or in the public cloud**. Its simple UI creates, manages and secures **LLMs and endpoints**; it integrates **out-of-the-box with NVIDIA NIM and Hugging Face** for validated LLMs, and also takes **your own custom or fine-tuned models**. Around that core: **role-based access control (RBAC)** for scaling across teams, **secure APIs** for enterprise AI apps, and **built-in metrics and monitoring** for visibility into gaps or problems. If the vocabulary — LLM, inference endpoint, API key — is new, the [[AI/00_MOCs/MOC_AI|Learning/AI hub]] is the vault's theory home for it: NAI is a management plane over exactly those concepts, parked on the infrastructure you know from [[Nutanix/ECA/01_Nutanix_Platform_and_Prism|ECA 01]].
 
 Where does it run? On **CNCF-certified Kubernetes environments**: **bare metal**, **Nutanix Kubernetes Platform (NKP)** (surveyed in the ECA track's Prism Central services overview), software partners such as **Rancher**, or hyperscaler container instances on **AWS, Azure, and Google Cloud**.
 

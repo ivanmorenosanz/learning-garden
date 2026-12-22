@@ -1,7 +1,7 @@
 ---
 tags: [nutanix, hci, prism, calm, x-play, self-service, learning, hub, index]
 created: 2026-11-18
-updated: 2026-11-24
+updated: 2026-12-22
 source:
   - Nutanix University — Nutanix Multicloud Automation Administration (NMCAA) Online (~16 h 15 m)
 ---
@@ -50,7 +50,7 @@ This is the study track distilled from the **Nutanix University NMCAA Online** c
 - ECA chapter 04 ([[Nutanix/ECA/04_Creating_and_Managing_VMs|ECA 04]]) introduced X-Play playbooks, Self-Service projects, quotas and end-user VM creation at task level — this track is the deep dive those topics earned.
 - ECA chapter 09 ([[Nutanix/ECA/09_Performance_Monitoring|ECA 09]]) is the alerting foundation X-Play triggers feed on.
 - For platform-level diagnostics beyond the app layer: [[Nutanix/ECA/10_Health_Monitoring|ECA 10]] (logs, syslog) and [[Nutanix/AAPM/01_Analyzing_Problems|AAPM 01]] (the full diagnostic method).
-- On the automation-as-code side, the vault's AI tracks ([[AI/Agents/Agents|Agents]], [[AI/RAG/RAG|RAG]]) cover the same lifecycle governance patterns at platform level.
+- On the automation-as-code side, the vault's AI tracks ([[AI/01_Courses/Agents_MCP_And_SDLC/Agents|Agents]], [[AI/01_Courses/RAG_Mastery/RAG|RAG]]) cover the same lifecycle governance patterns at platform level.
 
 ---
 

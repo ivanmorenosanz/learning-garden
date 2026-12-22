@@ -1,7 +1,7 @@
 ---
 tags: [nutanix, learning, nai, user-management, endpoints, api-keys]
 created: 2026-11-18
-updated: 2026-11-18
+updated: 2026-12-22
 source:
   - Nutanix University — NAIA 6.10, Module 3 "Working with Users, Models, and Endpoints"
 ---
@@ -10,7 +10,7 @@ source:
 
 > Up: [[Nutanix/NAIA/NAIA|Nutanix NAIA index]] · Prev: [[Nutanix/NAIA/01_Introduction_and_Installation|01 — Introduction & Installation]] · Next: [[Nutanix/NAIA/03_Monitoring_and_Troubleshooting|03 — Monitoring & Troubleshooting]]
 
-**In this chapter** we take the NAI platform that [[Nutanix/NAIA/01_Introduction_and_Installation|01 — Introduction & Installation]] stood up and turn it into a service a whole team can use. The course calls this *post-installation configuration*, and it walks the building from empty to busy in the order you'd actually do it: **users and roles** (who may log in and what they may do), **platform onboarding** (credentials so NAI can talk to Hugging Face and NVIDIA NGC), **models** (three paths an LLM can take into the catalog), and finally **endpoints and API keys** — the serving layer that turns a stored model into something an application calls in real time. For the theory underneath the serving vocabulary, the vault's [[AI/AI|Learning/AI hub]] is the natural companion. Three exam magnets live here: **the built-in admin role cannot be modified**, **a model being non-validated doesn't make it un-importable**, and **an API key's value is shown exactly once**.
+**In this chapter** we take the NAI platform that [[Nutanix/NAIA/01_Introduction_and_Installation|01 — Introduction & Installation]] stood up and turn it into a service a whole team can use. The course calls this *post-installation configuration*, and it walks the building from empty to busy in the order you'd actually do it: **users and roles** (who may log in and what they may do), **platform onboarding** (credentials so NAI can talk to Hugging Face and NVIDIA NGC), **models** (three paths an LLM can take into the catalog), and finally **endpoints and API keys** — the serving layer that turns a stored model into something an application calls in real time. For the theory underneath the serving vocabulary, the vault's [[AI/00_MOCs/MOC_AI|Learning/AI hub]] is the natural companion. Three exam magnets live here: **the built-in admin role cannot be modified**, **a model being non-validated doesn't make it un-importable**, and **an API key's value is shown exactly once**.
 
 ---
 
@@ -114,13 +114,13 @@ Every model, however it arrived, lands in one place: the **Models dashboard**, w
 - **Status** — where it is right now: **Active, Failed, Pending, or Processing**.
 
 > [!info] The Type column is your model taxonomy
-> The four values — **Embedding** (vectorizing text for search/RAG), **Reranker** (reordering candidate results), **Safety** (guardrail models), and **Text Generation** (chatbot-style completion) — map directly to the jobs an endpoint will later do. The [[AI/AI|Learning/AI hub]] covers what each model family is for; here you only need to recognize the names.
+> The four values — **Embedding** (vectorizing text for search/RAG), **Reranker** (reordering candidate results), **Safety** (guardrail models), and **Text Generation** (chatbot-style completion) — map directly to the jobs an endpoint will later do. The [[AI/00_MOCs/MOC_AI|Learning/AI hub]] covers what each model family is for; here you only need to recognize the names.
 
 Deleting an LLM is also done from this dashboard — and it inherits the platform-wide rule you'll meet again with endpoints: **validate any associations before deleting any entity in NAI, because deleted entities cannot be recovered**.
 
 ## 2.7 Endpoints — putting an LLM on the network
 
-A model sitting in the catalog helps nobody. **Endpoints** are how NAI makes an LLM consumable: after you create an endpoint, you can **deploy and use an LLM in real-time applications**. An **AI inference endpoint** lets an application **send input data to the LLM and receive predictions or responses**, handling requests **in real time** — generating text, answering questions, or making predictions. You then **share the endpoint with developers** so they can incorporate it into their AI applications, such as **chatbots or document summarizations**. (In serving terms, the endpoint is the front door and the model is the engine behind it — the [[AI/AI|Learning/AI hub]] has the theory.)
+A model sitting in the catalog helps nobody. **Endpoints** are how NAI makes an LLM consumable: after you create an endpoint, you can **deploy and use an LLM in real-time applications**. An **AI inference endpoint** lets an application **send input data to the LLM and receive predictions or responses**, handling requests **in real time** — generating text, answering questions, or making predictions. You then **share the endpoint with developers** so they can incorporate it into their AI applications, such as **chatbots or document summarizations**. (In serving terms, the endpoint is the front door and the model is the engine behind it — the [[AI/00_MOCs/MOC_AI|Learning/AI hub]] has the theory.)
 
 One default trips people up:
 

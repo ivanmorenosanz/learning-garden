@@ -1,7 +1,7 @@
 ---
 tags: [self-hosting, foundations, learning, index]
 created: 2026-12-15
-updated: 2026-12-17
+updated: 2026-12-22
 source:
   - "Proxmox VE documentation — https://pve.proxmox.com/pve-docs/index.html"
   - "Docker documentation — https://docs.docker.com/get-started/"
@@ -89,8 +89,8 @@ This track intentionally stops where neighbouring theory begins. Four companion 
 
 - [[Networking/HTTP/HTTP|HTTP Downloads & Integrity]] — what happens inside an HTTP transfer itself: ranges, resume, checksums and why a finished download is not automatically a correct one. Chapter 04 of this track assumes you can read a status line and a header block.
 - [[High Availability]] — what changes when one host is no longer acceptable: replication, failover, and why monitoring a single host is not the same thing as surviving its death. Chapter 06 ends where this track begins.
-- [[AI/Agents/Agents|AI Agents & MCP]] — agents, tools and the Model Context Protocol as a Layer-2 workload with its own trust boundaries; the container and networking rules in chapter 03 apply to it unchanged.
-- [[AI/Platform/Platform|AI Platform]] — serving models as a service: the resource, networking and observability layers of this track applied to inference in particular, including the hardware-transcoding-versus-CPU trade-offs introduced in chapter 01.
+- [[AI/01_Courses/Agents_MCP_And_SDLC/Agents|AI Agents & MCP]] — agents, tools and the Model Context Protocol as a Layer-2 workload with its own trust boundaries; the container and networking rules in chapter 03 apply to it unchanged.
+- [[AI/01_Courses/AI_Platform_Engineering/AI_Platform_Engineering|AI Platform]] — serving models as a service: the resource, networking and observability layers of this track applied to inference in particular, including the hardware-transcoding-versus-CPU trade-offs introduced in chapter 01.
 
 ## Key takeaways
 
