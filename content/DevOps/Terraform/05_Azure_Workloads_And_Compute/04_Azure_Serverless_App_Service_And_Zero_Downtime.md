@@ -1,28 +1,30 @@
 ---
 tags: [terraform, azure, serverless, functions, app-service, zero-downtime, devops, learning]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 12, pp. 336-355"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 5"
   - "Kief Morris, Infrastructure as Code, Ch. 20"
   - "Robert Hafner, Terraform in Depth, Ch. 10"
+  - "Jonas et al. (2019), Cloud Programming Simplified: A Berkeley View on Serverless Computing, UC Berkeley Technical Report / arXiv:1902.03383 — DOI: https://doi.org/10.48550/arXiv.1902.03383"
+  - "Rahman, Parnin, and Williams (2019), The Seven Sins: Security Smells in Infrastructure as Code Scripts, IEEE/ACM ICSE 2019 — DOI: https://doi.org/10.1109/ICSE.2019.00033"
+  - "Hummer, Rosenberg, Oliveira, and Eilam (2013), Testing Idempotence for Infrastructure as Code, ACM/IFIP/USENIX Middleware 2013 — DOI: https://doi.org/10.1007/978-3-642-45065-5_19"
+  - "Beetz and Harrer (2021), GitOps: The Evolution of DevOps?, IEEE Software — DOI: https://doi.org/10.1109/MS.2021.3119106"
 ---
 
 # 20. Azure serverless, App Service, and zero downtime
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 5 — Azure Workloads and Compute|Azure workloads and compute]] · Prev: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform|Azure Kubernetes Service (AKS) with Terraform]] · Next: [[DevOps/Terraform/06_Security_Testing_And_CI_CD/01_Secrets_Key_Vault_And_Ephemeral_Terraform|Secrets, Key Vault, and ephemeral Terraform]]
 
+> [!abstract] Abstract
+> Serverless and platform-as-a-service hosting invert the virtual-machine delivery order: Terraform provisions the execution platform first, and the pipeline publishes application packages into resources that must already exist. This note formalizes deployment-order inversion across virtual machines, containers, and serverless, App Service plan constraints, Key Vault reference authorization, deployment-slot swapping, and Expand and Contract migration as the safe-change model for live systems [1][2]. Berkeley's serverless analysis identifies cold-start latency, execution ceilings, and operational abstraction boundaries as the defining trade-offs of function platforms, while IaC security-smell research shows that inlined secrets and unguarded configuration settings are among the most common deployment defects [1][2]. The thesis is that zero downtime is a platform-supported release strategy built from content-driven replacement, health gating, double capacity, and reversible traffic switching, never a single Terraform lifecycle flag.
+
 **In one sentence:** Serverless inverts the virtual machine order, because Terraform provisions a static site and function platform first, and only then do you publish the application packages into the platform that Terraform created.
 
-If you remember only one thing: match the deployment order to the paradigm, because a pipeline that bakes before Terraform for VMs will break completely when you reuse it for containers or serverless.
+**Thesis.** Match the deployment order to the paradigm, because a pipeline that bakes before Terraform for VMs will break completely when you reuse it for containers or serverless.
 
-> [!info] New to serverless?
-> Think of renting a kitchen by the meal instead of owning a restaurant. With virtual machines you leased the whole building, installed the ovens yourself, and cooked in advance. With serverless you pay only when a dish is served, Azure maintains the kitchen, and you supply the recipe as a deployment package that the platform runs on demand.
-
-## 1. Deployment-order inversion across the three paradigms
-
-Theme 5 has now built one application three ways, and the build order changed every time. Mastering Terraform makes the contrast explicit in Ch. 12, because a pipeline author who assumes one fixed order will silently produce the wrong sequence for two of the three paradigms.
+Figure 1 compares deployment order across VMs, containers, and serverless.
 
 ```mermaid
 flowchart LR
@@ -39,13 +41,26 @@ flowchart LR
     end
 ```
 
+*Figure 1: Deployment-order inversion across the three hosting paradigms. Virtual machines bake before Terraform runs, whereas containers and serverless provision the platform with Terraform first and deploy application artifacts afterward.*
+
+> [!info] New to serverless?
+> Think of renting a kitchen by the meal instead of owning a restaurant. With virtual machines you leased the whole building, installed the ovens yourself, and cooked in advance. With serverless you pay only when a dish is served, Azure maintains the kitchen, and you supply the recipe as a deployment package that the platform runs on demand.
+
+## 1. Deployment-order inversion across the three paradigms
+
+Theme 5 has now built one application three ways, and the build order changed every time. Mastering Terraform makes the contrast explicit in Ch. 12, because a pipeline author who assumes one fixed order will silently produce the wrong sequence for two of the three paradigms.
+
 For virtual machines, application deployment happens inside the Packer build, before Terraform runs, because Terraform references the finished image when it launches instances. For containers, Terraform provisions the cluster first, and Docker then pushes an image into a registry that already exists. For serverless, the platform abstracts the operating system away entirely, so Terraform again runs first and you deploy a compatible package afterward.
+
+*Table 1: Pipeline ordering and Terraform responsibility by hosting paradigm.*
 
 | Paradigm | First in the pipeline | Deployable artifact | Who deploys it | Terraform's role |
 |---|---|---|---|---|
 | Virtual machines | Packer image build | Versioned VM image in the gallery | Packer, before Terraform | Launch VMs and VMSS from the image |
 | Containers on AKS | Terraform cluster build | Container image in ACR | Docker and Kubernetes tooling, after Terraform | Provision cluster, registry, and identity glue |
 | Serverless | Terraform platform build | Static files plus a function zip package | Azure CLI publish steps, after Terraform | Provision storage, plan, and app resources |
+
+Jonas et al. [1] characterize serverless computing by the abstraction of servers entirely from the programmer, paying only for execution rather than idle capacity, and accepting platform-defined limits on execution duration and startup behavior. The deployment-order inversion follows directly from that abstraction: because the platform is a managed resource rather than a machine you configure, Terraform declares the platform and the application package arrives as data placed into it.
 
 > [!question]- Think first: A pipeline reuses the VM ordering ("build artifact, then Terraform") for a Function App. Why does that break, and what is the correct sequence?
 > **Solution:** Serverless inverts the VM order: Terraform must create the storage account, plan, and function app first so the targets exist. Only then does Azure CLI publish upload the static files to `$web` and the zip package to the function app.
@@ -111,6 +126,8 @@ Function apps and web apps do not run on bare metal you rent. They run on an App
 
 Mastering Ch. 12 contrasts the two families directly. The Consumption plan uses SKU `Y1`, charges nothing when idle, scales to zero, and caps each execution at ten minutes. The Premium plans use SKUs `EP1`, `EP2`, and `EP3`, reserve always-warm capacity, raise the execution cap to sixty minutes, and unlock virtual network integration plus explicit CPU and memory choices.
 
+*Table 2: Consumption versus Premium App Service plans.*
+
 | Dimension | Consumption `Y1` | Premium `EP1` to `EP3` |
 |---|---|---|
 | Cost model | Pay per execution and memory-seconds, nothing at idle | Reserved capacity with sunk monthly cost |
@@ -136,6 +153,12 @@ resource "azurerm_service_plan" "functions" {
 ```
 
 Cold starts deserve a sentence of their own, because they convert a pricing footnote into a user-visible latency. A Consumption function that has sat idle must boot a runtime before your code executes, so the first request after a quiet period pays that startup cost in response time. Premium plans keep instances warm, which is why the book recommends Premium for production even though Consumption is cheaper for experiments.
+
+The expected request latency of a serverless function is a mixture of cold and warm execution paths:
+
+$$\mathbb{E}[L] = \pi_{c}\,L_{c} + (1 - \pi_{c})\,L_{w}$$
+
+where $\mathbb{E}[L]$ is the expected request latency, $\pi_{c} \in [0,1]$ is the probability that a request arrives at an instance requiring cold initialization, $L_{c}$ is cold-start plus execution latency, and $L_{w}$ is warm execution latency. Premium plans reduce $\pi_{c}$ through pre-warmed instances, while execution-ceiling constraints such as the ten-minute Consumption cap are hard bounds rather than statistical trade-offs [1].
 
 > [!tip] Expert corner
 > Choose the plan by your strictest constraint, not by average traffic. If any invocation must run longer than ten minutes, must reach a private virtual network, or must answer without a cold start, Consumption fails that constraint on day one regardless of how cheap it looks in a demo.
@@ -228,6 +251,8 @@ resource "azurerm_role_assignment" "function_keyvault" {
 }
 ```
 
+This reference pattern is the direct antidote to the hard-coded-secret smell that Rahman et al. [2] identify as one of the most damaging recurring IaC defects. Writing only a Key Vault reference into `app_settings` keeps credential material out of Terraform state, source control, and the app configuration surface, while the managed identity grant makes access auditable and revocable.
+
 **Bad:** You set the `@Microsoft.KeyVault(...)` reference, skip the role assignment, and debug a healthy-looking deployment whose functions fail on their first secret read.
 
 **Good:** You attach the identity, grant `Key Vault Secrets User`, and prove the resolution path with a deployed secret before you call the release done.
@@ -287,6 +312,20 @@ resource "azurerm_linux_web_app_slot" "staging" {
 }
 ```
 
+Figure 2 shows blue-green traffic movement through App Service deployment slots.
+
+```mermaid
+flowchart LR
+    Dev["Pipeline deploys new version"] --> Staging["Staging slot (own hostname + settings)"]
+    Staging --> Verify["Warm up and test via slot hostname"]
+    Verify -->|"checks pass"| Swap["Atomic slot swap"]
+    Swap --> Prod["Production slot serves tested version"]
+    Prod -->|"regression detected"| Rollback["Swap back to prior version"]
+    Rollback --> Prod
+```
+
+*Figure 2: Blue-green release through App Service deployment slots. Traffic moves between two fully instantiated slot environments through an atomic swap, and rollback re-executes the same swap in reverse.*
+
 > [!question]- Think first: You want to deploy into a `staging` slot and swap it with production for zero-downtime rollback. Which Azure App Service plan requirement gates deployment slots?
 > **Solution:** Deployment slots are available only on Standard (`S1`), Premium, and higher App Service plans, not on Basic (`B1`) or Free tiers. Verify the plan SKU supports slots before designing a release around a swap.
 
@@ -305,6 +344,14 @@ The default replacement order deletes the old resource before creating its repla
 2. **Health gates completion.** Terraform must wait until enough new instances pass load balancer probes before it destroys the old fleet, as `min_elb_capacity` did for ASGs and as VMSS health probes do in Section 4 of the previous note.
 3. **Capacity must hold both versions at once.** Blue-green and create-first patterns need room, budget, and quota for the overlap window, or the create half fails before the destroy half can help.
 
+The overlap condition can be stated as a feasibility predicate:
+
+$$C_{\text{quota}} \ge C_{\text{old}} + C_{\text{new}} \quad \wedge \quad \mathrm{Ready}(C_{\text{new}}) \quad \wedge \quad \Delta_{\text{identity}} \neq \varnothing$$
+
+where $C_{\text{quota}}$ is the regional or subscription capacity available to the resource, $C_{\text{old}}$ and $C_{\text{new}}$ are the instance counts of the incumbent and replacement fleets, $\mathrm{Ready}(C_{\text{new}})$ is the health predicate over the replacement fleet, and $\Delta_{\text{identity}}$ is the content-derived attribute change that triggers replacement. If any conjunct fails, the replacement cannot be zero-downtime regardless of lifecycle settings.
+
+*Table 3: Release strategies and Terraform's honest role in each.*
+
 | Strategy | Mechanism | Traffic handling | Terraform's honest role |
 |---|---|---|---|
 | Rolling upgrade | Replace instances incrementally inside one fleet | Health-checked members serve throughout | Trigger the model change; the platform executes batches |
@@ -321,11 +368,25 @@ Brikman is blunt about the boundary: you cannot implement blue-green traffic shi
 
 The hardest releases change data, not just code. Morris Ch. 20 gives the mandatory pattern for those releases: **Expand and Contract**, in three phases that you must never compress into one big-bang replacement.
 
+Figure 3 traces the Expand and Contract migration lifecycle.
+
+```mermaid
+flowchart LR
+    Expand["1. Expand: add new structure and dual-write"] --> Migrate["2. Migrate: shift traffic and readers with rollback available"]
+    Migrate --> Contract["3. Contract: remove old structure after proof"]
+    Expand -->|"v1 and v2 coexist"| Migrate
+    Migrate -->|"metrics confirm zero dependency"| Contract
+```
+
+*Figure 3: The Expand and Contract migration lifecycle. Compatibility is introduced before traffic moves, migration proves correctness under live traffic, and contraction removes the legacy structure only after dependency metrics reach zero.*
+
 1. **Expand.** Add the new alongside the old, such as a new column, table, subnet, endpoint, or fleet, and dual-write or dual-route so both versions coexist compatibly.
 2. **Migrate.** Move traffic, readers, and writers gradually from old to new while you monitor error rates, latency, and data consistency, with rollback still available because the old path still works.
 3. **Contract.** Remove the old structure only after metrics prove that nothing depends on it anymore.
 
 Apply the same three phases to a database schema migration, a subnet move for a virtual network, an Application Gateway listener change, or a storage account replacement. In every case the expand phase creates compatibility, the migrate phase proves it under real traffic, and the contract phase deletes the scaffolding.
+
+*Table 4: Expand and Contract phases applied to common Azure changes.*
 
 | Change | Expand | Migrate | Contract |
 |---|---|---|---|
@@ -333,17 +394,19 @@ Apply the same three phases to a database schema migration, a subnet move for a 
 | Subnet migration for VMs | Create the new subnet and peer routes | Move instances in batches behind health checks | Remove the old subnet and stale rules |
 | App Service slot promotion | Deploy to the staging slot beside production | Swap slots after slot-hostname verification | Retire the previous slot content on the next release |
 
-Two Morris rules govern the whole pattern. **Separate software and data changes**, so one risky transition happens at a time, because incompatible v1 and v2 data formats forbid rolling and canary releases until expand-and-contract restores compatibility. And **segregate data infrastructure** into its own stack and lifecycle, so a compute release can never plan its way into a database destroy.
+Two Morris rules govern the whole pattern. **Separate software and data changes**, so one risky transition happens at a time, because incompatible v1 and v2 data formats forbid rolling and canary releases until expand-and-contract restores compatibility. And **segregate data infrastructure** into its own stack and lifecycle, so a compute release can never plan its way into a database destroy. Hummer et al. [3] show why this discipline matters for convergent IaC: repeated applies only reach a stable fixed point when state transitions are idempotent, and a partial data migration violates that property until the old and new structures are reconciled.
 
 **Bad:** You rename a database column, deploy code that only reads the new name, and roll instances fleet-wide in one apply.
 
 **Good:** You expand with a new column and dual-writes, migrate readers after backfill verification, and contract by dropping the old column in a separate reviewed release.
 
-Feature hiding extends the same logic to application behavior. Deploy the new code path dark, behind a flag or an unrouted slot, prove it with synthetic traffic, and only then expose it to users. Morris calls the unused-but-live stage dark launching, and it pairs naturally with canary analysis when you widen exposure.
+Feature hiding extends the same logic to application behavior. Deploy the new code path dark, behind a flag or an unrouted slot, prove it with synthetic traffic, and only then expose it to users. Morris calls the unused-but-live stage dark launching, and it pairs naturally with canary analysis when you widen exposure. Beetz and Harrer [4] observe that GitOps-style pipelines achieve their safety through exactly this separation of declared desired state from automated, observable convergence, which slot swaps and expand-contract releases preserve at the platform layer.
 
 ## 9. When not to use Terraform
 
 Hafner Ch. 10 closes the compute arc with a boundary list, and Theme 5 is the right place to honor it. Terraform excels at declarative cloud resources with provider APIs. It degrades rapidly when you force it into imperative jobs that other tools already own.
+
+*Table 5: Jobs better served outside Terraform.*
 
 | Job | Use this instead | Why Terraform loses |
 |---|---|---|
@@ -422,5 +485,12 @@ You must rename a database column in production without downtime. Describe Expan
 
 > [!success]- Show solution
 > Expand by adding the new column and dual-writing both; migrate readers after backfill and checksum verification while rollback stays available; contract by dropping the old column in a later reviewed release. Separate software and data changes, because incompatible v1/v2 formats forbid rolling or canary deployments until compatibility exists.
+
+## References
+
+1. E. Jonas et al. (2019). *Cloud Programming Simplified: A Berkeley View on Serverless Computing.* UC Berkeley Technical Report / arXiv:1902.03383. DOI: https://doi.org/10.48550/arXiv.1902.03383
+2. A. Rahman, C. Parnin, and L. Williams (2019). *The Seven Sins: Security Smells in Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2019). DOI: https://doi.org/10.1109/ICSE.2019.00033
+3. W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013). *Testing Idempotence for Infrastructure as Code.* ACM/IFIP/USENIX International Middleware Conference (Middleware 2013). DOI: https://doi.org/10.1007/978-3-642-45065-5_19
+4. F. Beetz and S. Harrer (2021). *GitOps: The Evolution of DevOps?* IEEE Software. DOI: https://doi.org/10.1109/MS.2021.3119106
 
 **Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/01_Secrets_Key_Vault_And_Ephemeral_Terraform|Secrets, Key Vault, and ephemeral Terraform]] opens Theme 6 by hardening everything you just built, from short-lived pipeline identity to secrets that never touch state as values.

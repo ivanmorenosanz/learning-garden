@@ -1,7 +1,7 @@
 ---
 tags: [terraform, hcl, expressions, functions, azure, iac, devops, learning]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - Dhanasekaran and Gowda, HashiCorp Terraform Associate (003) Exam Guide, Ch. 8 (complete built-in function catalog)
   - Robert Hafner, Terraform in Depth, Ch. 2, Ch. 4, and Ch. 10 (expressions, templates, provider functions, and CIDR functions)
@@ -9,11 +9,17 @@ source:
   - Mark Tinderholt, Mastering Terraform, Ch. 2 (function catalog by family and Azure examples)
   - HashiCorp Terraform documentation, Functions: https://developer.hashicorp.com/terraform/language/functions
   - HashiCorp Terraform documentation, Template syntax: https://developer.hashicorp.com/terraform/language/expressions/strings
+  - "W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013), Testing Idempotence for Infrastructure as Code, ACM/IFIP/USENIX Middleware 2013: https://doi.org/10.1007/978-3-642-45065-5_19"
+  - "A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020), Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts, ICSE 2020: https://doi.org/10.1145/3377811.3380409"
+  - "P. Jana et al. (2026), TerraFormer: Automated Infrastructure-as-Code with LLMs Fine-Tuned via Policy-Guided Verifier Feedback, ICSE / arXiv:2601.08734: https://doi.org/10.1145/3786583.3786898"
 ---
 
 # 2.3 — Expressions, templates, and functions
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 2 — HCL Language|HCL Language]] · Prev: [[DevOps/Terraform/02_HCL_Language/02_Variables_Types_Locals_And_Outputs|Variables, types, locals, and outputs]] · Next: [[DevOps/Terraform/02_HCL_Language/04_Iteration_For_Each_Count_And_Dynamic_Blocks|Iteration: for_each, count, for expressions, and dynamic blocks]]
+
+> [!abstract] Abstract
+> HCL expressions compose variables, locals, templates, operators, and functions into deterministic value computations that feed declarative blocks. This chapter formalizes type unification in conditionals, the pure-impure function distinction, and the CIDR arithmetic that underpins Azure subnet allocation. The idempotency model of Hummer et al. [1] explains why impure calls such as `timestamp()` manufacture perpetual diffs, while empirical defect taxonomies [2] show that conditional and syntax mistakes cluster around expression complexity. The chapter concludes that routing computation through named pure `locals` produces both plan stability and verifier-friendly configuration, a property also emphasized in policy-guided synthesis research [3].
 
 **In one sentence:** Expressions compute values from variables, locals, and resource references with operators and functions, and disciplined teams keep that computation in named `locals` values rather than burying it inline inside resource blocks.
 
@@ -22,7 +28,22 @@ If you remember only one thing: a pure function such as `cidrsubnet` or `uuidv5`
 You now know how typed values enter a module and how outputs publish them, so this note teaches you to transform those values. Operators make decisions, templates render text such as cloud-init scripts and policy documents, and the built-in function catalog performs the everyday data work of Azure configuration.
 
 > [!info] New to expressions and functions?
-> Think of HCL expressions as calculator keystrokes written into your configuration. A variable supplies the numbers, a `local` saves an intermediate answer under a meaningful name, and a function is a specialized calculator button such as square root or subnet splitter that you invoke by name.
+> An HCL expression is a computation written directly into configuration: variables supply the operands, a `local` stores an intermediate result under a meaningful name, and a function is a named operation such as a subnet splitter invoked with typed arguments.
+
+Figure 1 traces the evaluation pipeline from typed inputs through pure computation into resource arguments, and isolates the path by which impure calls create perpetual diffs.
+
+```mermaid
+flowchart LR
+  inputs["Variables, locals, data attributes"] --> eval["Expression evaluation (operators, ternary, templates)"]
+  eval --> pure["Pure functions (cidrsubnet, uuidv5, jsonencode)"]
+  pure --> result["Deterministic value"]
+  result --> locals["Named local"]
+  locals --> args["Resource and data arguments"]
+  impure["Impure calls (timestamp, uuid)"] --> drift["Fresh value each evaluation"]
+  drift --> diff["Perpetual plan diff"]
+```
+
+*Figure 1: Expression evaluation pipeline — pure computations route through named locals into resource arguments, whereas impure calls create unstable values that produce perpetual diffs.*
 
 ## 1. Operators and the ternary conditional
 
@@ -47,7 +68,11 @@ locals {
 }
 ```
 
-Ternary branches must **unify to a single type**, because Terraform resolves one result type for the whole conditional expression. The unification trap is that mismatched branch shapes, such as a list in one branch and a scalar in the other, or a tuple of strings against a list of numbers without a common convertible type, produce a type error at plan time even though each branch looks harmless alone.
+Ternary branches must **unify to a single type**, because Terraform resolves one result type for the whole conditional expression. The unification trap is that mismatched branch shapes, such as a list in one branch and a scalar in the other, or a tuple of strings against a list of numbers without a common convertible type, produce a type error at plan time even though each branch looks harmless alone. Type unification can be stated as a rule over branch types:
+
+$$\mathrm{type}(c ? e_1 : e_2) = \mathrm{unify}\big(\mathrm{type}(e_1),\, \mathrm{type}(e_2)\big)$$
+
+Here $c$ is the boolean condition, $e_1$ and $e_2$ are the two branch expressions, and $\mathrm{unify}$ returns the single common result type or fails if no conversion exists; a list arm and a scalar arm therefore have no common type and halt the plan. Rahman et al. classify conditional mistakes of this kind among the recurring defect categories observed across real IaC scripts [2], which makes the unification check a predictable failure mode rather than an edge case.
 
 **Bad:**
 
@@ -158,6 +183,8 @@ locals {
 
 Three built-in path variables tell you where you are standing, and confusing them is a reliable source of works-on-my-machine failures. `path.module` is the directory of the current module. `path.root` is the directory of the root module that invoked everything. `path.cwd` is the directory from which you ran the Terraform command, which changes with your shell and should almost never appear in reusable code.
 
+*Table 1: Built-in path variables and their safe usage in reusable modules.*
+
 | Path variable | Meaning | Safe use |
 | --- | --- | --- |
 | `path.module` | directory of the module containing the expression | default choice for files that belong to the module |
@@ -173,6 +200,14 @@ Functions transform data, and they never act on Azure directly. Creating and des
 
 That purity distinction has a sharp operational edge. A **pure function** returns the same result for the same inputs every time, so plans stay stable and reviewable, while an **impure function** returns a new value on each evaluation, so embedding it in a resource argument manufactures a perpetual diff in which every plan proposes a change and every apply appears busy while accomplishing nothing.
 
+Purity and convergence admit compact formal statements. A function $f$ is pure when identical inputs yield identical outputs, and a reconciliation transition $h$ over state $S$ is idempotent when a second application changes nothing, the property that Hummer et al. define and test for IaC frameworks [1]:
+
+$$f(x) = f(x') \text{ whenever } x = x', \qquad h(h(S)) = h(S)$$
+
+Here $x$ and $x'$ are argument tuples, $S$ is a state snapshot, and $h$ is one Terraform reconciliation pass; a pure expression preserves $h(h(S)) = h(S)$ because it contributes the same value on every pass, whereas an impure call breaks the fixed point and forces $h(h(S)) \neq h(S)$ through repeated diffs.
+
+Figure 2 contrasts the stable path of pure computations routed through locals with the diff-generating path of impure calls placed in resource arguments.
+
 ```mermaid
 flowchart TD
   locals["locals: named pure computations"] --> resource["resource arguments"]
@@ -180,6 +215,8 @@ flowchart TD
   impure["impure functions: timestamp, uuid"] -->|"avoid in arguments"| trap["perpetual diff on every plan"]
   trap --> fix["use random and time providers instead"]
 ```
+
+*Figure 2: Pure functions consolidate into locals and stabilize plans, while impure calls in resource arguments break convergence and require stateful providers.*
 
 Route pure computations through `locals` into resource arguments, and keep impure calls out of arguments entirely.
 
@@ -191,6 +228,8 @@ Terraform ships roughly one hundred built-in functions in named families, and no
 
 Numeric functions perform arithmetic helpers that operators alone do not cover. They are pure, they are cheap, and they appear constantly in retention, sizing, and zone calculations on Azure.
 
+*Table 2: Numeric functions and representative Azure calculations.*
+
 | Function | Job | Example |
 | --- | --- | --- |
 | `abs(n)`, `ceil(n)`, `floor(n)` | absolute value and rounding up or down | `ceil(1.2)` returns `2` |
@@ -200,6 +239,8 @@ Numeric functions perform arithmetic helpers that operators alone do not cover. 
 ### 4.2 String functions
 
 String functions shape names, messages, and identifiers, which on Azure means shaping globally unique names and tag values without manual error. Most are pure text transforms you can verify instantly in the console.
+
+*Table 3: String functions for names, identifiers, and tag normalization.*
 
 | Function | Job | Example |
 | --- | --- | --- |
@@ -212,6 +253,8 @@ String functions shape names, messages, and identifiers, which on Azure means sh
 ### 4.3 Collection functions
 
 Collection functions are the workhorses of Azure configuration, because tags, subnets, rules, and role assignments are all collections. Their main hazards are ordering assumptions and index assumptions, so treat set and map members as iteration sources rather than assuming list order.
+
+*Table 4: Collection functions for tags, subnets, rules, and role assignments.*
 
 | Function | Job | Example |
 | --- | --- | --- |
@@ -227,6 +270,8 @@ Collection functions are the workhorses of Azure configuration, because tags, su
 
 Encoding functions convert between Terraform values and text formats such as JSON, YAML, and CSV, which is how externally authored data enters your Azure configuration cleanly. Decode at the boundary into typed locals, then let the rest of your code work with native Terraform types.
 
+*Table 5: Encoding functions for boundary decoding and payload rendering.*
+
 | Function | Job | Example |
 | --- | --- | --- |
 | `jsonencode(v)`, `jsondecode(s)` | value to JSON string and back | network security rules as JSON |
@@ -239,6 +284,8 @@ The CSV case deserves a sentence of caution, because `csvdecode` turns the heade
 ### 4.5 Filesystem functions
 
 Filesystem functions read local files and reason about local paths, and they execute on the machine running Terraform at plan time. That locality is both their power and their trap, because files must exist where Terraform runs, not where Azure runs.
+
+*Table 6: Filesystem functions and their plan-time execution scope.*
 
 | Function | Job | Example |
 | --- | --- | --- |
@@ -253,6 +300,12 @@ The four CIDR functions are the subnet calculator of this course, and Classless 
 
 Start from a typical Azure virtual network address space of `10.0.0.0/16`, which holds 65,536 addresses across all of its subnets. Borrowing 8 bits with `cidrsubnet("10.0.0.0/16", 8, 1)` yields `10.0.1.0/24`, one of 256 possible `/24` subnets, because `2^8` equals 256 and netnum `1` selects the second block in zero-based counting.
 
+Subnet carving follows exact arithmetic. Given a parent prefix of length $p$, borrowing $b$ bits yields a child prefix length $p' = p + b$, exactly $N = 2^{b}$ child blocks, and the base address of block $n$ shifts by $n \cdot 2^{32 - p'}$ addresses:
+
+$$p' = p + b, \qquad N = 2^{b}, \qquad a_n = a + n \cdot 2^{32 - p'}$$
+
+Symbol $p$ is the parent prefix length (16 for `10.0.0.0/16`), $b$ is the `newbits` argument (8), $p'$ is the resulting child prefix length (24), $N$ is the number of available child blocks (256), $a$ is the parent network address as a 32-bit integer, and $n$ is the zero-based `netnum` argument; substituting $b = 8$ and $n = 1$ gives the second `/24` block starting at `10.0.1.0`.
+
 ```hcl
 locals {
   vnet_cidr = "10.0.0.0/16"
@@ -266,7 +319,9 @@ locals {
 }
 ```
 
-The table below states each CIDR function's job and its Azure reading. Keep the worked numbers beside the definitions, because exam questions and network reviews both ask you to compute these results by hand.
+Table 7 states each CIDR function's job and its Azure reading. Keep the worked numbers beside the definitions, because exam questions and network reviews both ask you to compute these results by hand.
+
+*Table 7: CIDR functions and worked Azure subnet examples.*
 
 | Function | Job | Azure reading |
 | --- | --- | --- |
@@ -288,6 +343,8 @@ Glenn adds the enterprise caveat that CIDR governance often belongs to a network
 ## 5. Type conversion and safety functions
 
 Conversion functions normalize values whose caller-supplied shape is inconvenient, and safety functions let you probe a value without crashing the run. They are the controlled answer to imperfect inputs, used at boundaries rather than as a blanket for hiding your own bugs.
+
+*Table 8: Type conversion and safety functions for boundary handling.*
 
 | Function | Job | Example |
 | --- | --- | --- |
@@ -320,6 +377,8 @@ locals {
 
 Date and time functions format and shift timestamps, and one member of the family is the most famous perpetual-diff generator in Terraform: `timestamp()` returns the current UTC time on every evaluation, so any resource argument fed by it changes on every plan even when nothing real changed. The examples below contrast that trap with a plan-stable stamp.
 
+*Table 9: Date and time functions and their plan-stability behavior.*
+
 | Function | Job | Behavior |
 | --- | --- | --- |
 | `timestamp()` | current time in RFC 3339 format | changes on every evaluation, perpetual diff |
@@ -350,6 +409,8 @@ When you need a value that changes exactly once and then persists, reach for the
 
 Hash functions turn strings and files into fixed-length digests, and the UUID pair in this family teaches the pure-impure lesson in miniature. `uuid()` generates a fresh random version 4 UUID on every call, while `uuidv5()` derives a deterministic version 5 UUID from a namespace and a name, returning the identical value for identical inputs on every run.
 
+*Table 10: Hash and crypto functions with determinism behavior.*
+
 | Function | Job | Behavior |
 | --- | --- | --- |
 | `uuid()` | random version 4 UUID | new value every evaluation, perpetual diff risk |
@@ -373,7 +434,7 @@ locals {
 }
 ```
 
-Provider-defined functions are pure transforms in the same sense as built-ins, returning a value from their arguments without touching Azure state. Older Terraform versions ignore provider functions until one is actually used, at which point they report that the function is unavailable, so pin your `required_version` floor honestly when a module depends on one.
+Provider-defined functions are pure transforms in the same sense as built-ins, returning a value from their arguments without touching Azure state. Older Terraform versions ignore provider functions until one is actually used, at which point they report that the function is unavailable, so pin your `required_version` floor honestly when a module depends on one. Determinism at this level also matters to automated tooling: Jana et al. report that policy-guided verifier feedback rewards configurations whose evaluation is predictable and checkable [3], which is precisely what pure, namespaced expressions provide.
 
 > [!warning] Exam trap
 > `provider::local::direxists()` is a function, not a data source and not a resource. It joins no dependency graph, creates no state entry, and can be evaluated in locals and conditionals exactly like `fileexists()`, which is precisely why Hafner presents it as the missing sibling of the built-in file functions.
@@ -463,5 +524,11 @@ Your local reads `resolved_cidr = coalesce(var.app_cidr_override, local.app_subn
 > **Answer:** It returns the first non-null, non-empty value, so `local.app_subnet_cidr` when the override is `null`.
 >
 > **Why:** `coalesce` handles legitimately absent or empty values, while `try` is for expressions that would error, such as indexing an optional or not-yet-created resource; never use `try` to silence an error you do not understand.
+
+## References
+
+1. W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013). *Testing Idempotence for Infrastructure as Code.* ACM/IFIP/USENIX International Middleware Conference (Middleware 2013). https://doi.org/10.1007/978-3-642-45065-5_19
+2. A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020). *Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2020). https://doi.org/10.1145/3377811.3380409
+3. P. Jana et al. (2026). *TerraFormer: Automated Infrastructure-as-Code with LLMs Fine-Tuned via Policy-Guided Verifier Feedback.* IEEE/ACM ICSE / arXiv:2601.08734. https://doi.org/10.1145/3786583.3786898
 
 **Next chapter:** You will now stamp those computed values across many objects at once in [[DevOps/Terraform/02_HCL_Language/04_Iteration_For_Each_Count_And_Dynamic_Blocks|Iteration: for_each, count, for expressions, and dynamic blocks]], where `count`, `for_each`, `for` expressions, and `dynamic` blocks turn one carefully written resource into a governed fleet.

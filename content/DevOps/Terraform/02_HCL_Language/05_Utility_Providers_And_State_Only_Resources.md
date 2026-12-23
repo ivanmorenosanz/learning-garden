@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, hcl, utility-providers, state-only, random, time, tls, terraform-data]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Mastering Terraform (Tinderholt), Ch. 3 — Leveraging HashiCorp Utility Providers (random, time, external, http, local, archive, tls, cloudinit)"
   - "Terraform in Depth (Hafner), Ch. 6 — state-only resources, random, time, null, terraform_data; Ch. 10 — external and local providers"
@@ -9,11 +9,17 @@ source:
   - "https://developer.hashicorp.com/terraform/language/resources/terraform-data"
   - "Registry docs: hashicorp/random, hashicorp/time, hashicorp/tls, hashicorp/local"
   - "Registry docs: hashicorp/archive, hashicorp/http, hashicorp/cloudinit, hashicorp/external"
+  - "W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013), Testing Idempotence for Infrastructure as Code, ACM/IFIP/USENIX Middleware 2013: https://doi.org/10.1007/978-3-642-45065-5_19"
+  - "A. Rahman, C. Parnin, and L. Williams (2019), The Seven Sins: Security Smells in Infrastructure as Code Scripts, ICSE 2019: https://doi.org/10.1109/ICSE.2019.00033"
+  - "M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019), Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry, ICSME 2019: https://doi.org/10.1109/ICSME.2019.00092"
 ---
 
 # 2.5 — Utility providers and state-only resources
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 2 — HCL Language|HCL Language]] · Prev: [[DevOps/Terraform/02_HCL_Language/04_Iteration_For_Each_Count_And_Dynamic_Blocks|Iteration: for_each, count, for expressions, and dynamic blocks]] · Next: [[DevOps/Terraform/03_Engine_And_State/01_DAG_Dependencies_Lifecycle_And_Checks|DAG, dependencies, lifecycle, and checks]]
+
+> [!abstract] Abstract
+> Terraform's expression language is deliberately pure, yet real infrastructure frequently requires values that change on every evaluation: randomness, timestamps, cryptographic keys, and packaged artifacts. This chapter formalizes how state-only resources restore convergence by persisting an impure side effect once, regenerating it only when an explicit `keepers` or `triggers` input changes. The idempotency formulation of Hummer et al. [1] frames the difference between recomputed functions and remembered resources, while security-smell evidence [2] shows that materialized secrets remain plaintext in state even when marked sensitive. Survey findings on industrial IaC practice [3] contextualize utility providers as pragmatic bridges whose runner dependencies must be documented and kept narrow.
 
 **In one sentence:** Utility providers exist to persist impure side effects — a random string, a timestamp, a private key, a trigger — in state exactly once, so later plans stay stable instead of proposing a brand-new value on every run.
 
@@ -22,7 +28,23 @@ If you remember only one thing: **Functions compute; resources remember.** A pur
 You finished the last note knowing how to repeat blocks and transform collections. The remaining gaps are not about repetition at all: Azure Storage names must be globally unique, Entra ID role assignments take time to propagate, Linux VMs need SSH keys and boot scripts, and force-replacement logic needs a trigger object. None of those needs a cloud API call, yet all of them need Terraform's memory, and that combination is exactly what the utility providers provide.
 
 > [!info] New to pure and impure functions?
-> A pure function is like a calculator key: press `2 + 2` today or next year and you get `4`. An impure function is like rolling a die or reading a clock: every call can give a different answer. If you put die rolls directly into resource arguments, Terraform sees a "change" on every plan even though you changed nothing, which is the perpetual-diff disease this note cures.
+> A pure function is deterministic: the same arguments always yield the same result. An impure function draws fresh entropy or reads the clock, so each evaluation can differ; writing an impure value directly into a resource argument produces a plan diff on every run even when nothing in Azure changed.
+
+Figure 1 summarizes the decision between pure evaluation and state-only memory, including the keeper-driven regeneration path.
+
+```mermaid
+flowchart TD
+  need["Need an auxiliary value (time, random, key, file)"] --> pure{"Same result on every evaluation?"}
+  pure -->|"yes"| fn["Pure function in locals (cidrsubnet, uuidv5)"]
+  pure -->|"no"| state["State-only resource with keepers or triggers"]
+  state --> stored["Value persisted in state once"]
+  stored --> plan["Later plans compare equal"]
+  stored --> change{"Keeper or trigger changed?"}
+  change -->|"yes"| regen["Regenerate and update state"]
+  change -->|"no"| plan
+```
+
+*Figure 1: Decision flow between pure functions and state-only resources — impure values are generated once, persisted in state, and regenerated only when declared inputs change.*
 
 Declare every utility provider once, with an explicit version, in a single `terraform` block; *Mastering Terraform* warns against implicitly taking the latest release and against burdening reusable modules with a dozen provider requirements. Pin the set your root module uses, then refer back to this block from each section:
 
@@ -77,7 +99,13 @@ Terraform functions must be pure, because the plan phase may evaluate them many 
 
 State-only resources solve the problem by moving the side effect behind a resource lifecycle. On first apply, the provider generates the value and Terraform stores it in state; on later plans, Terraform reads the stored value instead of regenerating it. The value changes only when you deliberately change a regeneration input such as `keepers` (random resources), `triggers` (time resources), or `triggers_replace` (`terraform_data`). Table 1 frames the choice you make for every non-cloud value in your configuration.
 
-Table 1: Choose a function only when repeated evaluation is harmless; otherwise choose a state-only resource.
+Formally, idempotence requires that a second reconciliation leave state unchanged, the fixed-point condition that Hummer et al. test across IaC frameworks [1]. A state-only resource restores this fixed point by generating a value only when its declared regeneration key changes:
+
+$$h(h(S)) = h(S), \qquad V_{t+1} = \begin{cases} V_t & K_{t+1} = K_t \\ \mathrm{Gen}() & K_{t+1} \neq K_t \end{cases}$$
+
+Symbol $h$ is one Terraform reconciliation pass, $S$ is state, $V_t$ is the value persisted at apply $t$, $K_t$ is the `keepers` or `triggers` map observed at apply $t$, and $\mathrm{Gen}()$ is the provider's generation function; when $K$ is unchanged, $V$ remains constant, so $h(h(S)) = h(S)$ holds where an inline `uuid()` call would break it.
+
+*Table 1: Choosing between a pure function (recomputed) and a state-only resource (remembered) for auxiliary values.*
 
 | Need | Pure function (recomputed) | State-only resource (remembered) |
 |---|---|---|
@@ -88,6 +116,8 @@ Table 1: Choose a function only when repeated evaluation is harmless; otherwise 
 | Force replacement on a local value | Not expressible directly | `terraform_data` plus `replace_triggered_by` |
 | SSH keypair for a VM | No function exists | `tls_private_key` (private key stored in state) |
 
+Figure 2 contrasts the perpetual-diff path of an impure function call with the stable-plan path of a state-only resource.
+
 ```mermaid
 flowchart LR
     A["Impure function call"] --> B["New value every plan"]
@@ -95,6 +125,8 @@ flowchart LR
     D["State-only resource"] --> E["Stored in state once"]
     E --> F["Stable plans"]
 ```
+
+*Figure 2: Impure function calls yield a fresh value on every plan and a perpetual diff, whereas state-only resources persist one value in state for stable plans.*
 
 Use the table as your checklist: if a second evaluation changes the value, store the value in a state-only resource instead of calling a function in an argument.
 
@@ -106,6 +138,12 @@ Use the table as your checklist: if a second evaluation changes the value, store
 The `random` provider generates values once and persists them in state, regenerating only when an input changes or when you replace the resource. Most of its resources expose the result as `result` (the pet generator uses `id`), and most accept a `keepers` map: if any keeper value changes, Terraform recreates the resource and generates a fresh result. Keepers are your deliberate regeneration switch, for example when a resource group is recreated and the old suffix must not be reused.
 
 Azure makes the first use unavoidable. Storage accounts, container registries, and function apps need globally unique names, often alphanumeric only, so you append a short `random_string` suffix to a readable prefix. Six lowercase alphanumeric characters give you enough entropy for lab and production names while keeping the total inside Azure's length limits, and `special = false` keeps the suffix legal in storage and registry names.
+
+The suffix's collision resistance follows from alphabet size and length. For a uniformly drawn string of length $L$ over an alphabet of size $|\Sigma|$, the entropy is:
+
+$$H = L \cdot \log_2 |\Sigma|$$
+
+Here $H$ is the entropy in bits, $L$ is the `length` argument (6), and $|\Sigma|$ is the enabled character-class alphabet (36 for lowercase letters plus digits); the value $H = 6 \log_2 36 \approx 31$ bits describes the search space of the suffix, which is ample for naming uniqueness once combined with a fixed readable prefix.
 
 ```hcl
 resource "random_string" "suffix" {
@@ -150,7 +188,7 @@ resource "random_password" "database" {
 ```
 
 > [!warning] Production and exam trap
-> `random_password` and `tls_private_key` values are sensitive, but sensitive still means plaintext in state. Marking outputs sensitive only masks console output; anyone who can read the state blob can read the password. Encrypt the backend, restrict who can read state, and plan rotation through `keepers` rather than deleting and recreating by hand.
+> `random_password` and `tls_private_key` values are sensitive, but sensitive still means plaintext in state. Marking outputs sensitive only masks console output; anyone who can read the state blob can read the password. Encrypt the backend, restrict who can read state, and plan rotation through `keepers` rather than deleting and recreating by hand. Rahman et al. classify hard-coded credentials and plaintext secret handling among the recurring security smells of IaC scripts [2], and a state-resident password extends that exposure to every reader of the backend.
 
 The provider also offers `random_id` (bytes rendered as hex, decimal, or base64), `random_uuid`, `random_pet` for readable lab names, `random_integer`, and `random_shuffle` for picking list subsets. Reach for them sparingly on Azure: `random_shuffle` results are unknown until the shuffle resource exists, which can break downstream `for_each` collections, so prefer deterministic modules and zone lists unless unpredictability is the actual requirement.
 
@@ -339,11 +377,11 @@ result = {"cost_center": f"cc-{query.get('tenant_hint', 'dev')}-001"}
 json.dump(result, sys.stdout)
 ```
 
-**Bad:** You reach for `external` to call a REST API, transform a list that HCL could transform, or hide logic that reviewers cannot see in the plan. **Good:** You write a narrow, tested wrapper around a legacy CLI with no provider coverage, and you document it in the module README with its exact toolchain requirements. Before you write the wrapper, check whether the `http` provider, a provider-defined function, or an existing data source already answers the question.
+**Bad:** You reach for `external` to call a REST API, transform a list that HCL could transform, or hide logic that reviewers cannot see in the plan. **Good:** You write a narrow, tested wrapper around a legacy CLI with no provider coverage, and you document it in the module README with its exact toolchain requirements. Before you write the wrapper, check whether the `http` provider, a provider-defined function, or an existing data source already answers the question. Guerriero et al. observe that real IaC practice already spans multiple tools and that maintainability and toolchain coupling are principal practitioner pain points [3]; a wrapper that embeds an undocumented runtime into the plan phase compounds exactly those costs, so its contract and required executables must be explicit.
 
 ## 8. Built-in terraform_data: the trigger resource that replaced null_resource
 
-Terraform 1.4 added `terraform_data` to core, and it has largely replaced the `null_resource` from the `null` provider. Like its predecessor, it creates nothing in any cloud; instead it carries an `input` value, exposes an `output` that mirrors that input, and replaces itself when any listed value in `triggers_replace` changes (each listed value can be any HCL value). Mastering Terraform's `null_resource` examples translate one-for-one, with `triggers_replace` in place of the old `triggers` map.
+Terraform 1.4 added `terraform_data` to core, and it has largely replaced the `null_resource` from the `null` provider. Like its predecessor, it creates nothing in any cloud; instead it carries an `input` value, exposes an `output` that mirrors that input, and replaces itself when any listed value in `triggers_replace` changes (each listed value can be any HCL value). *Mastering Terraform*'s `null_resource` examples translate one-for-one, with `triggers_replace` in place of the old `triggers` map.
 
 The bridge pattern is the reason `terraform_data` earns a permanent place in your toolkit. Hafner's example is canonical: `replace_triggered_by` accepts only resource references and attributes, never variables or locals, so a computed local such as "is the instance size even" cannot trigger replacement directly. You wrap the local in a `terraform_data` resource whose `triggers_replace` watches the local, then point the real resource's `replace_triggered_by` at the wrapper. The local gains a resource identity, and the replacement logic becomes expressible.
 
@@ -384,6 +422,20 @@ resource "azurerm_linux_virtual_machine" "app" {
 > **Solution:** The lifecycle argument accepts only resource references and attributes, never variables or locals, so wrap the local in a `terraform_data` resource with `triggers_replace` and point `replace_triggered_by` at `terraform_data.size_family.output`. That gives the computed local a resource identity the lifecycle rule can observe.
 
 Treat `terraform_data` with provisioners as a last resort, exactly as both books treat `null_resource`. A `terraform_data` with a `local-exec` or `remote-exec` provisioner is legitimate for a one-off registration step, but the durable alternatives are first-boot cloud-init, immutable images, and cloud APIs. If you find three provisioners in one module, stop and redesign the handoff instead of adding a fourth trigger.
+
+*Table 2: Utility providers and the registration triggers that govern regeneration in state.*
+
+| Provider | Representative resource | Purpose | Regeneration control |
+|---|---|---|---|
+| `random` | `random_string`, `random_password` | unique names and generated secrets | `keepers` map |
+| `time` | `time_static`, `time_rotating`, `time_offset` | recorded timestamps and rotation windows | `triggers` or `rotation_days` |
+| `tls` | `tls_private_key`, `tls_self_signed_cert` | local keys and certificates | replacement of the key resource |
+| `local` | `local_file`, `local_sensitive_file` | generated files that join the graph | content or filename change |
+| `archive` | `data.archive_file` | package zip and `output_sha256` | source file content |
+| `http` | `data.http` | one GET request during plan | URL or request change |
+| `cloudinit` | `data.cloudinit_config` | multipart first-boot data | part content |
+| `external` | `data.external` | JSON stdin/stdout wrapper | `query` map |
+| built-in | `terraform_data` | trigger bridge and replacement anchor | `triggers_replace` list |
 
 > [!warning] Production and exam trap
 > `replace_triggered_by` cannot reference `var.` or `local.` values directly, and `terraform_data` triggers must live in `triggers_replace`, not the legacy `triggers` attribute of `null_resource`. The exam-grade pattern is always the bridge: compute in `locals`, watch with `terraform_data`, replace through the lifecycle rule.
@@ -475,5 +527,11 @@ What contract must an `external` data source's program satisfy on stdin and stdo
 > **Answer:** The program receives a JSON query on stdin and must exit with code zero while printing one pure JSON object on stdout, sending any logging to stderr.
 >
 > **Why:** The `external` provider parses that stdout object into `result`, so stray output breaks the contract. When the computation grows beyond a script, the honest escalation is a custom provider written in Go, not a larger shell program.
+
+## References
+
+1. W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013). *Testing Idempotence for Infrastructure as Code.* ACM/IFIP/USENIX International Middleware Conference (Middleware 2013). https://doi.org/10.1007/978-3-642-45065-5_19
+2. A. Rahman, C. Parnin, and L. Williams (2019). *The Seven Sins: Security Smells in Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2019). https://doi.org/10.1109/ICSE.2019.00033
+3. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). https://doi.org/10.1109/ICSME.2019.00092
 
 **Next chapter:** You can now iterate, transform, and persist side effects, but you have not yet seen how Terraform turns references into an execution order or how lifecycle rules override defaults. Continue to [[DevOps/Terraform/03_Engine_And_State/01_DAG_Dependencies_Lifecycle_And_Checks|DAG, dependencies, lifecycle, and checks]] to learn the engine these language features feed into.

@@ -1,11 +1,15 @@
 ---
 tags: [terraform, azure, azurerm, devops, learning, networking, vnet, nsg, private-endpoint, load-balancer]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 4 (virtual machine architecture and networking patterns) and Ch. 10 (Azure virtual machines: VNet, load balancer, NSG, and ASG code)"
   - "Kief Morris, Infrastructure as Code, Ch. 5 and Ch. 7 (shared stacks and cohesion applied to networking)"
   - "Robert Glenn, Terraform at Scale, Ch. 9 (network policies, hub-and-spoke, and peering properties)"
+  - "Rose, Borchert, Mitchell, and Connelly (2020), Zero Trust Architecture (NIST SP 800-207) — DOI: https://doi.org/10.6028/NIST.SP.800-207"
+  - "Ward and Beyer (2014), BeyondCorp: A New Approach to Enterprise Security, ;login: USENIX Magazine 39(6) — https://www.usenix.org/system/files/login/articles/login_dec14_02_ward.pdf"
+  - "Rahman, Parnin, and Williams (2019), The Seven Sins: Security Smells in Infrastructure as Code Scripts, IEEE/ACM ICSE 2019 — DOI: https://doi.org/10.1109/ICSE.2019.00033"
+  - "Rahman and Williams (2021), Different Kind of Smells: Security Smells in Infrastructure as Code Scripts, IEEE Security & Privacy — DOI: https://doi.org/10.1109/MSEC.2021.3065190"
   - "AzureRM provider documentation, version 4.x: https://registry.terraform.io/providers/hashicorp/azurerm/latest"
   - "Microsoft Azure documentation, Virtual network peering and Private DNS: https://learn.microsoft.com/en-us/azure/virtual-network/"
 ---
@@ -14,9 +18,41 @@ source:
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 5 — Azure Workloads and Compute|Azure workloads and compute]] · Prev: [[DevOps/Terraform/04_Modules_And_Architecture/03_IaC_Stack_Architecture_And_Design_Forces|IaC stack architecture and design forces]] · Next: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/02_Azure_VMs_VMSS_Packer_And_Provisioners|Azure VMs, VMSS, Packer, and provisioners]]
 
+> [!abstract] Abstract
+> Azure networking is region-scoped, private-by-default infrastructure in which virtual networks span every availability zone, hub-and-spoke peering carries shared services, and network security groups with application security groups filter traffic by workload identity. This note formalizes CIDR allocation, peering transit flags, private endpoint DNS binding, and layer 4 load balancing as declared `azurerm ~> 4.0` patterns that keep platform traffic off the public internet [1]. Zero Trust Architecture and BeyondCorp establish that perimeter trust and implicit network access are architectural liabilities, and empirical security-smell studies find overly permissive access, missing encryption, and cleartext HTTP among the most recurrent IaC flaws [1][2][3]. The thesis is that every Azure workload should be reachable through an explicit, least-privilege identity and private network path rather than through an exposed public endpoint.
+
 **In one sentence:** Azure networking is region-scoped, private-by-default infrastructure — virtual networks span all availability zones, hub-and-spoke peering carries shared services, NSGs with ASGs filter traffic by workload identity, and private endpoints keep platform traffic off the public internet.
 
-If you remember only one thing: allocate address space deliberately with `cidrsubnet()`, peer VNets through the hub with gateway transit and user-defined routes, and never expose a workload directly when a private endpoint plus private DNS zone solves the same problem inside the VNet.
+**Thesis.** Allocate address space deliberately with `cidrsubnet()`, peer VNets through the hub with gateway transit and user-defined routes, and never expose a workload directly when a private endpoint plus private DNS zone solves the same problem inside the VNet.
+
+Figure 1 shows the reference hub-and-spoke topology.
+
+```mermaid
+flowchart TD
+    Internet["Public internet"]
+    AppGw["Application Gateway (L7 + WAF)"]
+    Hub["Hub VNet (connectivity subscription)"]
+    FW["Azure Firewall"]
+    GW["VPN or ExpressRoute gateway"]
+    DNS["Private DNS zones (privatelink.*)"]
+    subgraph Spoke["Spoke VNet: vnet-app-prod-euwe (10.24.0.0/16)"]
+        Fe["snet-frontend (10.24.64.0/18) + ASG frontend"]
+        Be["snet-backend (10.24.128.0/18) + ASG backend"]
+        PE["Private endpoint (Key Vault, Storage)"]
+    end
+    Internet --> AppGw
+    AppGw --> Fe
+    Fe -->|"NSG rule by ASG, port 5000"| Be
+    Be --> PE
+    Be -->|"UDR 0.0.0.0/0 to VirtualAppliance"| FW
+    Spoke <-->|"VNet peering + gateway transit"| Hub
+    Hub --> FW
+    Hub --> GW
+    Hub --> DNS
+    DNS -.-> PE
+```
+
+*Figure 1: Reference hub-and-spoke topology. A central hub hosts inspection, gateway, and private DNS services; spoke subnets separate frontend and backend tiers, filter traffic through application security groups, and reach platform services through private endpoints [1].*
 
 > [!info] New to VNets?
 > A **virtual network (VNet)** is your private network boundary in one Azure region. Subnets inside it are neighborhoods for tiers, and the whole VNet behaves like one switch fabric your workloads plug into without any public IP addresses at all.
@@ -28,6 +64,12 @@ Mastering Terraform Chapter 10 draws the contrast that organizes everything else
 That single difference removes a whole category of Terraform contortion. You create one frontend subnet and one backend subnet, then distribute zonal virtual machines, zonal public IPs, and node pools across zones 1, 2, and 3 inside them. Availability becomes a placement decision on each resource, not a network topology decision.
 
 Keep the VNet address space tight and governed. Tinderholt stresses enterprise IP governance for exactly this reason: overlapping CIDR blocks cannot peer later, and untangling a sprawling allocation after spokes multiply is far harder than reserving conservatively up front. Treat your CIDR plan like a contract every future spoke will inherit.
+
+Azure subnets reserve five addresses in every prefix for the network address, the default gateway, two DNS-mapped addresses, and broadcast, so the usable host count follows:
+
+$$|H(p)| = 2^{32-p} - 5, \qquad p' = p + n, \quad b_j = \text{cidrsubnet}(c, n, j)$$
+
+where $p$ is the parent prefix length, $p'$ is the child prefix length after borrowing $n$ bits, $c$ is the parent CIDR block, $j \in \{0, \dots, 2^n - 1\}$ is the netnum argument of `cidrsubnet()`, and $|H(p)|$ is the number of usable host addresses in a subnet of prefix length $p$. The subtraction is why subnet sizing must account for Azure's platform reservations, never only for the instance count.
 
 ```hcl
 locals {
@@ -61,6 +103,23 @@ resource "azurerm_subnet" "backend" {
 }
 ```
 
+Figure 2 illustrates deterministic subnet partitioning with `cidrsubnet()`.
+
+```mermaid
+flowchart TD
+    Super["10.24.0.0/16 (65,536 addresses)"]
+    B0["10.24.0.0/18 netnum 0 (reserved for infrastructure)"]
+    B1["10.24.64.0/18 netnum 1 (snet-frontend)"]
+    B2["10.24.128.0/18 netnum 2 (snet-backend)"]
+    B3["10.24.192.0/18 netnum 3 (future tier)"]
+    Super --> B0
+    Super --> B1
+    Super --> B2
+    Super --> B3
+```
+
+*Figure 2: Deterministic subnet partitioning with `cidrsubnet()`. Borrowing two bits from a `/16` supernet yields four non-overlapping `/18` blocks, each with 16,384 addresses minus Azure's five reserved addresses.*
+
 Read the `cidrsubnet()` calls as arithmetic you can audit in `terraform console`. Splitting a `/16` with two new bits yields `/18` chunks, and the third argument selects which chunk, so netnum 1 and netnum 2 carve two non-overlapping neighborhoods from one governed supernet. Reserve netnum 0 for future infrastructure tiers rather than spending it on the first application that asks.
 
 > [!question]- Think first: A `/16` VNet is split with `cidrsubnet(local.vnet_address_space, 2, 3)`. What CIDR does it return, and why is netnum 0 reserved here?
@@ -76,6 +135,12 @@ Read the `cidrsubnet()` calls as arithmetic you can audit in `terraform console`
 ## 2. Hub-and-spoke peering, gateway transit, and routes
 
 The enterprise shape Glenn describes—and Morris would call a Shared Stack—is hub-and-spoke. A central hub VNet hosts shared services such as Azure Firewall, gateways, and DNS, while each workload lives in a spoke VNet peered to the hub. Peering is non-transitive by design, so spoke A cannot reach spoke B through the hub peering alone; traffic must be routed and inspected deliberately, usually through the hub firewall with user-defined routes.
+
+The peering economics explain why the topology is a hub rather than a mesh. Full-mesh peering among $n$ spokes requires one link per unordered pair, whereas hub peering requires one link per spoke:
+
+$$E_{\text{mesh}}(n) = \frac{n(n-1)}{2}, \qquad E_{\text{hub}}(n) = n$$
+
+where $E_{\text{mesh}}(n)$ is the number of peerings for a full mesh of $n$ spokes, $E_{\text{hub}}(n)$ is the number for a single-hub star, and each bidirectional link requires two `azurerm_virtual_network_peering` resources. The quadratic gap is why hub-and-spoke dominates once the spoke count grows beyond a handful.
 
 Two peering resources make one usable link, one in each direction, and overlapping CIDRs make peering impossible. Gateway transit is the hub's gift to its spokes: when the hub allows gateway transit and the spoke sets `use_remote_gateways = true`, the spoke can use the hub's VPN or ExpressRoute gateway without deploying its own. Forced tunneling through a firewall is the complementary pattern, where a route table sends default traffic to the hub inspection point instead of letting it egress directly.
 
@@ -149,6 +214,13 @@ Note that `azurerm ~> 4.0` uses `bgp_route_propagation_enabled = true` instead o
 
 Azure splits traffic filtering into two cooperating constructs, and Mastering Chapter 4 maps them to the AWS pair you already know. **Network security groups (NSGs)** filter by IP ranges, ports, and protocol at the subnet or NIC, much like AWS network ACLs plus security groups combined. **Application security groups (ASGs)** label logical workloads, much like AWS security-group-to-security-group references, so rules can target the backend tier itself instead of a brittle list of its IP addresses.
 
+*Table 1: Network security groups versus application security groups.*
+
+| Construct | Scope | Membership mechanism | Primary use |
+|---|---|---|---|
+| Network security group | Subnet or network interface | Associated explicitly with a subnet or NIC | Stateful allow and deny rules on ports, protocols, and address sets |
+| Application security group | Logical label referenced inside NSG rules | NIC registration through an ASG association resource | Stable tier-based rules that survive scaling address churn |
+
 Attach an ASG to each network interface with `azurerm_network_interface_application_security_group_association`, then reference ASG IDs in NSG rules with `source_application_security_group_ids` and `destination_application_security_group_ids`. When the backend tier rescales or gains a NIC, the logical membership follows without any CIDR edit.
 
 ```hcl
@@ -198,6 +270,13 @@ Manage rules as separate `azurerm_network_security_rule` resources, never as inl
 
 Public endpoints are the default you should usually refuse. A **private endpoint** gives a platform service, such as Key Vault or Storage, a private IP from your subnet, so traffic never crosses the public internet. A **private DNS zone** makes the public hostname resolve to that private IP inside your VNets, which is the half beginners forget until name resolution sends traffic the long way around.
 
+*Table 2: Platform service private endpoint DNS zones and subresource names.*
+
+| Platform service | Private DNS zone | `subresource_names` value |
+|---|---|---|
+| Azure Key Vault | `privatelink.vaultcore.azure.net` | `["vault"]` |
+| Azure Blob Storage | `privatelink.blob.core.windows.net` | `["blob"]` |
+
 Zone names are service-specific and non-negotiable. Key Vault answers to `privatelink.vaultcore.azure.net` and Blob Storage to `privatelink.blob.core.windows.net`. Link each zone to the VNets that must resolve it, and bind the endpoint to the zone with a `private_dns_zone_group` so Azure registers the DNS record automatically.
 
 ```hcl
@@ -244,6 +323,8 @@ resource "azurerm_private_endpoint" "vault" {
   }
 }
 ```
+
+This three-piece pattern directly addresses the security smells cataloged by Rahman et al. [3], who identify overly permissive access, missing encryption, and cleartext transport as recurring IaC defects. Disabling public network access while pinning name resolution to a private zone converts an internet-exposed platform service into an identity-verified, private-path dependency, consistent with the Zero Trust and BeyondCorp principles of explicit verification rather than network trust [1][2]. Rahman and Williams [4] further show that seemingly small configuration omissions propagate into large enterprise exposures, which is why the DNS link and zone group belong in the same reviewed change as the endpoint itself.
 
 Repeat the same three-piece pattern for Storage with zone `privatelink.blob.core.windows.net` and subresource `blob`. Then set `public_network_access_enabled = false` on the service itself, because a private endpoint alongside an open public endpoint still leaves the public door unlocked.
 
@@ -324,12 +405,16 @@ Azure Load Balancer is layer 4, meaning transport-level forwarding by IP and por
 > [!question]- Think first: You need host-based routing, TLS termination with WAF, and admin SSH with no public IP on any VM. Which Azure services cover each requirement, and why is Azure Load Balancer alone insufficient?
 > **Solution:** Application Gateway provides host-based routing, TLS termination, and WAF; Azure Bastion provides SSH and RDP with no public IPs. Azure Load Balancer is layer 4 only, so it understands neither HTTP host routing nor TLS termination or WAF inspection.
 
+*Table 3: Azure Load Balancer versus Application Gateway.*
+
 | Capability | Azure Load Balancer | Application Gateway |
 |---|---|---|
 | Layer | 4 (IP and port) | 7 (HTTP-aware) |
 | Routing | Frontend port to backend port | Host and path rules, rewrites |
 | TLS | Pass-through, terminate on backend | Terminate centrally, optional WAF |
 | Typical fit | Raw TCP, zonal VM tiers | Web apps needing WAF and path routing |
+
+Figure 3 traces edge, east-west, administrative, and egress traffic paths.
 
 ```mermaid
 flowchart LR
@@ -339,6 +424,8 @@ flowchart LR
     E["Admin via Azure Bastion"] --> C
     C --> F["Hub firewall via UDR"]
 ```
+
+*Figure 3: Edge and tier traffic path. Layer 7 routing and TLS termination happen at Application Gateway, east-west tier flows are gated by ASG-scoped NSG rules, administration enters through Bastion without public VM addresses, and egress traverses the hub firewall via user-defined routes.*
 
 **Bad:** You terminate TLS and publish one public load balancer per workload, each with its own policy drift and its own incident waiting to happen.
 
@@ -410,5 +497,12 @@ For a zonal Azure Load Balancer across zones 1, 2, and 3, list the resources and
 
 > [!success]- Show solution
 > Set zones on the Standard Static `azurerm_public_ip`, the load balancer `frontend_ip_configuration`, and each backend VM placed into its zone (enrolled through NIC associations). `disable_outbound_snat = true` on `azurerm_lb_rule` preserves the backend's original source IP for outbound connections instead of rewriting it to the load balancer frontend.
+
+## References
+
+1. S. Rose, O. Borchert, S. Mitchell, and S. Connelly (2020). *Zero Trust Architecture (NIST Special Publication 800-207).* National Institute of Standards and Technology. DOI: https://doi.org/10.6028/NIST.SP.800-207
+2. R. Ward and B. Beyer (2014). *BeyondCorp: A New Approach to Enterprise Security.* ;login: The USENIX Magazine, 39(6), 6–11. https://www.usenix.org/system/files/login/articles/login_dec14_02_ward.pdf
+3. A. Rahman, C. Parnin, and L. Williams (2019). *The Seven Sins: Security Smells in Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2019). DOI: https://doi.org/10.1109/ICSE.2019.00033
+4. A. Rahman and L. Williams (2021). *Different Kind of Smells: Security Smells in Infrastructure as Code Scripts.* IEEE Security & Privacy. DOI: https://doi.org/10.1109/MSEC.2021.3065190
 
 **Next chapter:** [[DevOps/Terraform/05_Azure_Workloads_And_Compute/02_Azure_VMs_VMSS_Packer_And_Provisioners|Azure VMs, VMSS, Packer, and provisioners]] puts workloads behind these networks — immutable Packer images, zonal VMs and scale sets, and provisioners kept firmly as a last resort.

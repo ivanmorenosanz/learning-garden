@@ -1,12 +1,16 @@
 ---
 tags: [terraform, azure, iac, devops, learning, modules, composition, versioning, registry, avm]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Terraform: Up and Running (Brikman), Ch. 4 and Ch. 8 — reusable modules, production-grade qualities, path.module, and version pinning"
   - "Infrastructure as Code (Morris), Ch. 5 and Ch. 10 — CUPID, cohesion and coupling, and library module patterns"
   - "Terraform at Scale (Glenn), Ch. 5 — root, leaf and logic modules, composition versus embedded modules, registries, and deprecation"
   - "Mastering Terraform (Tinderholt), Ch. 1 — module sources including GitHub and Azure DevOps SSH with pinned refs"
+  - "Dalla Palma et al. (2021), Within-Project Defect Prediction of Infrastructure-as-Code Using Product and Process Metrics, IEEE Transactions on Software Engineering — DOI: https://doi.org/10.1109/TSE.2021.3051492"
+  - "Begoug, Ouni, and Chouchen (2025), How Do Infrastructure-as-Code Practitioners Update Their Dependencies? An Empirical Study on Terraform Module Updates, IEEE/ACM MSR 2025 — DOI: https://doi.org/10.1109/MSR66628.2025.00126"
+  - "Rahman, Mahdavi-Hezaveh, and Williams (2019), A Systematic Mapping Study of Infrastructure as Code Research, Information and Software Technology — https://arxiv.org/abs/1807.04872"
+  - "Guerriero et al. (2019), Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry, IEEE ICSME 2019 — DOI: https://doi.org/10.1109/ICSME.2019.00092"
   - "https://developer.hashicorp.com/terraform/language/modules/develop"
   - "https://registry.terraform.io/browse/modules?provider=azurerm"
   - "Azure Verified Modules — https://azure.github.io/Azure-Verified-Modules/"
@@ -16,11 +20,36 @@ source:
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 4 — Modules and Architecture|Modules and Architecture]] · Prev: [[DevOps/Terraform/03_Engine_And_State/05_Debugging_Logging_And_Troubleshooting|Debugging, logging, and troubleshooting]] · Next: [[DevOps/Terraform/04_Modules_And_Architecture/02_Multi_Provider_Multi_Subscription_And_Multi_Region|Multi-provider, multi-subscription, and multi-region]]
 
+> [!abstract] Abstract
+> At estate scale, repeated Azure configuration diverges into environment-specific copies unless it is factored into modules with explicit input and output contracts. This note formalizes Terraform module taxonomy, interface design qualities, flat composition, and supply-chain versioning as the architectural mechanisms that keep those contracts stable across callers [1]. Empirical research on Infrastructure-as-Code shows that structural complexity and dependency staleness are measurable predictors of maintainability risk and defect density [1][2]. The central thesis is that small, composable, testable, and versioned modules composed flatly at the root convert copy-pasted configuration into a governed, auditable platform.
+
 **In one sentence:** A Terraform module is a reusable, versioned building block with an explicit input and output contract, and good module design is what turns copy-pasted Azure configuration into a composable platform.
 
-If you remember only one thing: **Design modules to be small, composable, testable, and versioned — Brikman's four qualities — and compose leaf modules flatly at the root instead of embedding them into opaque nests.**
+**Thesis.** Design modules to be small, composable, testable, and versioned — Brikman's four qualities — and compose leaf modules flatly at the root instead of embedding them into opaque nests.
 
 You have spent three themes learning to write one deployment correctly: expressions, state, surgery, and debugging. The next problem arrives at estate scale, when the same virtual network, storage, and Key Vault pattern must appear in forty resource groups without forty diverging copies. Modules are Terraform's answer, and this note establishes the taxonomy, the design qualities, the composition rules, and the sourcing and versioning discipline that make modules safe to share.
+
+Figure 1 maps the module taxonomy and contract boundaries described here.
+
+```mermaid
+flowchart TD
+    Root["Root module (owns state, providers, backend)"]
+    Logic["Logic module (naming, tags, CIDR validation)"]
+    Net["Leaf module: network"]
+    Sto["Leaf module: storage"]
+    Kv["Leaf module: key-vault"]
+    Reg[("Registry or Git tag: v1.2.0")]
+    Root -->|"inputs: location, address_space"| Net
+    Root -->|"inputs: name, rg, location"| Sto
+    Root -->|"inputs: tenant, sku"| Kv
+    Root -->|"inputs: env, region"| Logic
+    Logic -->|"outputs: name, tags"| Root
+    Net -->|"outputs: vnet_id, subnet_ids"| Root
+    Sto -->|"outputs: storage_account_id"| Root
+    Reg -.->|"pinned source + version"| Sto
+```
+
+*Figure 1: Module taxonomy and contract composition. Root modules own state and providers, logic modules derive policy values, leaf modules own resources, and every cross-boundary dependency travels through a declared input or output rather than hidden state.*
 
 > [!info] New to modules?
 > A module is like a recipe card compared to a single shopping list. Listing ingredients for tonight's dinner works once; a recipe card with named inputs (servings, spice level) and named outputs (the finished dish) works every time someone cooks. A Terraform module is that recipe card for infrastructure: variables go in, outputs come out, and the caller never repeats the steps inside.
@@ -31,7 +60,7 @@ Glenn (Terraform at Scale, Ch. 5) names four roles by position and content, and 
 
 The fourth kind surprises newcomers because it contains no cloud resources at all. A **logic module** computes derived values — safe names, tag maps, validated Classless Inter-Domain Routing (CIDR) allocations, compliance labels — and returns them as outputs, enforcing policy in code instead of in a conventions document that nobody reads.
 
-Table 1: Module roles by position and content.
+*Table 1: Module roles by position and content.*
 
 | Role | Owns state? | Contains resources? | Contains `module` blocks? | Example |
 |---|---|---|---|---|
@@ -65,7 +94,7 @@ A logic module earns its keep when the same derivation must be correct everywher
 
 Brikman's layout (Terraform: Up and Running, Ch. 4 and Ch. 8) remains the industry default because every tool in the ecosystem — documentation generators, test runners, registries — assumes it. Learn the shape once and every published module becomes instantly navigable.
 
-Table 2: The standard module file layout and what belongs in each file.
+*Table 2: The standard module file layout and what belongs in each file.*
 
 | File or folder | Contents |
 |---|---|
@@ -102,7 +131,7 @@ resource "azurerm_linux_virtual_machine" "app" {
 
 Brikman (Terraform: Up and Running, Ch. 8) gives four qualities for production-grade modules, and Morris (Infrastructure as Code, Ch. 5) gives five assessing properties — CUPID — that explain the same choices from design theory. Use Brikman's list as your review checklist and Morris's list when a boundary decision needs justification beyond taste.
 
-Table 3: Brikman's four qualities as a module review checklist.
+*Table 3: Brikman's four qualities as a module review checklist.*
 
 | Quality | Rule | Failure it prevents |
 |---|---|---|
@@ -111,7 +140,7 @@ Table 3: Brikman's four qualities as a module review checklist.
 | Testable | Ships a runnable example and an automated test | Modules exercisable only inside a production-sized stack |
 | Versioned | Semantic version tags with pinned dependencies | Silent breaking upgrades and "works on my machine" drift |
 
-Table 4: Morris's CUPID properties, applied to Terraform modules.
+*Table 4: Morris's CUPID properties, applied to Terraform modules.*
 
 | Property | Meaning | Module signal |
 |---|---|---|
@@ -121,11 +150,19 @@ Table 4: Morris's CUPID properties, applied to Terraform modules.
 | Idiomatic | Feels native to the platform | Azure-shaped arguments, not imported AWS habits |
 | Domain-based | Mirrors the problem domain | A "database" module, not a "null-resource plus disk" pile |
 
+These qualitative rules admit quantitative proxies. Dalla Palma et al. [1] show that structural product metrics such as resource count, interface size, and dependency degree correlate with defect proneness in Infrastructure-as-Code, so a module with disciplined fan-in and fan-out is measurably easier to maintain than an equally correct module with a sprawling dependency graph. A compact formalism helps reviewers argue about boundary choices with numbers rather than adjectives:
+
+$$S(m) = |I(m)| + |O(m)|, \qquad I_{\text{inst}}(m) = \frac{C_{e}(m)}{C_{a}(m) + C_{e}(m)}$$
+
+where $S(m)$ is the interface surface of module $m$, $I(m)$ and $O(m)$ are its declared input and output sets, $C_{e}(m)$ is the number of modules that depend on $m$ (afferent coupling, or fan-in), $C_{a}(m)$ is the number of modules $m$ depends on (efferent coupling, or fan-out), and $I_{\text{inst}}(m)$ is Martin's instability ratio. A high interface surface raises the cognitive cost of every call site, while an instability near 1 identifies volatile modules that every change reaches downstream.
+
+Rahman et al. [3] and Guerriero et al. [4] independently identify testing and maintainability as the principal gaps in enterprise IaC practice. Modules answer both gaps: the interface gives test authors a stable contract, and examples plus native tests make the contract executable instead of aspirational.
+
 ### 3.1 Library module taxonomy
 
 Morris's library patterns (Infrastructure as Code, Ch. 10) name the shapes modules actually take in large organizations, including the two anti-patterns you must learn to refuse in review.
 
-Table 5: Library module patterns and anti-patterns.
+*Table 5: Library module patterns and anti-patterns.*
 
 | Pattern | Essence | Verdict |
 |---|---|---|
@@ -143,6 +180,8 @@ Table 5: Library module patterns and anti-patterns.
 
 HashiCorp guidance favors **composition**: the root module calls many leaf modules directly and wires their outputs together, keeping control visible at the top level. The alternative, **embedded modules** (a `module` block inside a child module, possibly nested deeper), hides the wiring inside the child and turns the root into a thin caller of opaque bundles. Terraform has no class inheritance, so composition versus embedding is the Terraform spelling of the composition-versus-inheritance question other ecosystems ask.
 
+Figure 2 contrasts flat composition with embedded nesting.
+
 ```mermaid
 flowchart TD
     subgraph Root["Good: flat composition at the root"]
@@ -158,6 +197,8 @@ flowchart TD
         B1 --> B3["Leaf: dns inside network"]
     end
 ```
+
+*Figure 2: Flat composition versus embedded nesting. Flat composition keeps every leaf visible and testable at the root, whereas embedded bundles hide wiring depth inside intermediate modules.*
 
 Glenn (Terraform at Scale, Ch. 5) relaxes the rule in two disciplined ways. First, treat third-party remote modules as opaque terminating systems even if they embed internally — you cannot safely consume a published module at all if its internal composition disqualifies it, so composition strictness applies to your own local and internal modules. Second, an embedded **super-bundle** is justified when root-level wiring degenerates into data gymnastics: deconstructing one leaf's outputs to reconstruct another leaf's inputs, trust domains that must move together, or a matching game so fragile that one rename breaks three call sites.
 
@@ -185,7 +226,7 @@ resource "azurerm_storage_container" "reports" {
 
 A module's `source` argument is its supply chain, and Glenn's rule is to pick one internal channel and be consistent — mixed registry, bucket, and local-path estates double the maintenance for no benefit. Table 6 covers the channels you will meet, with the Azure Verified Modules option called out because Microsoft's own pattern library has become the default starting point for Azure work.
 
-Table 6: Module sources you will use, and when each wins.
+*Table 6: Module sources you will use, and when each wins.*
 
 | Source | Syntax sketch | Best for |
 |---|---|---|
@@ -202,7 +243,13 @@ Pinning is non-negotiable in every remote channel: name the version, tag, or ref
 
 ### 5.1 Semantic versioning and deprecation
 
-Registries require Semantic Versioning — `MAJOR.MINOR.PATCH`, with prerelease suffixes such as `-beta` or `-rc.1` — and Git-tagged modules follow the same grammar. Reserve major bumps for breaking interface changes (renamed or retyped variables, removed outputs), minor bumps for backward-compatible features, and patches for fixes that change nothing at the contract surface.
+Registries require Semantic Versioning — `MAJOR.MINOR.PATCH`, with prerelease suffixes such as `-beta` or `-rc.1` — and Git-tagged modules follow the same grammar. Reserve major bumps for breaking interface changes (renamed or retyped variables, removed outputs), minor bumps for backward-compatible features, and patches for fixes that change nothing at the contract surface. The pessimistic constraint operator makes the compatibility contract explicit:
+
+$$v_{\text{req}} \in [v_{\text{min}},\ (M(v_{\text{min}})+1).0.0)$$
+
+where $v_{\text{req}}$ is the resolved dependency version, $v_{\text{min}}$ is the pinned `MAJOR.MINOR.PATCH` tuple, and $M(v_{\text{min}})$ extracts its major component. The formula encodes the SemVer promise that minor and patch releases stay contract-compatible within one major line.
+
+Begoug et al. [2] study real-world Terraform module updates and document a persistent tension between stability and technical lag: teams that never raise pins accumulate stale dependencies and security debt, while teams that float on branches absorb breaking changes they never reviewed. Their empirical evidence supports the middle path recommended here — explicit pins combined with a scheduled, tested upgrade cadence.
 
 Deprecation needs a schedule, not a surprise: Glenn's formula flags breaking changes at least six months ahead (nine to twelve months is safer), never keeps more than three versions available or more than two supported, and ties the calendar to the module's major-cadence rather than imposing one estate-wide release train. Simple stable modules may need nothing beyond minor and patch discipline — scale the ceremony to the consumer count.
 
@@ -356,6 +403,25 @@ module "reports_storage" {
 
 Read the call site as the contract in action: the root decides environment and identity, the leaf decides how a secure storage account is built, and the only coupling between them is the five inputs and two outputs declared in between. Promoting this folder to a private registry or a Git tag changes nothing at the call site except the `source` line and an added `version` or `?ref=` pin — which is exactly the portability Brikman's versioning discipline is buying you.
 
+Figure 3 traces the module upgrade lifecycle from publication to apply.
+
+```mermaid
+sequenceDiagram
+    participant CI as "CI pipeline"
+    participant Reg as "Registry or Git tag"
+    participant TF as "terraform init"
+    participant Cache as ".terraform/modules"
+    participant Plan as "plan and apply"
+    CI->>Reg: "Publish v2.0.0 with changelog and deprecation notice"
+    CI->>TF: "Update pin to v2.0.0"
+    TF->>Reg: "Fetch exact ref"
+    TF->>Cache: "Refresh cached module"
+    Cache->>Plan: "Resolve new contract"
+    Plan-->>CI: "Review diff for renamed inputs or outputs"
+```
+
+*Figure 3: Module upgrade lifecycle. A major version is published once, consumed through an explicit pin, refreshed into the local cache with `terraform init -upgrade`, and reviewed as a contract change before apply.*
+
 > [!tip] Expert corner
 > When a second root module needs the same shape, that is your trigger to promote a local module to a versioned remote module — registry or Git tag — instead of copying the folder. Glenn's local-module warning is blunt: a local module leaked into another root silently becomes a remote module with two agendas, and divergence compounds from the first divergent edit.
 
@@ -413,5 +479,12 @@ Your module README's input table no longer matches `variables.tf`. Which tool fi
 
 > [!success]- Show solution
 > `terraform-docs` generates the inputs and outputs tables mechanically from the declarations. Wiring it into pre-commit hooks so stale documentation fails the commit keeps the contract honest permanently.
+
+## References
+
+1. S. Dalla Palma, D. Di Nucci, F. Palomba, and D. A. Tamburri (2021). *Within-Project Defect Prediction of Infrastructure-as-Code Using Product and Process Metrics.* IEEE Transactions on Software Engineering. DOI: https://doi.org/10.1109/TSE.2021.3051492
+2. M. Begoug, A. Ouni, and M. Chouchen (2025). *How Do Infrastructure-as-Code Practitioners Update Their Dependencies? An Empirical Study on Terraform Module Updates.* IEEE/ACM International Conference on Mining Software Repositories (MSR 2025). DOI: https://doi.org/10.1109/MSR66628.2025.00126
+3. A. Rahman, R. Mahdavi-Hezaveh, and L. Williams (2019). *A Systematic Mapping Study of Infrastructure as Code Research.* Information and Software Technology (preprint: arXiv:1807.04872). https://arxiv.org/abs/1807.04872
+4. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). DOI: https://doi.org/10.1109/ICSME.2019.00092
 
 **Next chapter:** [[DevOps/Terraform/04_Modules_And_Architecture/02_Multi_Provider_Multi_Subscription_And_Multi_Region|Multi-provider, multi-subscription, and multi-region]] extends the module contract across boundaries — provider aliases, `configuration_aliases`, and passing providers into modules so one design deploys safely into many Azure subscriptions and regions.

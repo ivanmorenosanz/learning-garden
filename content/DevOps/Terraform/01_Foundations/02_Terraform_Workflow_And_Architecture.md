@@ -1,32 +1,58 @@
 ---
 tags: [terraform, azure, iac, devops, learning, workflow, state]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 1-2 and Ch. 10"
   - "Robert Hafner, Terraform in Depth, Ch. 1-2 and Ch. 5-6"
   - "Robert Glenn, Terraform at Scale, Ch. 1 and Ch. 6"
   - "Dhanasekaran & Gowda, HashiCorp Terraform Associate (003) Exam Guide, Ch. 1-4"
+  - "A. B. Kahn (1962), Topological Sorting of Large Networks, Communications of the ACM 5(11)"
+  - "W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013), Testing Idempotence for Infrastructure as Code, Middleware 2013"
+  - "R. Shambaugh, A. Weiss, and A. Guha (2016), Rehearsal: A Configuration Verification Tool for Puppet, PLDI 2016"
+  - "A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020), Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts, ICSE 2020"
 ---
 
 # 2. Terraform workflow and architecture
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 1 — Foundations|Foundations]] · Prev: [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age|1. IaC principles and the Cloud Age]] · Next: [[DevOps/Terraform/01_Foundations/03_Setup_Providers_And_Azure_Auth|3. Setup, providers, and Azure auth]]
 
+> [!abstract] Abstract
+> Terraform reconciles three artifacts — declared code, recorded state, and live cloud reality — into a reviewed execution plan before making any change. Declarative convergence corresponds to repeated application of a transition function whose fixpoint models idempotence [1], and the dependency graph that orders that transition is scheduled by topological traversal linear in graph size [2]. Because a plan is computed before execution, static verification of declarative configuration can catch determinism and idempotency faults earlier than runtime feedback [3], yet empirical defect taxonomies show that configuration-data, dependency, and service faults still escape syntax checks [4]. This chapter explains the code–state–reality triplet, the plugin and gRPC architecture of Terraform Core, the `init` to `destroy` workflow, how to read execution plan symbols, and why saved binary plans enforce the Golden Rule of Terraform.
+
 **In one sentence:** Terraform reads your declared desired state, compares it with a state snapshot and with real Azure resources, then converges reality toward your code through a reviewable plan.
 
-If you remember only one thing: you never guess what `apply` will do — you run `plan`, read every symbol in the execution plan, and only then apply the exact plan you reviewed.
+**If you remember only one thing:** you never guess what `apply` will do — you run `plan`, read every symbol in the execution plan, and only then apply the exact plan you reviewed.
 
 > [!info] New to declarative?
 > A recipe (procedural) lists steps: "buy flour, then mix, then bake." A photo of the finished cake (declarative) shows the target: "the cake on the table looks like this." Terraform works from the photo — you declare the target, and Terraform figures out the steps to reach it.
 
+The convergence loop in Figure 1 frames the rest of this chapter.
+
+```mermaid
+flowchart LR
+    A["HCL code (.tf files)"] --> B["terraform plan (refresh and diff)"]
+    C["State snapshot (backend)"] --> B
+    D["Azure APIs (current reality)"] --> B
+    B --> E["Execution plan (+ ~ -)"]
+    E --> F{"Review gate"}
+    F -->|"approved"| G["terraform apply (saved plan)"]
+    F -->|"rejected"| A
+    G --> D
+    G --> C
+```
+
+*Figure 1: Terraform's declarative convergence loop, where code, state, and live reality meet at the plan review gate before any apply mutates Azure.*
+
 ## 1. Declarative versus procedural
 
-Brikman Ch. 1 contrasts two programming styles, and the contrast explains most beginners' confusion on their first `terraform apply`.
+Brikman Ch. 1 contrasts two programming styles, and the contrast in Table 1 explains most beginners' confusion on their first `terraform apply`.
 
 **Procedural (imperative) code** tells the machine how to perform each step in order. You write the sequence, you handle ordering, and you handle what happens when a step runs twice.
 
 **Declarative code** describes the desired end state and leaves sequencing to the tool. You state what should exist, and Terraform derives the order of creates, updates, and deletes from a dependency graph.
+
+*Table 1: Procedural scripts compared with declarative Terraform.*
 
 | Question | Procedural script | Declarative Terraform |
 |---|---|---|
@@ -45,11 +71,11 @@ A procedural script written for ten servers typically contains a loop or a fixed
 
 **Good:** You change `instance_count` from 10 to 15 in one variable, run `plan`, and Terraform proposes exactly five creates because state remembers the existing ten.
 
-This memory is the deep difference. Procedural scripts act; declarative stateful tools reconcile. The declarative model also makes re-runs boring, and boring is exactly what you want from production automation.
+This memory is the deep difference. Procedural scripts act, while declarative stateful tools reconcile, and repeated reconciliation converges toward a fixpoint rather than replaying side effects [1]. The declarative model also makes re-runs boring, and boring is exactly what you want from production automation.
 
 ### The same idea with an Azure resource group
 
-Translate the example to Azure. A procedural approach might run `az group create`, then `az storage account create`, then `az network nsg create`, with shell logic to skip whatever already exists. Every edge case becomes your problem.
+Translate the example to Azure. A procedural approach might run `az group create`, then `az storage account create`, then `az network nsg create`, with shell logic to skip whatever already exists, so every edge case becomes your problem.
 
 A declarative approach declares the whole target in HCL, and Terraform computes the diff. The resource group, the storage account, and the network security group exist in code whether they exist in Azure yet or not.
 
@@ -65,14 +91,16 @@ Run `plan` before the group exists and Terraform proposes a create. Run it again
 > [!warning] Exam trap
 > The exam describes Terraform as declarative and idempotent. Idempotent here means re-running `apply` with unchanged code converges to the same state instead of creating duplicates. A raw procedural script without state checks is the classic non-example.
 
-Hafner adds an honest caveat. Terraform's HCL is declarative at the resource level, but you can still write procedural-flavored logic inside provisioners and scripts. Treat that logic as a last resort, because it weakens the very reconciliation that makes Terraform safe.
+Hafner adds an honest caveat: Terraform's HCL is declarative at the resource level, but you can still write procedural-flavored logic inside provisioners and scripts. Research on configuration verification shows why this distinction matters, because declarative semantics permit static reasoning about determinism and idempotency before execution [3], while embedded scripts reintroduce unconstrained control flow. Treat that logic as a last resort, because it weakens the very reconciliation that makes Terraform safe.
 
 > [!question]- Think first: You add a second `azurerm_resource_group` block to a root that already manages one group, then run `terraform apply`. Why does Terraform create only the new group instead of duplicating the existing one?
 > **Solution:** State records the first group's address and real resource ID, so the plan compares desired code with state and reality and marks only the new block as `+`. A procedural script without memory would have no way to know the first group already exists.
 
 ## 2. The state triplet: code, state, and cloud reality
 
-Glenn's **state triplet** is the mental model that organizes everything in this note. Three things must agree, and `plan` is the process that compares all three.
+Glenn's **state triplet** is the mental model that organizes everything in this note, shown in Figure 2. Three things must agree, and `plan` is the process that compares all three.
+
+*Table 2: The three members of Glenn's state triplet.*
 
 | Triplet member | Where it lives | What it represents |
 |---|---|---|
@@ -93,7 +121,17 @@ flowchart LR
     F --> C
 ```
 
-Read the diagram as a loop with a gate. Code, state, and reality flow into `plan`, the plan is the gate you review, and only `apply` may change reality and then rewrite state to match.
+*Figure 2: The state triplet — code, state snapshot, and Azure reality converge through plan and apply.*
+
+Read Figure 2 as a loop with a gate. Code, state, and reality flow into `plan`, the plan is the gate you review, and only `apply` may change reality and then rewrite state to match.
+
+### State convergence
+
+Formally, the pending change set computed during planning is the set difference between declared and observed attributes:
+
+$$\Delta = S_{\text{desired}} \setminus S_{\text{observed}}$$
+
+Here $\Delta$ is the change set shown in the execution plan, $S_{\text{desired}}$ is the attribute set declared in code, and $S_{\text{observed}}$ is the attribute set refreshed from Azure and matched through state. A second apply over an unchanged configuration yields $\Delta = \varnothing$, the empty plan that certifies convergence; this is the operational form of the idempotence property formalized for IaC state transitions [1].
 
 Each state is also **atomic** in Glenn's terminology: a state knows only the resources in its own code and knows nothing about other states. Cross-state wiring must be built deliberately from outputs, as later notes cover, because no state can see its neighbors by magic.
 
@@ -102,7 +140,9 @@ Each state is also **atomic** in Glenn's terminology: a state knows only the res
 
 ### What breaks when the triplet disagrees?
 
-Disagreement is normal and manageable, as long as you diagnose which corner moved.
+Disagreement is normal and manageable, as long as you diagnose which corner moved; Table 3 maps the common cases.
+
+*Table 3: Diagnosing disagreements among code, state, and Azure reality.*
 
 | Disagreement | Typical cause | Safe response |
 |---|---|---|
@@ -115,13 +155,11 @@ Disagreement is normal and manageable, as long as you diagnose which corner move
 
 **Good:** You run `plan`, read whether Terraform proposes reverting the hand edit, and you explicitly decide to encode or revert that change in a pull request.
 
-The triplet also explains Brikman's most quoted gotcha: a valid plan can still fail to apply. The plan compares code, state, and the reality Terraform can see at plan time.
-
-A name registered by someone else, a quota exhausted after `plan`, or an API inconsistency between plan and apply can still break the apply, so you keep operations idempotent and retry-safe.
+The triplet also explains Brikman's most quoted gotcha: a valid plan can still fail to apply. The plan compares code, state, and the reality Terraform can see at plan time, while a name registered by someone else, a quota exhausted after `plan`, or an API inconsistency between plan and apply can still break the apply. Empirical defect studies place service and configuration-data faults among the recurring IaC defect categories [4], which is why operations must stay idempotent and retry-safe.
 
 ## 3. Plugin and gRPC architecture
 
-Terraform's second core idea is a split between a cloud-agnostic engine and cloud-specific plugins. Hafner Ch. 2 and the Associate (003) objectives both test this split directly.
+Terraform's second core idea is a split between a cloud-agnostic engine and cloud-specific plugins, illustrated in Figure 3. Hafner Ch. 2 and the Associate (003) objectives both test this split directly.
 
 **Terraform Core** is the engine: it parses HCL, builds the dependency graph, reads and writes state, computes plans, and drives execution order. Core contains no Azure, AWS, or Kubernetes knowledge of its own.
 
@@ -137,9 +175,13 @@ flowchart LR
     B --> G["State backend"]
 ```
 
+*Figure 3: Terraform Core orchestrates provider plugins over gRPC, keeping cloud-specific knowledge inside the plugins.*
+
 ### Why Core stays cloud-agnostic
 
 Because providers carry the service knowledge, Core can orchestrate any combination of vendors in one graph. One root module can provision an Azure virtual network with `azurerm`, generate a suffix with `random`, and create a Kubernetes namespace with the `kubernetes` provider, and Core treats all three as graph nodes with attributes and dependencies.
+
+Core orders those graph nodes by topological sorting, a classic problem whose efficient algorithms run in $O(|V| + |E|)$ time for $|V|$ vertices and $|E|$ dependency edges [2]. That linear bound is why cycle detection and plan graph construction remain fast even for large configurations, and why a dependency cycle is reported as a structural error before any API call occurs.
 
 This split buys you three practical freedoms. You upgrade providers independently of Core, because `init` downloads the provider versions your constraints and lock file select. You add a new cloud by adding its provider, not by replacing your engine. And provider authors write plugins in Go against a framework, without forking Terraform itself.
 
@@ -163,16 +205,16 @@ terraform {
 > [!tip] Expert corner
 > When a plan error mentions a provider attribute, you are reading plugin vocabulary, not Core vocabulary. Check the `azurerm` documentation for that resource first, and only suspect Core when graph, state, or lifecycle behavior itself misbehaves.
 
-Each provider can expose several kinds of objects to Core. **Resources** manage lifecycle — create, read, update, delete — for real objects. **Data sources** read existing objects without managing them.
-
-**Functions**, offered by providers built on recent framework versions (including `azurerm` 4.0), expose pure data transforms such as parsing an Azure resource ID. **Ephemeral resources** read short-lived values without storing them in state.
+Each provider can expose several kinds of objects to Core. **Resources** manage lifecycle — create, read, update, delete — for real objects, while **data sources** read existing objects without managing them. **Functions**, offered by providers built on recent framework versions (including `azurerm` 4.0), expose pure data transforms such as parsing an Azure resource ID, and **ephemeral resources** read short-lived values without storing them in state.
 
 > [!question]- Think first: A plan fails with `Unsupported argument` on a resource attribute. Should you suspect Terraform Core or the provider plugin, and why?
 > **Solution:** Suspect the provider plugin. Resource attributes are provider vocabulary passed over gRPC to Core, so check the provider's documentation and version for that resource before considering Core behavior.
 
 ## 4. The core workflow, step by step
 
-The Associate (003) objectives name this sequence the core workflow: write, then plan, then apply. In daily CLI practice you run six verbs in a disciplined order.
+The Associate (003) objectives name this sequence the core workflow: write, then plan, then apply. In daily CLI practice you run six verbs in a disciplined order, summarized in Table 4.
+
+*Table 4: The six-step CLI workflow and what each verb guarantees.*
 
 | Step | Command | What it does | What it never does |
 |---|---|---|---|
@@ -206,7 +248,9 @@ Conditions matter inside the sequence. If you changed provider or backend config
 
 ## 5. Reading an execution plan
 
-The execution plan is Terraform's contract with you, and its symbols are examination vocabulary and production vocabulary at the same time.
+The execution plan is Terraform's contract with you, and its symbols are examination vocabulary and production vocabulary at the same time, as Table 5 defines.
+
+*Table 5: Execution plan symbols and their Azure meaning.*
 
 | Symbol | Meaning in the plan | Example in Azure |
 |---|---|---|
@@ -216,7 +260,7 @@ The execution plan is Terraform's contract with you, and its symbols are examina
 | `-/+` | Destroy then create (replacement, forced by certain attribute changes) | Changing a resource's `name` or `location` |
 | `+/-` | Create then destroy (replacement with `create_before_destroy`) | A virtual machine scale set replaced without a gap |
 
-Always read the plan summary line before you approve anything. Terraform ends with a sentence such as "Plan: 3 to add, 1 to change, 0 to destroy," and that sentence is the fastest honest summary of blast radius in all of IaC.
+Always read the plan summary line before you approve anything. Terraform ends with a sentence such as "Plan: 3 to add, 1 to change, 0 to destroy," and that sentence is the fastest honest summary of blast radius in all of IaC. A defect taxonomy of IaC scripts distinguishes syntax faults from configuration-data and dependency faults [4], which is precisely why the plan — which exercises provider semantics and current data — matters more than a green syntax check.
 
 ### A real Azure plan, walked through
 
@@ -279,7 +323,7 @@ terraform apply tfplan
 
 A saved plan is a **binary plan file**: Terraform's exact, frozen execution plan, including the state and configuration it was computed from. `terraform apply tfplan` executes that file and refuses to silently substitute a different plan computed later.
 
-That freezing is the point. Between `plan` and `apply`, someone else can merge code, Azure can drift, and a quota can vanish. A saved plan makes the reviewed artifact and the applied artifact identical, which is why pipelines plan in pull requests and apply the saved file after approval.
+That freezing is the point. Between `plan` and `apply`, a teammate can merge code, Azure can drift, and a quota can vanish, while a saved plan makes the reviewed artifact and the applied artifact identical. Static verification of declarative configuration shares the same philosophy of proving properties before execution [3], and pipelines therefore plan in pull requests and apply the saved file after approval.
 
 > [!warning] Production trap
 > Never name a saved plan with a `.tf` extension such as `-out=plan.tf`. Terraform treats `.tf` files as configuration, so your plan file becomes stray HCL that breaks later `init`, `fmt`, and `validate` runs. Use a name with no `.tf` suffix, such as `tfplan`.
@@ -297,7 +341,7 @@ Brikman Ch. 10 closes the workflow story with the rule that governs team behavio
 
 > The `main` branch of the live repository should be a 1:1 representation of what is actually deployed in production.
 
-Operationally, the rule means every deployed resource traces to a line of code on `main`, and a `terraform plan` run from `main` in each live root reports "No changes." If the plan proposes changes, either production was changed outside code or code was merged without applying — both are incidents to resolve deliberately, not noise to ignore.
+Operationally, the rule means every deployed resource traces to a line of code on `main`, and a `terraform plan` run from `main` in each live root reports "No changes." If the plan proposes changes, either production was changed outside code or code was merged without applying, and both are incidents to resolve deliberately rather than noise to ignore.
 
 The rule has three corollaries worth memorizing:
 
@@ -395,5 +439,12 @@ Write the CLI sequence that plans to a saved file, inspects it, and applies exac
 > **Answer:** `terraform plan -out=tfplan`, then `terraform show tfplan`, then `terraform apply tfplan`. Applying the file guarantees that the plan you reviewed is the plan that executes.
 >
 > **Why:** A fresh `terraform apply` recomputes a plan and may silently include changes merged or drifted between review and execution, while the saved binary plan freezes the exact reviewed actions.
+
+## References
+
+1. W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013). *Testing Idempotence for Infrastructure as Code.* ACM/IFIP/USENIX International Middleware Conference (Middleware 2013). https://doi.org/10.1007/978-3-642-45065-5_19
+2. A. B. Kahn (1962). *Topological Sorting of Large Networks.* Communications of the ACM, 5(11), 558–562. https://doi.org/10.1145/368996.369025
+3. R. Shambaugh, A. Weiss, and A. Guha (2016). *Rehearsal: A Configuration Verification Tool for Puppet.* ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI 2016). https://doi.org/10.1145/2908080.2908083
+4. A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020). *Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2020). https://doi.org/10.1145/3377811.3380409
 
 **Next chapter:** [[DevOps/Terraform/01_Foundations/03_Setup_Providers_And_Azure_Auth|3. Setup, providers, and Azure auth]] installs and pins the toolchain, decodes version constraints and the lock file, dissects the `azurerm` provider, and climbs the four-rung Azure authentication ladder to your first real deployment.

@@ -1,18 +1,28 @@
 ---
 tags: [terraform, opentofu, azure, labs, hands-on, practice, devops, learning, theme-8]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 2–10 (including Table 8-2 Production-Grade Infrastructure Checklist)"
   - "Mark Tinderholt, Mastering Terraform, Ch. 10–12 and Ch. 16–17 (Azure VMs, AKS, Functions, import, Day-2)"
   - "Robert Hafner, Terraform in Depth, Ch. 5–6 and Ch. 9–10 (DAG, state surgery, native tests)"
   - "Robert Glenn, Terraform at Scale, Ch. 6–8 and Ch. 10 (state layering, OPA/SCA)"
+  - "A. B. Kahn (1962), Topological Sorting of Large Networks, Communications of the ACM 5(11), 558–562"
+  - "W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013), Testing Idempotence for Infrastructure as Code, Middleware 2013"
+  - "C. Gray and D. Cheriton (1989), Leases: An Efficient Fault-Tolerant Mechanism for Distributed File Cache Consistency, SOSP 1989"
+  - "F. Beetz and S. Harrer (2021), GitOps: The Evolution of DevOps?, IEEE Software"
+  - "A. Rahman, C. Parnin, and L. Williams (2019), The Seven Sins: Security Smells in Infrastructure as Code Scripts, ICSE 2019"
+  - "S. Rose, O. Borchert, S. Mitchell, and S. Connelly (2020), Zero Trust Architecture, NIST SP 800-207"
   - "https://learn.microsoft.com/en-us/azure/developer/terraform/"
+  - "https://registry.terraform.io/providers/hashicorp/azurerm/latest"
 ---
 
 # 01 — Hands-on Azure labs
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 8 — Practice and Reference|Theme 8 — Practice and Reference]] · Prev: [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/02_Custom_Providers_Alternative_Interfaces_And_OpenTofu|Custom providers, alternative interfaces, and OpenTofu]] · Next: [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet|02 — CLI and HCL cheat sheet]]
+
+> [!abstract] Abstract
+> Eight progressive sandbox labs operationalize declarative infrastructure as code on Microsoft Azure using `azurerm ~> 4.0`, advancing from one resource group through remote state migration, reusable modules, private networking, container and serverless workloads, policy gates, and a three-layer production landing zone. The sequence exercises the convergence property formalized by Hummer et al., where reapplying an unchanged declarative configuration leaves the target system invariant [2], over a dependency graph that guarantees deterministic create and reverse-order destroy [1]. Remote state uses time-bounded Azure Blob leases for mutual exclusion [3], while private endpoints and Entra ID role assignments enact identity-centric Zero Trust controls [6] and pull-request policy gates apply GitOps reconciliation principles [4]. Every lab defines cost, validation, cleanup, and stretch criteria so full-lifecycle practice never leaves hourly-billed resources unattended.
 
 **In one sentence:** Eight progressive sandbox labs take you from your first `azurerm ~> 4.0` apply through variables, `for_each`, Entra-backed remote state, reusable multi-subscription modules, private networking, Packer VMs, AKS and Functions, native testing and OPA policy, and a full three-layer production capstone verified against Brikman's 13-row checklist.
 
@@ -21,9 +31,38 @@ If you remember only one thing: run every lab inside a dedicated sandbox subscri
 > [!warning] Sandbox safety and hourly billing
 > Never run these labs against a production subscription. Resource groups, Key Vaults, and Storage Accounts cost pennies or zero, whereas **Standard Load Balancers, NAT Gateways, VM Scale Sets, AKS node pools, and Private Endpoints bill hourly** even when idle. Always destroy Labs 4, 5, and 7 as soon as you complete their verification steps.
 
+### Lab progression and teardown architecture
+
+The eight labs form a cumulative dependency chain in which each lab supplies a tested building block for the next, while cost-bearing labs branch into an explicit reverse-order teardown path (see Figure 1). The order mirrors the lifecycle of a production root module: local convergence first, then remote state, modular interfaces, network isolation, compute workloads, automated verification, and layered composition.
+
+```mermaid
+flowchart LR
+    L0["Lab 0 — Sandbox setup and first apply (€0)"]
+    L1["Lab 1 — HCL variables and for_each (< €0.01)"]
+    L2["Lab 2 — Entra remote backend, import, and moved (< €0.01)"]
+    L3["Lab 3 — Reusable modules and provider aliases (€0)"]
+    L4["Lab 4 — Private Endpoints, Packer, and VMs (~€0.05–0.15/h)"]
+    L5["Lab 5 — AKS Workload Identity and Functions (~€0.15–0.30/h)"]
+    L6["Lab 6 — Key Vault RBAC, terraform test, OPA, and OIDC (€0)"]
+    L7["Lab 7 — Three-layer production capstone (~€0.15–0.30/h)"]
+    T["Reverse-order teardown (destroy -auto-approve and az group delete)"]
+    L0 --> L1
+    L1 --> L2
+    L2 --> L3
+    L3 --> L4
+    L4 --> L5
+    L5 --> L6
+    L6 --> L7
+    L4 -.->|"Destroy immediately after validation"| T
+    L5 -.->|"Destroy both roots after validation"| T
+    L7 -.->|"Destroy Layer 50, then 40, then 10"| T
+```
+
+*Figure 1: Cumulative lab dependency chain and mandatory reverse-order teardown path for hourly-billed Azure resources.*
+
 ## Common setup and lab conventions
 
-Export your sandbox subscription identifier once per terminal session so you never hardcode subscription GUIDs into HCL files. Every example below targets `azurerm ~> 4.0`, Terraform `1.10+` (or OpenTofu `1.8+`), and vendor-neutral names in `West Europe`.
+Export your sandbox subscription identifier once per terminal session so you never hardcode subscription GUIDs into HCL files. Every example below targets `azurerm ~> 4.0`, Terraform `1.10+` (or OpenTofu `1.8+`), and vendor-neutral names in `West Europe`; provider schemas follow the `azurerm` provider documentation [7] and Microsoft Learn Terraform on Azure guidance [8]. The standard loop enforces a reviewable plan artifact before any Azure API mutation, embodying the idempotent convergence invariant $f(f(S)) = f(S)$ established for IaC testing by Hummer et al. [2], where $S$ denotes the declared target state; because Terraform orders operations by topological sort of the reference graph [1], destroy simply reverses that order. Hard-coded credentials, public storage exposure, and missing transport encryption are avoided throughout because they rank among the recurring IaC security smells cataloged by Rahman et al. [5].
 
 ```bash
 az login
@@ -274,7 +313,7 @@ resource "azurerm_subnet_network_security_group_association" "app" {
 }
 ```
 
-**Validation:** Run `terraform apply`, then inspect `terraform state list` to verify keyed addresses such as `azurerm_subnet.tier["app"]` and `azurerm_network_security_rule.inbound["allow_https"]`.
+**Validation:** Run `terraform apply`, then inspect `terraform state list` to verify keyed addresses such as `azurerm_subnet.tier["app"]` and `azurerm_network_security_rule.inbound["allow_https"]`. Keyed `for_each` addresses keep state identity stable as collection membership changes, preventing the index-shift replacements inherent to positional `count`.
 
 **Cleanup:** Keep the storage account if you are continuing immediately into Lab 2; otherwise run `terraform destroy -auto-approve`.
 
@@ -284,7 +323,7 @@ resource "azurerm_subnet_network_security_group_association" "app" {
 
 ## Lab 2 — Entra `azurerm` remote backend, `import`, and `moved`
 
-**Goal:** Migrate state to `backend "azurerm"` with Entra ID authentication (`use_azuread_auth = true`), verify Blob lease locking, adopt an external resource with `import {}`, and rename a resource address with `moved {}` at zero downtime.
+**Goal:** Migrate state to `backend "azurerm"` with Entra ID authentication (`use_azuread_auth = true`), verify Blob lease locking, adopt an external resource with `import {}`, and rename a resource address with `moved {}` at zero downtime. Azure Blob locking implements a time-bounded lease — the fault-tolerant mutual-exclusion mechanism described by Gray and Cheriton [3] — so two concurrent applies cannot corrupt the shared state object.
 
 **Estimated cost:** < €0.01 (Blob versioning + state file storage).
 
@@ -689,7 +728,7 @@ resource "azurerm_private_endpoint" "blob" {
 
 **Cleanup:** Run `terraform destroy -auto-approve` and delete `rg-tflab4-images-euwe` (`az group delete --name rg-tflab4-images-euwe --yes --no-wait`) so no managed image disks or Private Endpoints linger.
 
-**Stretch task:** Add a `data "azurerm_image" "baked"` lookup, `tls_private_key`, and an `azurerm_linux_virtual_machine` (`size = "Standard_B1s"`, `zone = "1"`) into an `snet-compute` subnet, then verify `curl http://localhost` over Bastion or serial console succeeds without runtime `apt-get`.
+**Stretch task:** Add a `data "azurerm_image" "baked"` lookup, `tls_private_key`, and an `azurerm_linux_virtual_machine` (`size = "Standard_B1s"`, `zone = "1"`) into an `snet-compute` subnet, then verify `curl http://localhost` over Bastion or serial console succeeds without runtime `apt-get`. Disabling public network access while routing storage traffic through a Private Endpoint instantiates the private-by-default, identity-verified posture prescribed by NIST SP 800-207 [6].
 
 ---
 
@@ -1045,7 +1084,7 @@ checkov -d .
 
 **Cleanup:** Run `terraform destroy -auto-approve` and delete temporary `lab6.tfplan` and `tfplan.json` files (never commit plan JSON to Git).
 
-**Stretch task:** Wire `.github/workflows/terraform.yml` using `permissions: { id-token: write, contents: read }`, `azure/login@v2` (OIDC federated credential), `plan` on pull requests, and `apply` of the saved artifact strictly on `main`.
+**Stretch task:** Wire `.github/workflows/terraform.yml` using `permissions: { id-token: write, contents: read }`, `azure/login@v2` (OIDC federated credential), `plan` on pull requests, and `apply` of the saved artifact strictly on `main`. Plan-on-PR and apply-on-`main` turn the repository into the versioned source of truth and reconciliation trigger that Beetz and Harrer identify as the core GitOps contract [4].
 
 ---
 
@@ -1057,6 +1096,8 @@ checkov -d .
 
 ### Architecture
 
+The capstone separates slow-changing foundations from fast-moving workloads across three independent state backends (see Figure 2). Layer 10 bootstraps the state Storage Account and Blob RBAC, Layer 40 owns shared management and security primitives, and Layer 50 consumes Layer 40 outputs through `terraform_remote_state` while holding no direct ownership of shared services.
+
 ```mermaid
 flowchart LR
     L10["Layer 10 — Bootstrap<br/>(rg-cap-tfstate, Storage Account,<br/>tfstate container, Blob RBAC)"]
@@ -1066,6 +1107,8 @@ flowchart LR
     L10 -->|"Remote state backend (use_azuread_auth = true)"| L50
     L40 -->|"terraform_remote_state outputs (LAW ID, KV ID, Subnet)"| L50
 ```
+
+*Figure 2: Three-layer capstone topology with dedicated state ownership and one-way output handoff from Layer 40 to Layer 50.*
 
 ### Layer 10 — Bootstrap (`labs/lab7/layer10-bootstrap/main.tf`)
 
@@ -1499,7 +1542,9 @@ Before declaring the capstone production-ready, verify every row of Yevgeniy Bri
 | 12 | **Data backup** (state & stateful recovery) | Layer 10 `blob_properties` versioning + 7-day soft delete on state container | `az storage account blob-service-properties show` confirms versioning |
 | 13 | **Cost optimization, documentation & tests** | Sandbox budget alert, `Standard_B1s` lab SKU, architecture diagram, `terraform test` + Conftest + Checkov (Lab 6) | `terraform test` passes; reverse-order teardown prevents idle spend |
 
-**Validation:** Run `terraform validate`, `terraform plan -refresh-only`, and `az role assignment list --scope <key-vault-id>` across Layers 40 and 50; confirm both Load Balancer health probes and diagnostic settings report `Succeeded`.
+*Table 1: Brikman's 13-row production-grade infrastructure checklist mapped to Lab 7 capstone implementation and verification evidence.*
+
+**Validation:** Run `terraform validate`, `terraform plan -refresh-only`, and `az role assignment list --scope <key-vault-id>` across Layers 40 and 50; confirm both Load Balancer health probes and diagnostic settings report `Succeeded`. Idempotency is confirmed when the refresh-only plan reports no pending changes, demonstrating convergence $f(S) = S$ without mutating live resources [2].
 
 **Cleanup (strict reverse order):** Destroy `Layer 50` first, then `Layer 40`, then `Layer 10`, and confirm no capstone resource groups remain with `az group list --query "[?starts_with(name, 'rg-cap-')].name" -o table`.
 
@@ -1516,5 +1561,16 @@ Before declaring the capstone production-ready, verify every row of Yevgeniy Bri
 - Entra-backed remote state (`use_azuread_auth = true` locally, `use_oidc = true` in CI) eliminates Storage Account access keys from Terraform workflows.
 - `import {}` and `moved {}` let you adopt legacy Azure resources and refactor module addresses with zero downtime when verified by `No changes` plans.
 - Production-ready Azure stacks layer slow-changing foundations (`Layer 10`, `Layer 40`) beneath fast-moving workloads (`Layer 50`) and verify every row of Brikman's 13-row checklist before shipping.
+
+## References
+
+1. A. B. Kahn (1962). *Topological Sorting of Large Networks.* Communications of the ACM, 5(11), 558–562. DOI: https://doi.org/10.1145/368996.369025
+2. W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013). *Testing Idempotence for Infrastructure as Code.* ACM/IFIP/USENIX International Middleware Conference (Middleware 2013). DOI: https://doi.org/10.1007/978-3-642-45065-5_19
+3. C. Gray and D. Cheriton (1989). *Leases: An Efficient Fault-Tolerant Mechanism for Distributed File Cache Consistency.* ACM SOSP 1989 (SIGOPS Operating Systems Review). DOI: https://doi.org/10.1145/74851.74870
+4. F. Beetz and S. Harrer (2021). *GitOps: The Evolution of DevOps?* IEEE Software. DOI: https://doi.org/10.1109/MS.2021.3119106
+5. A. Rahman, C. Parnin, and L. Williams (2019). *The Seven Sins: Security Smells in Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2019). DOI: https://doi.org/10.1109/ICSE.2019.00033
+6. S. Rose, O. Borchert, S. Mitchell, and S. Connelly (2020). *Zero Trust Architecture (NIST Special Publication 800-207).* National Institute of Standards and Technology. DOI: https://doi.org/10.6028/NIST.SP.800-207
+7. HashiCorp. *Terraform `azurerm` Provider Documentation.* https://registry.terraform.io/providers/hashicorp/azurerm/latest
+8. Microsoft. *Terraform on Azure Documentation.* https://learn.microsoft.com/en-us/azure/developer/terraform/
 
 **Next chapter:** Keep [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet|02 — CLI and HCL cheat sheet]] open beside your terminal as you run these labs, then test your recall with [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|03 — Practice exam and objective map]].

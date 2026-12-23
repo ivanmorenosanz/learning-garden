@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, policy-as-code, opa, conftest, sentinel, azure-policy, compliance, finops, infracost, learning]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Kief Morris, Infrastructure as Code, Ch. 21"
   - "Robert Glenn, Terraform at Scale, Ch. 9, 10, 12"
@@ -10,11 +10,18 @@ source:
   - "https://www.openpolicyagent.org/docs/latest/"
   - "https://www.conftest.dev/"
   - "https://www.infracost.io/docs/"
+  - "R. Opdebeeck et al. (2025). An Empirical Study of Policy as Code: Adoption, Purpose, and Maintenance. IEEE/ACM MSR 2025. https://doi.org/10.1145/3793302.3793355"
+  - "P. Jana et al. (2026). TerraFormer: Automated Infrastructure-as-Code with LLMs Fine-Tuned via Policy-Guided Verifier Feedback. IEEE/ACM ICSE / arXiv:2601.08734. https://doi.org/10.1145/3786583.3786898"
+  - "A. Rahman, C. Parnin, and L. Williams (2019). The Seven Sins: Security Smells in Infrastructure as Code Scripts. IEEE/ACM ICSE 2019. https://doi.org/10.1109/ICSE.2019.00033"
+  - "S. Rose, O. Borchert, S. Mitchell, and S. Connelly (2020). Zero Trust Architecture (NIST Special Publication 800-207). National Institute of Standards and Technology. https://doi.org/10.6028/NIST.SP.800-207"
 ---
 
 # 23. Policy as code, compliance, and FinOps
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 6 — Security, Testing and CI/CD|Security, testing, and CI/CD]] · Prev: [[DevOps/Terraform/06_Security_Testing_And_CI_CD/02_Static_Analysis_Native_Tests_And_Terratest|Static analysis, native tests, and Terratest]] · Next: [[DevOps/Terraform/06_Security_Testing_And_CI_CD/04_CI_CD_GitOps_And_Team_Workflows|CI/CD, GitOps, and team workflows]]
+
+> [!abstract] Abstract
+> Policy as code converts security, regulatory, and cost guardrails into executable predicates evaluated against resolved Terraform plans before any cloud API call mutates Azure. Empirical studies of policy-as-code adoption document growing governance demand alongside non-trivial rule maintenance overhead, which makes policy testability and clear ownership essential properties of the pipeline [1]. Formal verification loops that feed policy outcomes back into configuration synthesis confirm that encoding constraints as machine-checkable predicates is the common basis for both human and automated remediation [2]. This chapter formalizes plan-time policy evaluation as a mapping from resolved plan JSON to allow or deny decisions, pairs it with FinOps delta estimation, and positions Azure Policy as the non-bypassable cloud backstop. By encoding recurring security smells [3] and Zero Trust segmentation principles [4] as versioned policy, organizations replace post-deploy audit queues with pre-apply enforcement.
 
 **In one sentence:** Policy as code shifts security, regulatory compliance, and cost guardrails left into automated plan gates backed by Azure Policy, so unsafe or over-budget infrastructure is stopped before `terraform apply` ever runs.
 
@@ -23,9 +30,27 @@ If you remember only one thing: evaluate automated policies against resolved pla
 > [!info] New to policy as code?
 > Think of an architectural building inspector who checks every blueprint automatically before concrete is poured, instead of walking through the finished building weeks later with a clipboard and a demolition notice. Compliance by construction gives engineers pre-approved blueprints (facade and logic modules), while compliance by verification checks every plan automatically in seconds.
 
+Figure 1 shows the shift-left policy and FinOps control loop.
+
+```mermaid
+flowchart LR
+    C["Configuration change<br/>(HCL pull request)"] --> P["Resolved plan<br/>(terraform show -json tfplan)"]
+    P --> E["Policy predicate<br/>P(Plan_JSON) in {allow, deny}"]
+    E -->|"allow"| A["Apply saved plan<br/>(terraform apply tfplan)"]
+    E -->|"deny"| R["Blocked with diagnostics<br/>(developer remediates in PR)"]
+    P --> F["Cost delta gate<br/>Delta C = C_planned - C_baseline"]
+    F -->|"within budget"| A
+    F -->|"over budget"| R
+    A --> B["Azure Policy backstop<br/>(Deny / Audit / Modify at ARM)"]
+```
+
+*Figure 1: Shift-left policy and FinOps control loop in which resolved plan JSON is gated by a policy predicate and cost delta before an approved apply reaches Azure.*
+
 ## 1. Shift-left governance and Glenn's architecture principles
 
-Traditional enterprises enforce governance through change advisory boards (CABs) and post-deploy security audits that create multi-week queues. Morris Ch. 21 teaches **shift-left compliance** as the antidote: move controls as close to the developer's editor and pull request as possible by combining **compliance by construction** (golden modules, logic modules, and input validation) with **compliance by verification** (automated policy gates on every plan).
+Traditional enterprises enforce governance through change advisory boards (CABs) and post-deploy security audits that create multi-week queues. Morris Ch. 21 teaches **shift-left compliance** as the antidote: move controls as close to the developer's editor and pull request as possible by combining **compliance by construction** (golden modules, logic modules, and input validation) with **compliance by verification** (automated policy gates on every plan). Empirical analysis of policy-as-code adoption shows that this combination improves consistency, although rule maintenance becomes a first-class engineering responsibility rather than a one-time setup [1].
+
+Figure 2 traces the end-to-end governance pipeline from construction to the provider backstop.
 
 ```mermaid
 flowchart LR
@@ -34,6 +59,8 @@ flowchart LR
     C --> D["4. Apply to Azure<br/>terraform apply tfplan"]
     D --> E["5. CSP backstop<br/>Azure Policy at Management Group"]
 ```
+
+*Figure 2: End-to-end governance pipeline from construction through plan-time policy gates to the cloud service provider backstop.*
 
 Glenn Ch. 9 anchors that governance model in four organizational principles so security rules help teams ship safely instead of grinding delivery to a halt:
 
@@ -47,7 +74,13 @@ Glenn Ch. 9 anchors that governance model in four organizational principles so s
 
 ## 2. OPA, Rego, and Conftest over plan JSON
 
-Static scanners reading raw `.tf` files struggle whenever values come from `for_each` maps, `locals`, module defaults, or `.tfvars` precedence rules. Evaluating **Open Policy Agent (OPA)** Rego policies with **Conftest** against `terraform show -json tfplan` solves that blind spot because Terraform has already resolved every variable, expression, and `for_each` expansion into concrete `resource_changes`.
+Static scanners reading raw `.tf` files struggle whenever values come from `for_each` maps, `locals`, module defaults, or `.tfvars` precedence rules. Evaluating **Open Policy Agent (OPA)** Rego policies with **Conftest** against `terraform show -json tfplan` solves that blind spot because Terraform has already resolved every variable, expression, and `for_each` expansion into concrete `resource_changes`. Formally, the policy gate is a predicate over the resolved plan:
+
+$$
+P(\text{Plan}_{\text{JSON}}) \in \{\text{allow}, \text{deny}\}
+$$
+
+where $\text{Plan}_{\text{JSON}}$ is the JSON document emitted by `terraform show -json tfplan`, $P$ is the conjunctive set of Rego rules (every `deny` rule must be empty for `allow`), and the result is either `allow` (apply proceeds) or `deny` (apply halts with diagnostics). Because $P$ reads resolved attributes rather than raw HCL, omitted defaults cannot hide from a correctly written predicate.
 
 As Glenn Ch. 10 notes, both Trivy and KICS run OPA Rego under the hood, so learning Rego transfers directly across your CI toolchain and works identically for both Terraform and OpenTofu. Generate the JSON plan in CI and pass it straight to `conftest test`:
 
@@ -124,7 +157,7 @@ deny contains msg if {
 }
 ```
 
-Notice how `object.get(..., default)` combined with `!= false` guards against both omitted attributes and explicit `null` values in Terraform plan JSON—for instance, `azurerm_storage_account` defaults `public_network_access_enabled` to `true` when omitted, so checking only `== true` would miss an unset field. Keep Rego unit tests (`policy/azure_security_test.rego`) beside your policy files and run `conftest verify` in CI so policy edits cannot break production pipelines silently:
+Notice how `object.get(..., default)` combined with `!= false` guards against both omitted attributes and explicit `null` values in Terraform plan JSON—for instance, `azurerm_storage_account` defaults `public_network_access_enabled` to `true` when omitted, so checking only `== true` would miss an unset field. Keep Rego unit tests (`policy/azure_security_test.rego`) beside your policy files and run `conftest verify` in CI so policy edits cannot break production pipelines silently, a discipline that mirrors the maintenance overhead reported in empirical policy-as-code studies [1]:
 
 ```rego
 package main
@@ -174,6 +207,8 @@ Sentinel policies declare one of three enforcement modes:
 
 Sentinel evaluates policies after `plan` and before `apply` using four built-in imports: `tfplan` (planned changes), `tfconfig` (written HCL configuration), `tfstate` (prior state before the run), and `tfrun` (workspace, organization, and cost metadata). Do not confuse policy sets with **Run Tasks**, which are webhook callbacks to external third-party services (such as security scanners or FinOps tools) triggered at `pre-plan`, `post-plan`, `pre-apply`, or `post-apply`.
 
+*Table 1: OPA/Rego with Conftest compared with HashiCorp Sentinel across portability, inputs, enforcement, and organizational fit.*
+
 | Dimension | OPA / Rego + Conftest | HashiCorp Sentinel |
 |---|---|---|
 | **Ecosystem portability** | Open source (Cloud Native Computing Foundation, CNCF); runs in CI, Kubernetes Gatekeeper, Terraform, and OpenTofu | Proprietary to HCP Terraform and Terraform Enterprise |
@@ -186,7 +221,7 @@ Sentinel evaluates policies after `plan` and before `apply` using four built-in 
 
 ## 4. Azure Policy as the cloud backstop
 
-Pipeline policy gates only protect changes that pass through Terraform. Anyone who opens the Azure Portal with elevated permissions, runs an `az` CLI command during an outage, or deploys across two separate Terraform roots bypasses Conftest and Sentinel completely.
+Pipeline policy gates only protect changes that pass through Terraform. Anyone who opens the Azure Portal with elevated permissions, runs an `az` CLI command during an outage, or deploys across two separate Terraform roots bypasses Conftest and Sentinel completely. A Zero Trust security posture treats every write path as untrusted until independently verified, which is why the cloud control plane itself must enforce the same invariants [4].
 
 **Azure Policy** assigned at the **Management Group** or **Subscription** scope closes that gap inside **Azure Resource Manager (ARM)** itself, acting as your cloud service provider (CSP) backstop:
 
@@ -203,9 +238,11 @@ Pipeline policy gates only protect changes that pass through Terraform. Anyone w
 
 ## 5. Regulatory architectures and RBAC patterns
 
-Glenn Ch. 9 translates high-level compliance frameworks into concrete infrastructure topologies and identity and access management (IAM) patterns that map directly onto Azure subscriptions and RBAC.
+Glenn Ch. 9 translates high-level compliance frameworks into concrete infrastructure topologies and identity and access management (IAM) patterns that map directly onto Azure subscriptions and RBAC (see Table 2). These controls operationalize recurring IaC security smells such as overly permissive access and missing encryption as enforceable directory-wide invariants rather than individual code review notes [3].
 
 ### Regulatory architecture shapes
+
+*Table 2: Regulatory and security frameworks mapped to their architectural mandates and Azure Terraform implementations.*
 
 | Framework | Core architectural mandate | Azure Terraform translation |
 |---|---|---|
@@ -217,7 +254,17 @@ Glenn Ch. 9 translates high-level compliance frameworks into concrete infrastruc
 
 Every cloud platform handles permission bindings as a union of grants, with one absolute rule from Glenn Ch. 9: **explicit Deny always wins** (in Azure, via Azure Policy `Deny` or Azure Deny Assignments). When managing identity access in Terraform, distinguish **authoritative** bindings (which declare and enforce the complete set of permissions for a role/group, removing anything added out of band) from **non-authoritative** bindings (individual `azurerm_role_assignment` or `azuread_group_member` resources that add one grant without touching others).
 
-Never manage the same role or Entra ID group with both authoritative and non-authoritative resources, or consecutive applies will fight each other in an endless add-and-remove loop. Glenn's recommended posture layers **general-restrictive** guardrails at management-group/subscription scope (such as Azure Policy `Deny` on public endpoints), delegates **specific-permissive** `azurerm_role_assignment` maintenance near each workload team's resources, and reserves authoritative bindings for sensitive service identities where any ad-hoc grant must be reverted automatically.
+```mermaid
+flowchart LR
+    A["Authoritative bindings<br/>(azuread_group with full members)"] --> G["Shared Entra group<br/>permission union"]
+    N["Non-authoritative bindings<br/>(azuread_group_member / role_assignment)"] --> G
+    G --> C["Compounding conflict<br/>each apply removes the other side's grants"]
+    C --> F["Single ownership model<br/>authoritative only for break-glass groups"]
+```
+
+*Figure 3: Conflict between authoritative and non-authoritative permission bindings on the same identity boundary, and the single-ownership resolution.*
+
+Never manage the same role or Entra ID group with both authoritative and non-authoritative resources, or consecutive applies will fight each other in an endless add-and-remove loop (see Figure 3). Glenn's recommended posture layers **general-restrictive** guardrails at management-group/subscription scope (such as Azure Policy `Deny` on public endpoints), delegates **specific-permissive** `azurerm_role_assignment` maintenance near each workload team's resources, and reserves authoritative bindings for sensitive service identities where any ad-hoc grant must be reverted automatically.
 
 **Bad:** Platform engineering manages an Entra security group with `azuread_group { members = [...] }` (authoritative), while an application module attaches extra identities with `azuread_group_member` (non-authoritative), causing every apply in one root to undo the other.
 
@@ -228,7 +275,13 @@ Never manage the same role or Entra ID group with both authoritative and non-aut
 
 ## 6. FinOps and cost estimation in the plan loop
 
-Cloud cost surprises happen when a pull request silently switches an App Service Plan from `P1v3` to `P3v3` or deploys an unrequested zone-redundant Premium gateway. Pairing cost visibility with mandatory tagging turns FinOps into a routine PR check rather than a month-end finance escalation.
+Cloud cost surprises happen when a pull request silently switches an App Service Plan from `P1v3` to `P3v3` or deploys an unrequested zone-redundant Premium gateway. Pairing cost visibility with mandatory tagging turns FinOps into a routine PR check rather than a month-end finance escalation. Formally, the FinOps gate compares the planned monthly spend against the merged baseline:
+
+$$
+\Delta C = C_{\text{planned}} - C_{\text{baseline}}
+$$
+
+where $\Delta C$ is the monthly cost delta for the pull request, $C_{\text{planned}}$ is the estimated monthly cost of the resolved plan, and $C_{\text{baseline}}$ is the cost of the current default-branch state. The gate denies the plan when $\Delta C > B$ and no finance approval tag is present, where $B$ is the configured per-PR budget threshold.
 
 ### Infracost and HCP Cost Estimation
 
@@ -323,5 +376,12 @@ Compare Infracost with HCP Terraform Cost Estimation and name the blind spot bot
 
 > [!success]- Show solution
 > Infracost is an open-source CLI that runs in any CI, Terraform, or OpenTofu pipeline, while HCP Cost Estimation is an organization-level setting disabled by default inside HCP/TFE. Both price public retail rates and miss negotiated Enterprise Agreement discounts, reserved capacity, and spiky egress charges.
+
+## References
+
+1. R. Opdebeeck et al. (2025). *An Empirical Study of Policy as Code: Adoption, Purpose, and Maintenance.* IEEE/ACM International Conference on Mining Software Repositories (MSR 2025). https://doi.org/10.1145/3793302.3793355
+2. P. Jana et al. (2026). *TerraFormer: Automated Infrastructure-as-Code with LLMs Fine-Tuned via Policy-Guided Verifier Feedback.* IEEE/ACM ICSE / arXiv:2601.08734. https://doi.org/10.1145/3786583.3786898
+3. A. Rahman, C. Parnin, and L. Williams (2019). *The Seven Sins: Security Smells in Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2019). https://doi.org/10.1109/ICSE.2019.00033
+4. S. Rose, O. Borchert, S. Mitchell, and S. Connelly (2020). *Zero Trust Architecture (NIST Special Publication 800-207).* National Institute of Standards and Technology. https://doi.org/10.6028/NIST.SP.800-207
 
 **Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/04_CI_CD_GitOps_And_Team_Workflows|CI/CD, GitOps, and team workflows]] brings secrets, tests, policy gates, and cost diffs together into automated trunk-based pull request pipelines that uphold Brikman's Golden Rule of Terraform.

@@ -1,19 +1,30 @@
 ---
 tags: [terraform, opentofu, azure, cli, hcl, cheat-sheet, reference, learning, theme-8]
 created: 2026-12-16
-updated: 2026-12-16
+updated: 2026-12-23
 source:
-  - Dhanasekaran and Gowda, HashiCorp Terraform Associate (003) Exam Guide (Packt, 2024), Ch. 3–8, 10
-  - Robert Hafner, Terraform in Depth (Manning, 2025), Ch. 2–6, 9–10
-  - Mark Tinderholt, Mastering Terraform (Packt, 2024), Ch. 1–3, 10–12, 16–17
-  - Robert Glenn, Terraform at Scale (O'Reilly, 2026), Ch. 2–4, 6, 11
-  - Yevgeniy Brikman, Terraform: Up and Running, 3rd ed. (O'Reilly, 2022), Ch. 3–8
-  - https://developer.hashicorp.com/terraform/cli/commands
+  - "Dhanasekaran and Gowda, HashiCorp Terraform Associate (003) Exam Guide (Packt, 2024), Ch. 3–8, 10"
+  - "Robert Hafner, Terraform in Depth (Manning, 2025), Ch. 2–6, 9–10"
+  - "Mark Tinderholt, Mastering Terraform (Packt, 2024), Ch. 1–3, 10–12, 16–17"
+  - "Robert Glenn, Terraform at Scale (O'Reilly, 2026), Ch. 2–4, 6, 11"
+  - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed. (O'Reilly, 2022), Ch. 3–8"
+  - "A. B. Kahn (1962), Topological Sorting of Large Networks, Communications of the ACM 5(11), 558–562"
+  - "W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013), Testing Idempotence for Infrastructure as Code, Middleware 2013"
+  - "C. Gray and D. Cheriton (1989), Leases: An Efficient Fault-Tolerant Mechanism for Distributed File Cache Consistency, SOSP 1989"
+  - "F. Beetz and S. Harrer (2021), GitOps: The Evolution of DevOps?, IEEE Software"
+  - "A. Rahman, C. Parnin, and L. Williams (2019), The Seven Sins: Security Smells in Infrastructure as Code Scripts, ICSE 2019"
+  - "R. Opdebeeck et al. (2025), An Empirical Study of Policy as Code: Adoption, Purpose, and Maintenance, IEEE/ACM MSR"
+  - "S. Bhagvanthakur (2026), Demo: tfdrift — A Severity Taxonomy and Risk Classification Framework for Infrastructure Drift Detection, IEEE IC2E / arXiv:2608.18173"
+  - "https://developer.hashicorp.com/terraform/cli/commands"
+  - "https://opentofu.org/docs/cli/commands/"
 ---
 
 # 02 — CLI and HCL cheat sheet
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 8 — Practice and Reference|Theme 8 — Practice and Reference]] · Prev: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|01 — Hands-on Azure labs]] · Next: [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|03 — Practice exam and objective map]]
+
+> [!abstract] Abstract
+> This reference consolidates the Terraform and OpenTofu command-line interface, state-surgery operations, environment variables, plan notation, variable precedence, version constraints, built-in functions, and Azure `azurerm ~> 4.0` diagnostics into a single operational index. The workflow it encodes is not a convenience: each command maps to a formal operation over the desired-state graph, from topological ordering of dependencies [1] and idempotent convergence checks [2] to lease-bounded state locking [3] and drift-aware reconciliation [6]. Table rows are annotated with the failure mode each flag or operator prevents, so the reference functions equally as an incident diagnostic manual, a code-review checklist, and an exam drill surface. Where declarative blocks can replace imperative state surgery, the reference states the preferred GitOps-compatible form [4], and static-analysis commands align with documented IaC security smells and policy-as-code maintenance evidence [5, 7].
 
 **In one sentence:** This desk reference puts every core and state-surgery CLI flag, environment variable, plan symbol, precedence rule, version constraint, top built-in function, and Azure gotcha fix on one scannable page.
 
@@ -22,9 +33,35 @@ If you remember only one thing: run `terraform fmt -check -recursive` and `terra
 > [!info] How to use this cheat sheet
 > Use these tables during incidents, code reviews, and timed exam drills instead of guessing flag names from memory. For the full mental model behind any row, follow the linked Theme note or check [[DevOps/Terraform/03_Engine_And_State/05_Debugging_Logging_And_Troubleshooting|Debugging, logging, and troubleshooting]].
 
+### CLI lifecycle and state decision map
+
+Figure 1 traces the canonical command sequence from configuration edit to applied state, including the branching decision points where destructive replacements or state refactors require a reviewable plan. The map makes explicit that state mutation is always mediated by a plan artifact, echoing the idempotent convergence and versioned-source-of-truth properties formalized in the IaC literature [2, 4].
+
+```mermaid
+flowchart TD
+    A["Write or edit HCL (*.tf)"] --> B["terraform fmt -check -recursive"]
+    B --> C["terraform init (providers, modules, backend)"]
+    C --> D["terraform validate (offline syntax and types)"]
+    D --> E["terraform plan -out=tfplan"]
+    E --> F{"Diff contains -/+ or -?"}
+    F -->|"No destructive change"| G["terraform apply tfplan"]
+    F -->|"Replacement or destroy"| H{"Expected?"}
+    H -->|"No"| I["Inspect forces replacement; fix config or use moved/import block"]
+    I --> E
+    H -->|"Yes"| G
+    G --> J{"State surgery needed?"}
+    J -->|"Declarative refactor"| K["moved / import / removed blocks in HCL"]
+    J -->|"Emergency CLI only"| L["terraform state pull backup.tfstate"]
+    L --> M["state mv / rm -dry-run, then execute"]
+    K --> E
+    M --> E
+```
+
+*Figure 1: CLI lifecycle and state decision map, including the replacement review gate and the declarative-before-imperative state-surgery branch.*
+
 ## 1. Core workflow CLI commands
 
-Run these commands in a root module directory during daily development and CI/CD pipelines. Every command accepts `-chdir=<dir>` before the subcommand so automation can target a directory without changing shells.
+Run these commands in a root module directory during daily development and CI/CD pipelines. Every command accepts `-chdir=<dir>` before the subcommand so automation can target a directory without changing shells. Semantics and flags follow the official HashiCorp Terraform CLI documentation [8] and the OpenTofu command reference [9]; provider migration details in Section 8 follow the `azurerm` provider documentation [10].
 
 | Command | Purpose | Essential flags | Common trap |
 |---|---|---|---|
@@ -34,6 +71,8 @@ Run these commands in a root module directory during daily development and CI/CD
 | `terraform plan` | Refresh state, build DAG, and preview changes without mutating Azure | `-out=<file>`, `-destroy`, `-refresh-only`, `-refresh=false`, `-replace=<addr>`, `-target=<addr>`, `-var 'k=v'`, `-var-file=<f>`, `-detailed-exitcode`, `-generate-config-out=<f>`, `-lock=false`, `-lock-timeout=<dur>`, `-parallelism=<n>`, `-json` | Naming a saved plan with `.tf` makes Terraform parse it as config; `-detailed-exitcode` returns `2` when changes exist |
 | `terraform apply` | Execute an auto-generated plan or a saved binary plan file | `<planfile>`, `-auto-approve`, `-compact-warnings`, `-replace=<addr>`, `-target=<addr>`, `-refresh-only`, `-lock-timeout=<dur>`, `-parallelism=<n>`, `-json` | Passing extra `-var` or `-target` flags with a saved `<planfile>` fails; `-auto-approve` skips interactive approval without pausing for plan review |
 | `terraform destroy` | Plan and apply a full teardown of all resources in the current state | `-auto-approve`, `-target=<addr>`, `-lock-timeout=<dur>`, `-parallelism=<n>` | Alias for `apply -destroy`; always preview with `terraform plan -destroy` and verify directory/workspace first |
+
+*Table 1: Core Terraform and OpenTofu workflow commands with essential flags and common operational traps.*
 
 > [!warning] Production trap: never use `-refresh=false` or `-target` casually
 > Skipping refresh with `-refresh=false` plans against stale state, while `-target` skips downstream dependencies and leaves the state triplet inconsistent. If an emergency forces `-target`, follow immediately with a full `terraform plan` and `terraform apply` to restore consistency.
@@ -53,6 +92,8 @@ Use these commands to inspect binary artifacts, test HCL expressions without mod
 | `terraform version` | Print CLI core version and installed provider versions | `-json` | Checks for newer releases unless disabled via `CHECKPOINT_DISABLE=1` |
 | `terraform login` / `logout` | Store or delete an HCP Terraform / TFE API token locally | `[hostname]` (defaults to `app.terraform.io`) | `logout` only deletes the local `credentials.tfrc.json` entry; revoke the token on the server separately |
 
+*Table 2: Inspection, debugging, testing, and registry CLI commands with flags and caveats.*
+
 ### Companion IaC, linting, policy, and FinOps CLI commands
 
 | Command | Role in CI/CD | Essential invocation | Notes |
@@ -63,6 +104,8 @@ Use these commands to inspect binary artifacts, test HCL expressions without mod
 | `conftest` | Evaluate custom OPA Rego policies over plan JSON | `terraform show -json tfplan \| conftest test -` | Portable across Terraform, OpenTofu, and Kubernetes YAML |
 | `infracost` | Estimate monthly Azure/cloud cost delta on PRs | `infracost breakdown --path .` | Reads public pricing catalogs; estimates exclude enterprise discounts |
 | `aztfexport` | Export existing Azure RG or subscription into HCL and state | `aztfexport resource-group rg-legacy-prod` | Generates `azurerm` and `azapi` code; refactor hard-coded output afterward |
+
+*Table 3: Companion IaC, linting, policy, and FinOps commands for pull-request pipelines.*
 
 ```bash
 # Minimal PR check sequence (offline + speculative plan)
@@ -75,7 +118,7 @@ trivy config --severity HIGH,CRITICAL .
 
 ## 3. State surgery, workspace, and deprecated CLI commands
 
-Prefer declarative `moved`, `import`, and `removed` blocks in HCL over imperative CLI state mutations whenever possible. When CLI state surgery is unavoidable, pull a backup with `terraform state pull > backup.tfstate` first and preview with `-dry-run`.
+Prefer declarative `moved`, `import`, and `removed` blocks in HCL over imperative CLI state mutations whenever possible. When CLI state surgery is unavoidable, pull a backup with `terraform state pull > backup.tfstate` first and preview with `-dry-run`. Imperative state mutation bypasses code review and is difficult to reconcile with version-controlled desired state, whereas declarative refactor blocks preserve a reviewable diff and align with the GitOps principle of an auditable, versioned source of truth [4].
 
 | Command | Purpose | Essential flags | Deprecated replacement / rule |
 |---|---|---|---|
@@ -90,6 +133,8 @@ Prefer declarative `moved`, `import`, and `removed` blocks in HCL over imperativ
 | `terraform workspace` | Manage CLI state-prefix workspaces (`list`, `show`, `select`, `new`, `delete`) | `select -or-create <name>`, `delete -force <name>` | State blob uses `${key}env:${workspace}` in `backend "azurerm"` (for example, `app-prod.tfstateenv:staging`); use folder/backend isolation instead of workspaces for production |
 | `terraform refresh` *(deprecated)* | Reconcile state with real infrastructure immediately without review | — | **Replaced by:** `terraform plan -refresh-only` followed by `terraform apply -refresh-only` |
 | `terraform taint` / `untaint` *(deprecated)* | Mark a resource in state for forced replacement on next apply | — | **Replaced by:** `terraform apply -replace="<address>"` (single run) or `lifecycle { replace_triggered_by = [...] }` |
+
+*Table 4: State inspection and surgery commands, with the declarative replacement for each deprecated operation.*
 
 > [!tip] Expert corner: the safe state-split sequence
 > Every state split or extraction follows the same five-step rule from [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift|State surgery, refactoring, import, and drift]]: back up both states, `import` or `state mv` into the destination, verify `terraform plan` shows **no changes** in the destination, `state rm` from the source, and verify `terraform plan` shows **no changes** in the source.
@@ -119,9 +164,11 @@ Automation pipelines pass credentials, debug levels, and input overrides through
 | `ARM_USE_AZUREAD` | `azurerm` backend | Authenticate Blob state operations via Entra RBAC instead of storage keys | `true` (matches `use_azuread_auth = true`) |
 | `PKR_VAR_<name>` | HashiCorp Packer | Supply Packer template variables (Azure `azure-arm` builder ignores `ARM_*`) | `PKR_VAR_arm_client_id`, `PKR_VAR_arm_client_secret`, `PKR_VAR_arm_subscription_id`, `PKR_VAR_arm_tenant_id` |
 
+*Table 5: Terraform, OpenTofu, Azure, and Packer environment variables with scope and safe example values.*
+
 ## 5. Plan symbols and output markers
 
-Read every line of the plan diff, not just the summary counter (`Plan: X to add, Y to change, Z to destroy`).
+Read every line of the plan diff, not just the summary counter (`Plan: X to add, Y to change, Z to destroy`). The plan diff is the operational representation of a state-transition function; destructive symbols such as `-` and `-/+` demand explicit confirmation because they mutate live resources and can erase unmanaged drift without warning [6].
 
 | Symbol / marker | Meaning during `terraform plan` | Operational impact |
 |---|---|---|
@@ -134,9 +181,11 @@ Read every line of the plan diff, not just the summary counter (`Plan: X to add,
 | `# forces replacement` | Specific attribute diff forcing `-/+` or `+/-` | Inspect this line first to understand why Terraform wants to recreate a resource |
 | `(known after apply)` | Value computed by Azure or another resource during `apply` | Cannot be used in `count`, `for_each`, or `terraform test` plan-mode assertions |
 
+*Table 6: Plan-diff symbols and markers with their operational interpretation.*
+
 ## 6. Six-tier variable precedence ladder
 
-Terraform loads root input variables from lowest priority to highest priority, so later sources override earlier ones. If an apply uses an unexpected value or wrong permission scope, check for a higher-precedence source shadowing your environment variable.
+Terraform loads root input variables from lowest priority to highest priority, so later sources override earlier ones. If an apply uses an unexpected value or wrong permission scope, check for a higher-precedence source shadowing your environment variable. Figure 2 shows the six tiers in ascending precedence, with lexical ordering inside the auto-loaded `.tfvars` tier and last-flag-wins semantics at the CLI tier.
 
 ```mermaid
 flowchart LR
@@ -146,6 +195,8 @@ flowchart LR
   T4 --> T5["5. *.auto.tfvars and *.auto.tfvars.json<br/>(Lexical order)"]
   T5 --> T6["6. -var and -var-file CLI flags<br/>(Last flag wins, Highest)"]
 ```
+
+*Figure 2: Six-tier root variable precedence ladder, from lowest-priority defaults at Tier 1 to highest-priority CLI flags at Tier 6.*
 
 - **HCP Terraform workspace variables:** Evaluate at Tier 6 (`-var` / `-var-file` level) during remote runs.
 - **Interactive prompts:** Only fire when a variable has no `default` and no value from Tiers 2–6; `-input=false` converts missing values into an immediate error.
@@ -162,6 +213,8 @@ The same syntax governs `required_version` (Terraform CLI core), `required_provi
 | `>`, `>=`, `<`, `<=` | Open or bounded range | `">= 1.10.0, < 2.0.0"` | `1.10.0`, `1.12.1` | `1.9.9`, `2.0.0` |
 | `~>` (2 segments) | Pessimistic constraint allowing **minor** and **patch** increments | `"~> 4.0"` | `4.0.0`, `4.14.2` | `3.9.0`, `5.0.0` |
 | `~>` (3 segments) | Pessimistic constraint allowing **patch** increments only | `"~> 4.14.0"` | `4.14.0`, `4.14.9` | `4.13.0`, `4.15.0` |
+
+*Table 7: Version constraint operators with accepted and rejected version ranges.*
 
 > [!warning] Exam trap: count the segments after `~>`
 > Only the **rightmost** specified version component can increment under `~>`. Writing `version = "~> 4.1"` allows `4.99.0` (all minor releases under 5.0), whereas `version = "~> 4.1.0"` locks minor `4.1` and allows only patch updates up to `< 4.2.0`.
@@ -224,6 +277,8 @@ provider "azurerm" {
 | Federated credential / AKS kubelet | `parent_id = ...` (`azurerm_federated_identity_credential`) | `user_assigned_identity_id = azurerm_user_assigned_identity.this.id` (also in `kubelet_identity`) |
 | Function App hosting | `azurerm_function_app` | `azurerm_linux_function_app` / `azurerm_windows_function_app` |
 
+*Table 8: `azurerm ~> 4.0` breaking renames and migration targets from legacy 3.x syntax.*
+
 ### Canonical folder layout and state JSON fields
 
 ```text
@@ -272,9 +327,11 @@ modules/                      # Reusable, versioned child modules (no backend/pr
 | `base64encode(str)` / `base64decode(str)` | Encoding | Encodes/decodes UTF-8 strings (e.g. AKS `kube_admin_config` certs) | Required for `custom_data` on Azure VMs and K8s provider blocks |
 | `plantimestamp()` | Date / time | Captures a single plan-wide RFC 3339 timestamp | Never use `timestamp()` in resource arguments (causes perpetual diffs) |
 
+*Table 9: Twenty-five high-frequency built-in functions with family, semantics, and production examples.*
+
 ## 9. Top 25 production and Azure gotchas diagnostic matrix
 
-When an `azurerm ~> 4.0` deployment fails, hangs, or drifts unexpectedly, match your symptom below before debugging blindly.
+When an `azurerm ~> 4.0` deployment fails, hangs, or drifts unexpectedly, match your symptom below before debugging blindly. Persistent diffs and authorization races are the most common manifestations of state drift and secret-handling defects documented across empirical IaC studies [5, 6].
 
 | # | Symptom | Root cause | Exact fix |
 |---|---|---|---|
@@ -304,6 +361,8 @@ When an `azurerm ~> 4.0` deployment fails, hangs, or drifts unexpectedly, match 
 | 24 | Azure Function App fails apply with OS / plan mismatch | `azurerm_service_plan.os_type` disagrees with Linux/Windows function resource | Match `os_type = "Linux"` with `azurerm_linux_function_app` (or `"Windows"` with Windows) |
 | 25 | Static site on `$web` serves a zip file download instead of HTML | CI uploaded `publish.zip` directly instead of extracted contents | Unzip the build artifact first, then run `az storage blob upload-batch -d '$web'` |
 
+*Table 10: Top 25 `azurerm ~> 4.0` and Azure operational failures with root causes and exact remediations.*
+
 ## Key takeaways
 
 - Always pair `terraform fmt -check -recursive` with `terraform validate`, and remember that `validate` does not evaluate `validation {}` blocks or Azure API quotas.
@@ -314,24 +373,42 @@ When an `azurerm ~> 4.0` deployment fails, hangs, or drifts unexpectedly, match 
 
 ## Test yourself
 
-1. **You changed `required_providers` from `version = "~> 4.10.0"` to `version = "~> 4.14.0"`, ran `terraform init`, and Terraform still uses `4.10.2`. Why?**
+**1. You changed `required_providers` from `version = "~> 4.10.0"` to `version = "~> 4.14.0"`, ran `terraform init`, and Terraform still uses `4.10.2`. Why?**
 
-   ✅ **Answer:** `.terraform.lock.hcl` pins the exact checksum and version from the first `init`. Run `terraform init -upgrade` to resolve `4.14.x` and update the lock file, then commit `.terraform.lock.hcl`.
+> [!success]- Show solution
+> `.terraform.lock.hcl` pins the exact checksum and version from the first `init`. Run `terraform init -upgrade` to resolve `4.14.x` and update the lock file, then commit `.terraform.lock.hcl`.
 
-2. **A CI script sets `TF_VAR_location="northeurope"`, `terraform.tfvars` sets `location = "westeurope"`, and `01-override.auto.tfvars` sets `location = "germanywestcentral"`. Which region deploys?**
+**2. A CI script sets `TF_VAR_location="northeurope"`, `terraform.tfvars` sets `location = "westeurope"`, and `01-override.auto.tfvars` sets `location = "germanywestcentral"`. Which region deploys?**
 
-   ✅ **Answer:** `germanywestcentral`. Tier 5 (`*.auto.tfvars`) overrides Tier 3 (`terraform.tfvars`) and Tier 2 (`TF_VAR_*`).
+> [!success]- Show solution
+> `germanywestcentral`. Tier 5 (`*.auto.tfvars`) overrides Tier 3 (`terraform.tfvars`) and Tier 2 (`TF_VAR_*`).
 
-3. **Why does `terraform plan -out=dev.tf` fail on the very next command?**
+**3. Why does `terraform plan -out=dev.tf` fail on the very next command?**
 
-   ✅ **Answer:** Terraform treats any file ending in `.tf` in the working directory as HCL source configuration and tries to parse the binary plan file. Save plans without `.tf`, such as `-out=dev.tfplan`.
+> [!success]- Show solution
+> Terraform treats any file ending in `.tf` in the working directory as HCL source configuration and tries to parse the binary plan file. Save plans without `.tf`, such as `-out=dev.tfplan`.
 
-4. **During a refactor you want to drop an existing resource group from Terraform management without deleting it in Azure. What happens if you run `terraform state rm` alone?**
+**4. During a refactor you want to drop an existing resource group from Terraform management without deleting it in Azure. What happens if you run `terraform state rm` alone?**
 
-   ✅ **Answer:** If the `resource "azurerm_resource_group"` block stays in `.tf` code, the next `terraform apply` tries to recreate it (or fails on name collision). Remove the block from HCL too, or remove the HCL block alongside a `removed { lifecycle { destroy = false } }` block.
+> [!success]- Show solution
+> If the `resource "azurerm_resource_group"` block stays in `.tf` code, the next `terraform apply` tries to recreate it (or fails on name collision). Remove the block from HCL too, or remove the HCL block alongside a `removed { lifecycle { destroy = false } }` block.
 
-5. **Your `terraform plan` creates an `azurerm_key_vault` and an `azurerm_key_vault_secret` in the same apply, and the secret creation returns `403 Forbidden`. What is the root cause?**
+**5. Your `terraform plan` creates an `azurerm_key_vault` and an `azurerm_key_vault_secret` in the same apply, and the secret creation returns `403 Forbidden`. What is the root cause?**
 
-   ✅ **Answer:** Creating a Key Vault does not automatically grant data-plane secret permissions to the caller, or the RBAC role assignment ran concurrently without an edge. Create an `azurerm_role_assignment` (e.g., `Key Vault Secrets Officer`) and reference it or add `depends_on` on the secret resource.
+> [!success]- Show solution
+> Creating a Key Vault does not automatically grant data-plane secret permissions to the caller, or the RBAC role assignment ran concurrently without an edge. Create an `azurerm_role_assignment` (e.g., `Key Vault Secrets Officer`) and reference it or add `depends_on` on the secret resource.
+
+## References
+
+1. A. B. Kahn (1962). *Topological Sorting of Large Networks.* Communications of the ACM, 5(11), 558–562. DOI: https://doi.org/10.1145/368996.369025
+2. W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013). *Testing Idempotence for Infrastructure as Code.* ACM/IFIP/USENIX International Middleware Conference (Middleware 2013). DOI: https://doi.org/10.1007/978-3-642-45065-5_19
+3. C. Gray and D. Cheriton (1989). *Leases: An Efficient Fault-Tolerant Mechanism for Distributed File Cache Consistency.* ACM SOSP 1989 (SIGOPS Operating Systems Review). DOI: https://doi.org/10.1145/74851.74870
+4. F. Beetz and S. Harrer (2021). *GitOps: The Evolution of DevOps?* IEEE Software. DOI: https://doi.org/10.1109/MS.2021.3119106
+5. A. Rahman, C. Parnin, and L. Williams (2019). *The Seven Sins: Security Smells in Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2019). DOI: https://doi.org/10.1109/ICSE.2019.00033
+6. S. Bhagvanthakur (2026). *Demo: tfdrift — A Severity Taxonomy and Risk Classification Framework for Infrastructure Drift Detection.* IEEE IC2E / arXiv:2608.18173. DOI: https://doi.org/10.48550/arXiv.2608.18173
+7. R. Opdebeeck et al. (2025). *An Empirical Study of Policy as Code: Adoption, Purpose, and Maintenance.* IEEE/ACM MSR 2025. DOI: https://doi.org/10.1145/3793302.3793355
+8. HashiCorp. *Terraform CLI Commands Documentation.* https://developer.hashicorp.com/terraform/cli/commands
+9. OpenTofu. *OpenTofu Documentation.* https://opentofu.org/docs/
+10. HashiCorp. *Terraform `azurerm` Provider Documentation.* https://registry.terraform.io/providers/hashicorp/azurerm/latest
 
 **Next chapter:** Test your mastery against every certification objective and 30 scenario questions in [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|03 — Practice exam and objective map]].

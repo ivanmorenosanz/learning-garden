@@ -1,18 +1,25 @@
 ---
 tags: [terraform, hcl, azure, iac, devops, learning]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - Robert Hafner, Terraform in Depth, Ch. 2 (HCL components and block anatomy)
   - Robert Glenn, Terraform at Scale, Ch. 4 (built-in fields and clean Terraform style)
   - Mark Tinderholt, Mastering Terraform, Ch. 2 and Ch. 10 (resources, data sources, and Azure networking)
   - HashiCorp Terraform documentation, Block syntax and expressions: https://developer.hashicorp.com/terraform/language/block-syntax
   - Microsoft Azure documentation, Resource naming rules: https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-naming-rules
+  - "A. B. Kahn (1962), Topological Sorting of Large Networks, Communications of the ACM 5(11), 558–562: https://doi.org/10.1145/368996.369025"
+  - "R. Shambaugh, A. Weiss, and A. Guha (2016), Rehearsal: A Configuration Verification Tool for Puppet, PLDI 2016: https://doi.org/10.1145/2908080.2908083"
+  - "A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020), Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts, ICSE 2020: https://doi.org/10.1145/3377811.3380409"
+  - "S. Dalla Palma, D. Di Nucci, F. Palomba, and D. A. Tamburri (2021), Within-Project Defect Prediction of Infrastructure-as-Code Using Product and Process Metrics, IEEE TSE: https://doi.org/10.1109/TSE.2021.3051492"
 ---
 
 # 2.1 — HCL blocks, resources, and data sources
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 2 — HCL Language|HCL Language]] · Prev: [[DevOps/Terraform/01_Foundations/03_Setup_Providers_And_Azure_Auth|Setup, providers, and Azure auth]] · Next: [[DevOps/Terraform/02_HCL_Language/02_Variables_Types_Locals_And_Outputs|Variables, types, locals, and outputs]]
+
+> [!abstract] Abstract
+> Terraform configurations are declarative graphs of typed blocks whose meaning depends on references rather than textual order. This chapter formalizes block anatomy, separates lifecycle-owning `resource` blocks from read-only `data` projections, and traces how arguments, nested subblocks, and computed attributes define each object's contract. Building on the topological scheduling model of Kahn [1] and the formal determinism analysis of declarative configuration by Shambaugh et al. [2], the chapter explains why the dependency graph, not file layout, governs execution order. It closes with empirical evidence from defect-taxonomy and maintainability studies [3], [4] to justify conventions that keep Azure configurations explicit and verifiable.
 
 **In one sentence:** HCL organizes configuration as blocks, each with a type and zero, one, or two quoted labels, and Terraform derives the execution graph from references between blocks, not from the order you wrote them.
 
@@ -21,7 +28,22 @@ If you remember only one thing: a `resource` block asks Terraform to own an Azur
 You finished Theme 1 knowing why Terraform separates configuration, state, and real infrastructure, and how providers authenticate to Azure. This note opens the language itself, because every later theme — iteration, modules, state surgery, and testing — is written in the same small set of blocks you will learn here.
 
 > [!info] New to HCL?
-> Think of a building plan. A `resource` block is an instruction to build a new room and keep maintaining it, while a `data` block is a tape measure held up against a room that already exists. The tape measure never builds anything, and it cannot move a wall.
+> A `resource` block instructs Terraform to create and maintain an object, whereas a `data` block measures an object that already exists; the measurement never creates anything and cannot alter the object it reads.
+
+Figure 1 summarizes the lifecycle split between the two block kinds and the graph that links them.
+
+```mermaid
+flowchart TD
+  cfg["Configuration blocks (.tf files)"] --> refs["Reference edges between blocks"]
+  refs --> dag["Dependency graph (DAG)"]
+  dag --> res["resource: owns full lifecycle (create, update, destroy)"]
+  dag --> data["data: read-only projection (lookup at plan time)"]
+  res --> state["Terraform state"]
+  data --> attrs["Attributes consumed by expressions"]
+  state --> attrs
+```
+
+*Figure 1: Declarative blocks compile into a reference-driven dependency graph; `resource` blocks own lifecycle, whereas `data` blocks project remote objects as read-only attributes.*
 
 ## 1. Block anatomy: type, labels, and body
 
@@ -46,7 +68,9 @@ Labels are not decorative, because the block type plus its labels form the uniqu
 
 Terraform core defines a small fixed vocabulary of top-level block types, and each provider adds the resource and data source types that you slot into the `resource` and `data` blocks. The classic set contains twelve block types. Terraform 1.10 adds a thirteenth, `ephemeral`, for values that must never enter state.
 
-The table below shows the block type, how many labels it takes, and what job it does in a configuration. If a block's label count does not match its type, Terraform rejects the block, so read the label column as a contract.
+Table 1 maps each block type to its label arity and its role in a configuration. If a block's label count does not match its type, Terraform rejects the block, so the middle column should be read as a syntactic contract.
+
+*Table 1: Top-level block types, label arity, and purpose.*
 
 | Block type | Labels | Purpose |
 | --- | --- | --- |
@@ -129,7 +153,15 @@ You cannot read a nested subblock back as if it were a plain argument in most ca
 
 Terraform loads every `.tf` file in a module directory and merges them into a single configuration, so block order on the page carries no execution meaning. Instead, Terraform builds a dependency graph from attribute references, and that graph, not your cursor position, decides what is planned and applied first.
 
-If a subnet argument says `virtual_network_name = azurerm_virtual_network.main.name`, Terraform creates an edge from the subnet to the virtual network because the subnet cannot be planned until the virtual network name is known. If no such reference exists, the two blocks are independent and Terraform may process them in parallel.
+If a subnet argument says `virtual_network_name = azurerm_virtual_network.main.name`, Terraform creates an edge from the subnet to the virtual network because the subnet cannot be planned until the virtual network name is known. If no such reference exists, the two blocks are independent and Terraform may process them in parallel. This is the same declarative scheduling model that Kahn formalized with topological sorting [1] and that Shambaugh et al. model formally to verify determinism before execution [2].
+
+Formally, let the configuration define a directed graph $G = (V, E)$, where each vertex $v \in V$ is a resource or data instance and each edge $(u, v) \in E$ denotes that $v$ references an attribute of $u$. A valid apply order is any topological ordering $T$ of $G$, which Kahn's algorithm computes in $O(|V| + |E|)$ time [1]:
+
+$$T = \operatorname{TopoSort}(G), \qquad G = (V, E), \qquad E = \{(u, v) \mid v \text{ references an attribute of } u\}$$
+
+Here $V$ is the set of block instances, $E$ is the set of reference-induced dependencies, and $T$ is the linearly ordered execution plan; a cycle in $G$ makes $T$ undefined and causes Terraform to report a dependency cycle error. The algorithm's linear complexity explains why even large Azure configurations schedule quickly: planning cost grows with the number of blocks and reference edges, not with the size of the files that contain them.
+
+Figure 2 illustrates the resulting reference-derived ordering for a virtual network, its subnet, and a consuming network interface.
 
 ```mermaid
 flowchart LR
@@ -139,6 +171,8 @@ flowchart LR
   vnet -->|"name and address space"| subnet
   subnet --> nic["Network interface"]
 ```
+
+*Figure 2: File and block order are irrelevant; edges derived from attribute references impose the only execution order.*
 
 **Bad:**
 
@@ -164,7 +198,9 @@ resource "azurerm_subnet" "app" {
 
 The Bad example above fails both because `address_space` on `azurerm_virtual_network` is a set (which cannot be indexed with `[0]`) and because deriving a subnet prefix from a resource attribute instead of an explicit input makes the subnet brittle. The Good example declares an explicit, readable prefix and still depends on the virtual network through the name reference, which is the edge Terraform needs.
 
-The conventional root-module file layout is a readability agreement, not a language requirement, and every experienced team uses roughly the same split. The table below shows the usual names and what each file conventionally holds, so that a new reader can find definitions without hunting.
+The conventional root-module file layout is a readability agreement, not a language requirement, and every experienced team uses roughly the same split. Table 2 shows the usual names and what each file conventionally holds, so that a new reader can find definitions without hunting.
+
+*Table 2: Conventional root-module file layout and responsibilities.*
 
 | File | Conventional contents |
 | --- | --- |
@@ -218,6 +254,12 @@ A `resource` block hands the full lifecycle of an Azure object to Terraform. Ter
 
 A `data` block never creates, updates, or destroys anything. Terraform reads the object from Azure, normally during planning, and exposes the found object's attributes to the rest of your configuration as `data.<type>.<name>.<attribute>`.
 
+Formally, a `resource` block defines a lifecycle transition function $\sigma$ over desired arguments $a$ and prior state $s$, whereas a `data` block defines a read-only projection $\rho$ of a remote object $o$:
+
+$$\sigma(a, s) = s', \qquad \rho(o) = d, \qquad \mathrm{Lifecycle}(d) = \varnothing$$
+
+Symbol $a$ is the declared argument set, $s$ and $s'$ are the prior and resulting state records, $o$ is the remote Azure object, $d$ is the attribute map exposed to expressions, and $\mathrm{Lifecycle}(d) = \varnothing$ states that the projection has no create, update, or destroy transition; because $\rho$ has no inverse transition, a data source can never mutate or delete $o$. This asymmetry underlies the empirical finding that configuration-data and dependency mistakes dominate real IaC defects [3]: a reader who misclassifies a lookup as an owned object writes plans that either fail during lookup or silently drift from the intended owner.
+
 That distinction sounds abstract until you wire real Azure objects. The client configuration data source needs no arguments at all. It returns the tenant ID, subscription ID, and client ID for your authenticated identity, which is why Key Vault examples always read `tenant_id` from it.
 
 ```hcl
@@ -267,7 +309,7 @@ data "azurerm_key_vault" "shared" {
 
 data "azurerm_shared_image_version" "ubuntu" {
   name                = "1.4.0"
-  gallery_name        = "acme_gallery_prod"
+  gallery_name        = "gallery_shop_prod"
   resource_group_name = "rg-shared-images-prod-euwe"
 }
 ```
@@ -333,12 +375,14 @@ resource "azurerm_virtual_network" "main" {
 > [!tip] Expert corner
 > Compute names and tags once in `locals` rather than typing them into every resource. When the environment token or the region suffix changes, one edit propagates everywhere, and a mistyped storage account name stops being a surprise apply failure that only surfaces after a forty-minute plan.
 
+The structural discipline advocated in this chapter is not cosmetic; Dalla Palma et al. show that product and process metrics of IaC code, including size and structural complexity, correlate with defect density within a project [4]. Keeping flat, single-purpose blocks and extracting shared values into `locals` lowers those metrics while preserving the same reference graph, which is the practical payoff of the conventions above.
+
 ## Key takeaways
 
 - A block is `block_type "label1" "label2" { ... }`, and type plus labels form the block's unique address inside a module.
 - Terraform defines twelve classic block types, and Terraform 1.10 adds the `ephemeral` block for values that must never be stored in state.
 - Arguments are set by you, nested subblocks group repeated child settings, and computed attributes are read-only values supplied by Azure through the provider.
-- File and block order carry no execution meaning, because Terraform derives execution order from references in the dependency graph.
+- File and block order carry no execution meaning, because Terraform derives execution order from references in the dependency graph via a topological sort in $O(|V| + |E|)$ time.
 - The standard file split is `versions.tf`, `providers.tf`, `variables.tf`, `locals.tf`, `main.tf`, and `outputs.tf`, kept clean with `terraform fmt`.
 - A `resource` block owns an Azure object's lifecycle, while a `data` block only reads an existing object and fails the plan when a singular lookup finds nothing.
 - Every Azure ID follows `/subscriptions/{id}/resourceGroups/{rg}/providers/{namespace}/{type}/{name}`, and almost every `azurerm` resource demands an explicit, convention-shaped `name` plus `tags`.
@@ -418,5 +462,12 @@ Which of these four blocks is rejected for having the wrong number of labels: `t
 > **Answer:** `terraform "core" { ... }` and `resource "azurerm_subnet" { ... }` are rejected.
 >
 > **Why:** A `terraform` block takes no labels, and a `resource` block requires two labels: the provider type name and your local name. `provider` takes one local provider name and `variable` takes one variable name, so those two are valid.
+
+## References
+
+1. A. B. Kahn (1962). *Topological Sorting of Large Networks.* Communications of the ACM, 5(11), 558–562. https://doi.org/10.1145/368996.369025
+2. R. Shambaugh, A. Weiss, and A. Guha (2016). *Rehearsal: A Configuration Verification Tool for Puppet.* ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI 2016). https://doi.org/10.1145/2908080.2908083
+3. A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020). *Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2020). https://doi.org/10.1145/3377811.3380409
+4. S. Dalla Palma, D. Di Nucci, F. Palomba, and D. A. Tamburri (2021). *Within-Project Defect Prediction of Infrastructure-as-Code Using Product and Process Metrics.* IEEE Transactions on Software Engineering. https://doi.org/10.1109/TSE.2021.3051492
 
 **Next chapter:** You will learn how values enter those blocks in the first place in [[DevOps/Terraform/02_HCL_Language/02_Variables_Types_Locals_And_Outputs|Variables, types, locals, and outputs]], where typed inputs, defaults, validation, and the exact precedence ladder turn raw configuration into a governed module contract.

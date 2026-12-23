@@ -1,20 +1,53 @@
 ---
 tags: [terraform, azure, aks, kubernetes, acr, workload-identity, devops, learning]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 5 and Ch. 11, pp. 314-335"
   - "Robert Hafner, Terraform in Depth, Ch. 10"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 7"
+  - "Burns, Grant, Oppenheimer, Brewer, and Wilkes (2016), Borg, Omega, and Kubernetes, Communications of the ACM 59(5) — DOI: https://doi.org/10.1145/2890784"
+  - "Beetz and Harrer (2021), GitOps: The Evolution of DevOps?, IEEE Software — DOI: https://doi.org/10.1109/MS.2021.3119106"
+  - "Rose, Borchert, Mitchell, and Connelly (2020), Zero Trust Architecture (NIST SP 800-207) — DOI: https://doi.org/10.6028/NIST.SP.800-207"
+  - "Rahman, Parnin, and Williams (2019), The Seven Sins: Security Smells in Infrastructure as Code Scripts, IEEE/ACM ICSE 2019 — DOI: https://doi.org/10.1109/ICSE.2019.00033"
 ---
 
 # 19. Azure Kubernetes Service (AKS) with Terraform
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 5 — Azure Workloads and Compute|Azure workloads and compute]] · Prev: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/02_Azure_VMs_VMSS_Packer_And_Provisioners|Azure VMs, VMSS, Packer, and provisioners]] · Next: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/04_Azure_Serverless_App_Service_And_Zero_Downtime|Azure serverless, App Service, and zero downtime]]
 
+> [!abstract] Abstract
+> Azure Kubernetes Service separates a managed control plane from customer-owned node pools, network integration, identities, and registry access, which makes the division of responsibility between Terraform and Kubernetes tooling an architectural decision rather than a tooling preference. This note formalizes the control-plane reconciliation loop, registry authorization, identity federation, secret delivery through the CSI driver, and the two-root layering pattern that resolves plan-time cluster reachability [1]. Foundational orchestration research describes Kubernetes as a declarative reconciler that continuously drives observed state toward desired state, while GitOps studies extend that reconciliation model to the delivery pipeline [1][2]. The thesis is that Terraform owns the cluster and its Azure identity wiring, while Helm, kubectl, or Argo CD own application deployments inside the cluster.
+
 **In one sentence:** Terraform provisions the AKS cluster, its node pools, its registry, and its cloud identity glue in one root, and a second root then reads that cluster through a data source to configure only the Kubernetes-side bindings your workloads need.
 
-If you remember only one thing: Terraform owns the cluster and the Azure identity wiring, while Helm, kubectl, or Argo CD own application deployments inside the cluster.
+**Thesis.** Terraform owns the cluster and the Azure identity wiring, while Helm, kubectl, or Argo CD own application deployments inside the cluster.
+
+Figure 1 shows the AKS control-plane reconciliation and identity wiring.
+
+```mermaid
+flowchart TD
+    Desired["Desired spec: Terraform root one + Git manifests"]
+    API["AKS API server (managed control plane)"]
+    Reconcile["Controllers reconcile observed to desired state"]
+    Pools["Node pools: systempool + workloadpool (zones 1-3)"]
+    Pods["Pods scheduled with tolerations and labels"]
+    ACR["Azure Container Registry (Premium, zone redundant)"]
+    OIDC["OIDC issuer + federated identity credential"]
+    Entra["Microsoft Entra ID"]
+    KV["Azure Key Vault"]
+    Desired --> API
+    API --> Reconcile
+    Reconcile --> Pools
+    Pools --> Pods
+    ACR -->|"kubelet identity pulls with AcrPull"| Pools
+    Pods -->|"projected service-account token"| OIDC
+    OIDC --> Entra
+    Entra -->|"managed identity token"| Pods
+    Pods -->|"CSI driver fetches secrets"| KV
+```
+
+*Figure 1: AKS control-plane reconciliation and Azure identity wiring. Terraform declares the cluster, node pools, registry, and federation objects; the managed control plane then reconciles pods, while kubelet and workload identities authorize image pulls and secret reads [1].*
 
 > [!info] New to Kubernetes?
 > Think of AKS as a managed hotel for containers. Azure runs the control plane desk, the elevators, and the building systems, while node pools are the floors that hold your containers, called pods. You still decide how many floors to rent, which guests may enter, and how your own furniture is arranged in each room.
@@ -23,9 +56,21 @@ If you remember only one thing: Terraform owns the cluster and the Azure identit
 
 Azure Kubernetes Service (AKS) is a managed Kubernetes control plane running on Azure virtual machines organized into node pools. Azure operates the API server, scheduler, and etcd-backed control components, and you declare the node pools, networking, identities, and registry access that surround them. Mastering Terraform Ch. 11 follows the same autonomous-vehicle platform from the previous note, now hosted as container images instead of baked VM images.
 
+Burns et al. [1] describe the lineage from Borg and Omega to Kubernetes as a control loop in which a central API stores declarative desired state and independent controllers continuously reconcile observed state toward it:
+
+$$S_{t+1} = R(S_t, D), \qquad S^{*} = R(S^{*}, D)$$
+
+where $S_t$ is the observed cluster state at step $t$, $D$ is the declared desired specification, $R$ is the reconciliation operator composed from scheduler and controller loops, and $S^{*}$ is the converged state where observed and desired state agree. This loop is why Terraform should declare the platform and workload manifests declare application intent, rather than either tool scripting imperative steps against the other.
+
 Three facts shape every Terraform decision in this note. First, deployment order flips compared with virtual machines, because Terraform creates the empty cluster before any container image runs in it. Second, AKS creates a second resource group for its internal resources, so you must name that group deliberately. Third, pod networking and identity need explicit Azure wiring, because a pod is not a VM with a managed identity attached.
 
 The book chooses the Kubenet overlay network for its worked examples. Kubenet gives pods their own overlay network, so pod-to-pod security needs Kubernetes NetworkPolicies, because network security groups only govern the node network. Azure CNI instead assigns pods addresses from the virtual network, which changes your subnet sizing and your IP planning, so choose the mode before you size subnets.
+
+Subnet capacity under Azure CNI must cover nodes, pods, and Azure's reserved addresses:
+
+$$|H(p)| = 2^{32-p} - 5 \ \ge\ N_{\text{nodes}} + P_{\text{pods}} + N_{\text{reserve}}$$
+
+where $p$ is the subnet prefix length, $|H(p)|$ is the usable address count, $N_{\text{nodes}}$ is the maximum node count, $P_{\text{pods}}$ is the maximum concurrent pod count that receives VNet addresses, and $N_{\text{reserve}}$ covers temporary upgrade surge nodes and platform addresses. This inequality is the reason a `/24` chosen for a "250 pod" cluster fails once node addresses and surge capacity are counted.
 
 Subnets follow infrastructure boundaries in AKS, not application boundaries. One subnet for all node pools is the simplest start, but it limits scale and isolation as workloads grow. Segment subnets per node pool or workload class when isolation matters, and size them for the node and pod growth you actually expect.
 
@@ -70,6 +115,8 @@ Mastering Ch. 11 deliberately uses `count` for these assignments and says the dr
 **Bad:** You enable the ACR admin account, store its password in pipeline secrets, and share it between developers, CI, and the cluster.
 
 **Good:** You disable the admin account, grant `AcrPush` to the CI identity, grant `AcrPull` to the kubelet identity, and let Entra ID authorize every push and pull.
+
+This role-based pattern directly counters two of the security smells cataloged by Rahman et al. [4]: hard-coded credentials and overly permissive access. A disabled admin account removes the shared long-lived secret entirely, and scoped `AcrPush` and `AcrPull` assignments enforce least privilege per principal.
 
 > [!question]- Think first: `azurerm_container_registry` fails validation with a name containing dashes. How does the chapter's expression build a valid name, and why does the registry disable the admin account?
 > **Solution:** ACR names must be globally unique and alphanumeric only, so `replace("acr${var.application_name}${var.environment_name}", "-", "")` strips dashes; add a random suffix if the compact name is taken. `admin_enabled = false` forces Entra ID role assignments (`AcrPush` for CI, `AcrPull` for the kubelet identity) instead of a shared admin password.
@@ -166,11 +213,26 @@ For ingress, remember the Azure difference from Mastering Ch. 8. On AWS, the NGI
 
 AKS confuses beginners because the word identity appears three times with three unrelated meanings. Mastering Ch. 11 separates them cleanly, and you should too, because each identity receives different role assignments and fails in a different way when it is missing.
 
+*Table 1: The three AKS identities and their role assignments.*
+
 | Identity | Where it attaches | Role you grant | Symptom when missing |
 |---|---|---|---|
 | Control plane identity | The `identity` block on the cluster | `Managed Identity Operator` on the resource group | AKS cannot provision load balancers or manage internal resources |
 | Kubelet identity | The `kubelet_identity` block on the cluster | `AcrPull` on the container registry | Nodes start, but image pulls fail with authorization errors |
 | Workload identity | A federated credential bound to a pod service account | The workload's own roles, such as Key Vault access | Pods run, but API calls to Azure fail authentication |
+
+Figure 2 separates the three AKS identities and their Azure scopes.
+
+```mermaid
+flowchart LR
+    CP["Control plane identity"] -->|"Managed Identity Operator on RG"| RG["Cluster resource group"]
+    Kubelet["Kubelet identity"] -->|"AcrPull on ACR"| ACR["Container registry"]
+    SA["Kubernetes service account (annotated with client ID)"] -->|"projected OIDC token"| Fed["Federated identity credential subject match"]
+    Fed --> WI["Workload identity (user-assigned)"]
+    WI -->|"Key Vault Secrets User"| KV["Key Vault"]
+```
+
+*Figure 2: Separation of the three AKS identities. Control-plane, kubelet, and workload identities authenticate different actors to different Azure scopes, each with its own role assignment and failure symptom.*
 
 ### Identity one: the control plane identity
 
@@ -249,6 +311,12 @@ resource "azurerm_federated_identity_credential" "main" {
 ```
 
 Read the subject as an exact address. The string `system:serviceaccount:<namespace>:<service-account>` must match the Kubernetes service account that presents the token, character for character. A renamed namespace or service account silently breaks federation until the credential subject and the pod wiring agree again.
+
+Token exchange succeeds only when every predicate holds simultaneously:
+
+$$\text{valid} \iff \mathrm{iss}(t) = I_{\text{oidc}} \;\wedge\; \mathrm{sub}(t) = \text{system:serviceaccount:}ns:sa \;\wedge\; \mathrm{aud}(t) = \text{api://AzureADTokenExchange}$$
+
+where $t$ is the projected service-account token, $\mathrm{iss}(t)$ is its issuer claim that must equal the cluster's `oidc_issuer_url` $I_{\text{oidc}}$, $\mathrm{sub}(t)$ is the subject claim that must equal the exact namespace-and-service-account string, and $\mathrm{aud}(t)$ is the audience claim. This exact-match predicate is the identity-centric, credential-free access model that Zero Trust Architecture prescribes for service-to-service authentication [3].
 
 Complete the pod side in the Kubernetes root, where two small annotations and labels finish the circuit. The service account carries the managed identity's client ID, and the pod template opts into workload identity and names that service account.
 
@@ -337,6 +405,8 @@ You avoid storing the secret value in etcd as a hand-written Kubernetes Secret, 
 
 One Terraform root cannot cleanly do both halves of this design. The `kubernetes` and `helm` providers need a reachable cluster at plan time, but the cluster does not exist until the `azurerm` root applies. Mastering Ch. 11 solves the deadlock with two roots and a data source bridge, and the same shape serves multi-provider designs in Brikman Ch. 7.
 
+Figure 3 diagrams the two-root AKS layering.
+
 ```mermaid
 flowchart LR
     A["Root 1: azurerm infrastructure"] --> B["ACR, AKS, identities, VNet"]
@@ -347,6 +417,8 @@ flowchart LR
     E --> G["Pods use workload identity"]
     F --> G
 ```
+
+*Figure 3: Two-root AKS layering. Root one provisions Azure infrastructure and completes apply; root two reads the live cluster through a data source and manages only cloud-coupled in-cluster bindings.*
 
 Root one owns Azure resources and applies first. Root two contains no `azurerm` resources at all, only data sources that read root one's outputs by name, so it can plan against a cluster that already exists. Brikman Ch. 7 frames this as composing different providers at the root, where `azurerm` provisions the platform and `kubernetes` or `helm` configures what runs on it.
 
@@ -370,6 +442,8 @@ The data source must use the real cluster name and resource group, normally pass
 
 Mastering Ch. 5 and Ch. 11 use the `kubernetes` provider for cloud-coupled glue, while Hafner Ch. 10 warns that managing workloads on Kubernetes with Terraform stacks an abstraction on an abstraction. Both positions are correct at different layers, and the two-root design is where they meet.
 
+*Table 2: Ownership boundaries across the AKS delivery stack.*
+
 | Layer | Owner | Examples |
 |---|---|---|
 | Cloud infrastructure | Terraform `azurerm` root | VNet, ACR, AKS cluster, node pools, managed identities, RBAC |
@@ -378,6 +452,8 @@ Mastering Ch. 5 and Ch. 11 use the `kubernetes` provider for cloud-coupled glue,
 | Image lifecycle | CI pipeline | Build, tag by version, push to ACR with `AcrPush`, then reference the version as a variable |
 
 Apply the boundary test whenever you reach for a `kubernetes_*` resource. If the resource exists to bind the cluster to Azure identity, networking, or secret storage, Terraform belongs there. If the resource describes your application workload, give it to Helm, kubectl, or Argo CD, where the YAML ecosystem, templating, and progressive delivery tooling already live.
+
+Beetz and Harrer [2] describe GitOps as declarative desired state held in version control with automated reconciliation, which is exactly the mechanism Argo CD applies at the application layer of this boundary. Keeping cluster infrastructure in Terraform while application manifests reconcile through a GitOps controller preserves a single source of truth per layer without forcing one tool to model both layers.
 
 **Bad:** You model every Deployment, Service, and Ingress in HCL across both roots, then debug a rollout through Terraform state, Kubernetes controllers, and Helm values at once.
 
@@ -450,5 +526,12 @@ You deploy a pod that reads `db-admin-password` from Key Vault. Explain why the 
 
 > [!success]- Show solution
 > `SecretProviderClass` declares only object names and identity wiring, never secret values, so Terraform state contains references only. The `key_vault_secrets_provider` add-on on the cluster (with `secret_rotation_enabled = true`) plus the Secrets Store CSI driver fetch current values at mount time using workload identity, which needs `Key Vault Secrets User`.
+
+## References
+
+1. B. Burns, B. Grant, D. Oppenheimer, E. Brewer, and J. Wilkes (2016). *Borg, Omega, and Kubernetes.* Communications of the ACM, 59(5), 50–57. DOI: https://doi.org/10.1145/2890784
+2. F. Beetz and S. Harrer (2021). *GitOps: The Evolution of DevOps?* IEEE Software. DOI: https://doi.org/10.1109/MS.2021.3119106
+3. S. Rose, O. Borchert, S. Mitchell, and S. Connelly (2020). *Zero Trust Architecture (NIST Special Publication 800-207).* National Institute of Standards and Technology. DOI: https://doi.org/10.6028/NIST.SP.800-207
+4. A. Rahman, C. Parnin, and L. Williams (2019). *The Seven Sins: Security Smells in Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2019). DOI: https://doi.org/10.1109/ICSE.2019.00033
 
 **Next chapter:** [[DevOps/Terraform/05_Azure_Workloads_And_Compute/04_Azure_Serverless_App_Service_And_Zero_Downtime|Azure serverless, App Service, and zero downtime]] flips the deployment order once more, then gives you the safe-change patterns that keep live systems serving traffic while they change.

@@ -1,21 +1,48 @@
 ---
 tags: [terraform, azure, iac, devops, learning, architecture, stacks, design-forces, cohesion, coupling]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Kief Morris, Infrastructure as Code, Ch. 5 (design principles and forces), Ch. 6-7 (components and stack patterns), Ch. 8 (configuring stack instances), Ch. 9 (integrating stacks), Ch. 12 (environments)"
   - "Robert Glenn, Terraform at Scale, Ch. 6 (optimizing state) and Ch. 8 (evolving projects and signals for change)"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 3 and Ch. 8 (state isolation and production-grade modules)"
   - "Mark Tinderholt, Mastering Terraform, Ch. 17 (managing production environments)"
+  - "Dalla Palma et al. (2021), Within-Project Defect Prediction of Infrastructure-as-Code Using Product and Process Metrics, IEEE TSE — DOI: https://doi.org/10.1109/TSE.2021.3051492"
+  - "Guerriero et al. (2019), Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry, IEEE ICSME 2019 — DOI: https://doi.org/10.1109/ICSME.2019.00092"
+  - "Beetz and Harrer (2021), GitOps: The Evolution of DevOps?, IEEE Software — DOI: https://doi.org/10.1109/MS.2021.3119106"
+  - "Rahman, Mahdavi-Hezaveh, and Williams (2019), A Systematic Mapping Study of Infrastructure as Code Research, Information and Software Technology — https://arxiv.org/abs/1807.04872"
 ---
 
 # 16. IaC stack architecture and design forces
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 4 — Modules and Architecture|Modules and architecture]] · Prev: [[DevOps/Terraform/04_Modules_And_Architecture/02_Multi_Provider_Multi_Subscription_And_Multi_Region|Multi-provider, multi-subscription, and multi-region]] · Next: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/01_Azure_Networking_And_Security_Patterns|Azure networking and security patterns]]
 
+> [!abstract] Abstract
+> A Terraform stack boundary is an architectural decision about what changes together, fails together, and is owned by whom, and mis-sized boundaries degrade delivery metrics as surely as defective resource code. This note systematizes Morris's design forces, dependency-injection contracts, stack sizing patterns, and Glenn's split-or-merge signals into a decision framework for Terraform root modules and their Azure bulkheads [1]. Empirical IaC research and industrial surveys confirm that complexity, coupling, and cross-team coordination are among the strongest predictors of maintainability problems and operational friction [1][2]. The thesis is that boundaries should be derived from change cohesion, explicit interfaces, and measured signals — never from folder aesthetics or resource counts alone.
+
 **In one sentence:** A stack boundary is a decision about what changes together, fails together, and is owned by whom, so you size each Terraform root by its design forces rather than by how much code you managed to write in one folder.
 
-If you remember only one thing: when unrelated workloads share one state, every change deploys everything, tests everything, and risks everything — split along cohesion of change and ownership until each state is small enough to plan, review, and roll back with confidence.
+**Thesis.** When unrelated workloads share one state, every change deploys everything, tests everything, and risks everything — split along cohesion of change and ownership until each state is small enough to plan, review, and roll back with confidence.
+
+Figure 1 diagrams the anatomy of a stack boundary.
+
+```mermaid
+flowchart TD
+    Forces["Design forces (source, delivery, runtime, cross-stage)"]
+    Cohesion["Cohesion: elements that change together"]
+    Coupling["Coupling: interfaces that isolate change"]
+    Boundary["Stack boundary: one root, one state, one pipeline"]
+    Contract["Explicit contracts: outputs, variables, registries"]
+    Bulkhead["Azure bulkheads: resource group (lifecycle) and subscription (trust)"]
+    Forces --> Cohesion
+    Forces --> Coupling
+    Cohesion --> Boundary
+    Coupling --> Contract
+    Boundary --> Bulkhead
+    Contract --> Boundary
+```
+
+*Figure 1: Stack boundary anatomy. Design forces push simultaneously on change cohesion and inter-component coupling; the resulting stack boundary is materialized as a root module, a state boundary, an explicit contract surface, and Azure resource-group or subscription bulkheads.*
 
 > [!info] New to stacks?
 > Morris uses stack for any separately deployable unit of infrastructure code plus its running instances. In Terraform terms, picture one root module, one backend key, one state file, and one deployment pipeline. That bundle is your stack, whatever folder name you give it.
@@ -28,9 +55,17 @@ Start with two diagnostic questions before you draw any boxes. Morris argues tha
 
 **Coupling** asks how much a change in one component forces a change in another. Tightly coupled components change together by necessity, so a networking tweak routinely requires a workload change. Loosely coupled components communicate through a declared interface, so most changes stay local.
 
-Splitting a low-cohesion monolith creates coupling risk, and that is not an argument against splitting. It is an argument for explicit interfaces, which are the subject of Section 3. Separation without contracts just moves the pain from the plan to the integration meeting.
+Commit history turns cohesion into a measurable quantity. For two configuration elements $a$ and $b$, define the co-change similarity:
+
+$$J(a,b) = \frac{|H(a) \cap H(b)|}{|H(a) \cup H(b)|}$$
+
+where $H(a)$ is the set of version-control commits that modified element $a$, $H(b)$ is the commit set for $b$, and $J(a,b) \in [0,1]$ is the Jaccard similarity of the two histories. Pairs with high $J$ belong inside one stack; pairs near zero with heavy traffic are coupling candidates that need an explicit interface.
+
+Splitting a low-cohesion monolith creates coupling risk, and that is not an argument against splitting. It is an argument for explicit interfaces, which are the subject of Section 3. Separation without contracts just moves the pain from the plan to the integration meeting. Guerriero et al. [2] report from industry practice that testability and maintainability are the dominant support challenges in IaC estates, which is why interface quality and change cohesion deserve explicit analysis rather than intuition.
 
 Morris also imports Daniel Terhorst-North's **CUPID** properties as assessment lenses rather than rules. Use them when you review a proposed boundary.
+
+*Table 1: CUPID properties as boundary assessment questions.*
 
 | CUPID property | Question you ask of a stack or module |
 |---|---|
@@ -76,6 +111,8 @@ Cross-stage forces apply at every step of the lifecycle. **Cognitive size** is t
 > [!warning] Production trap
 > Do not draw a stack boundary and declare it secure. A folder boundary is a change-management boundary. A subscription boundary with a distinct identity is a security boundary. Confusing the two leaves your monitoring and state storage reachable from the very workload identity an attacker just stole.
 
+Figure 2 shows the four design-force families converging on one boundary decision.
+
 ```mermaid
 flowchart TD
     A["Source forces<br/>Ownership, working sets, delivery scope"] --> E["Stack boundary decision"]
@@ -84,6 +121,8 @@ flowchart TD
     D["Cross-stage forces<br/>Cognitive size, change scope, org structure, security"] --> E
     E --> F["One root, one state, one pipeline per stack"]
 ```
+
+*Figure 2: The four design-force families converging on one stack boundary decision. Every family constrains the same boundary, so optimizing a single force in isolation transfers cost to the others.*
 
 ## 3. Providers, consumers, and dependency injection
 
@@ -134,6 +173,8 @@ resource "azurerm_kubernetes_cluster" "main" {
 
 Morris Chapter 7 catalogs sizing patterns by motivation, applicability, consequences, and implementation. Translate every row into Azure with two nouns: a **resource group** is your per-environment, per-component bulkhead for lifecycle and RBAC, and a **subscription** is your trust, billing, and policy bulkhead. One state per stack instance then maps naturally to one backend key per resource-group set.
 
+Figure 3 contrasts healthy stack sizing patterns with their decay paths.
+
 ```mermaid
 flowchart LR
     A["Full System Stack"] --> B["Monolithic Stack (anti-pattern)"]
@@ -144,6 +185,10 @@ flowchart LR
     G["Reusable Stack (one codebase, many instances)"] --> D
     H["Snowflakes as Code (anti-pattern)"] -.->|drift| B
 ```
+
+*Figure 3: Stack sizing patterns and their decay paths. Healthy patterns decompose toward single-service and micro stacks, while monolithic accretion and copied snowflake projects form the two named anti-pattern attractors.*
+
+*Table 2: Stack sizing patterns, applicability, and watch-outs.*
 
 | Pattern | Shape | Use when | Cost and watch-out |
 |---|---|---|---|
@@ -188,6 +233,8 @@ Treat subscription choice as the security force made physical. Production data w
 ## 5. Configuring stack instances without snowflakes
 
 A Reusable Stack stands or falls on how instances differ. Morris Chapter 8 insists that parameters create unique identity per instance — names, tags, and IDs that never collide — and that parameters stay few, obvious, and typed, because every parameter is interface surface your consumers must learn.
+
+*Table 3: Instance configuration patterns, Terraform mechanisms, and trade-offs.*
 
 | Pattern | Terraform and Azure mechanism | Trade-off |
 |---|---|---|
@@ -238,6 +285,8 @@ Adopt a registry when instance count and team count make file sprawl the bottlen
 
 Stacks cannot be islands, so Morris Chapter 9 catalogs three discovery patterns for finding a provider's resources from a consumer. The choice trades coupling, tool lock-in, and auditability, and it deserves the same deliberation as the boundary itself.
 
+*Table 4: Cross-stack discovery patterns and their trade-offs.*
+
 | Pattern | Mechanism | Strength | Weakness |
 |---|---|---|---|
 | Resource Matching | Query Azure by name, tag, or label convention with data sources | No cross-stack tooling coupling; works across tools and teams | Brittle: renames and retags break consumers implicitly |
@@ -277,6 +326,8 @@ Morris describes implementation escalators you should climb deliberately. Discov
 
 From there, discovery can move into a deployment script for flexibility at the cost of declarative clarity, or terminate in a **composition** — a top-level wiring definition that assembles stacks like components, which is the declarative endpoint Terragrunt and Terraform Stacks both chase.
 
+Beetz and Harrer [3] formalize GitOps as declarative desired state stored in a versioned source of truth with automated reconciliation. The discovery patterns above are the plumbing that makes such reconciliation tractable: when every cross-stack dependency is a published contract in version control, a reconciler can converge the estate without hidden imperative glue.
+
 > [!tip] Expert corner
 > Prefer data-source lookups, then input variables injected by a wrapper, then remote state, in that order where you can. Each step rightward trades a little explicitness for a little convenience, and the estate eventually pays for the convenience during an incident.
 
@@ -288,7 +339,13 @@ Robert Glenn's *Terraform at Scale* Chapters 6 and 8 give you the operating dash
 
 Measurable signals are easy to track and should be tracked before they hurt. **Lines of code** across `.tf` and `.tfvars` files mean little alone but reveal sprawl when paired with resource count. **Number of resources** in state exposes growth and hints at emergent domains hiding inside one root. **Number of child modules at the root**, combined with activity skew, exposes incongruent lifecycles: one hot child and several inert ones rarely belong in one deployment unit.
 
-**Frequency of lock delays** and their **aggregate duration** measure contention directly, because every apply locks the state and every waiter pays. Glenn gives no megabyte or resource-count threshold, deliberately: size a state by plan duration, lock delay, and blast radius, never by file size. **Number of distinct operating teams** is his brightest red line. More than one team operating a project forces a decision — split the project, consolidate responsibility, or merge the teams — and drifting without deciding is the worst option.
+**Frequency of lock delays** and their **aggregate duration** measure contention directly, because every apply locks the state and every waiter pays. Lock contention follows the queueing relationship:
+
+$$W_q = \frac{\rho\,\mu^{-1}}{1 - \rho}, \qquad \rho = \frac{\lambda}{\mu}$$
+
+where $W_q$ is the mean time a change waits for the state lock, $\lambda$ is the arrival rate of change requests, $\mu$ is the service rate at which applies release the lock, and $\rho < 1$ is the lock utilization. As $\rho$ approaches one, wait time grows nonlinearly, which explains why one extra team on a busy stack degrades delivery disproportionately.
+
+Glenn gives no megabyte or resource-count threshold, deliberately: size a state by plan duration, lock delay, and blast radius, never by file size. **Number of distinct operating teams** is his brightest red line. More than one team operating a project forces a decision — split the project, consolidate responsibility, or merge the teams — and drifting without deciding is the worst option.
 
 ### Evident signals
 
@@ -308,6 +365,8 @@ Add the **material cost per update**, including labor, compute, and subscription
 Glenn's state pathologies complete the picture. A state can be locked by an orphaned run, broken by a partial failure, gridlocked by a protected resource whose sibling failed, bloated by thousands of unchanged resources checked on every plan, or simply fragmented across too many states tracked in a spreadsheet after over-splitting by resource type. Balanced states, environment alignment through versioned modules and variables rather than copied code, and prompt cleanup of unused states are his standing recommendations.
 
 Plan time deserves your first instrumentation. Brikman's warning recurs across both books: if plan and apply take twenty minutes, the boundary is wrong, because nobody reviews a thousand-line plan carefully and everybody batches changes to avoid paying the wait twice.
+
+Dalla Palma et al. [1] supply the empirical backing for this operational caution: process metrics such as change frequency and structural metrics such as resource counts measurably predict defect proneness in IaC projects. Rahman et al. [4] similarly identify testing, security, and defect analysis as persistent gaps in IaC research, which is why Glenn's signals deserve tracking rather than intuition.
 
 > [!warning] Production trap
 > A never-clean plan — the same phantom update on every run — poisons every signal above. Fix eternal drift first by matching the provider's canonical values or by explicitly ignoring the volatile attribute, or your split-and-merge decisions will chase a formatting bug instead of an architecture problem.
@@ -368,5 +427,12 @@ Configuration for twelve service instances now lives in twelve forked module cop
 
 > [!success]- Show solution
 > A Stack Parameter Registry — or versioned configuration files with pipeline parameters as the lighter step — so one codebase serves every instance and values live in a governed, auditable location.
+
+## References
+
+1. S. Dalla Palma, D. Di Nucci, F. Palomba, and D. A. Tamburri (2021). *Within-Project Defect Prediction of Infrastructure-as-Code Using Product and Process Metrics.* IEEE Transactions on Software Engineering. DOI: https://doi.org/10.1109/TSE.2021.3051492
+2. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). DOI: https://doi.org/10.1109/ICSME.2019.00092
+3. F. Beetz and S. Harrer (2021). *GitOps: The Evolution of DevOps?* IEEE Software. DOI: https://doi.org/10.1109/MS.2021.3119106
+4. A. Rahman, R. Mahdavi-Hezaveh, and L. Williams (2019). *A Systematic Mapping Study of Infrastructure as Code Research.* Information and Software Technology (preprint: arXiv:1807.04872). https://arxiv.org/abs/1807.04872
 
 **Next chapter:** [[DevOps/Terraform/05_Azure_Workloads_And_Compute/01_Azure_Networking_And_Security_Patterns|Azure networking and security patterns]] applies stack thinking to the hardest shared component of all — the virtual network — with hub-and-spoke peering, NSGs and ASGs, private endpoints, and the Azure Load Balancer Lego set in canonical `azurerm ~> 4.0` code.

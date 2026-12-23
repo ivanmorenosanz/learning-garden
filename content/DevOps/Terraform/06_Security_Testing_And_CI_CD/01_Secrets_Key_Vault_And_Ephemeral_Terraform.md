@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, security, secrets, key-vault, ephemeral, write-only, oidc, learning]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 6"
   - "Kief Morris, Infrastructure as Code, Ch. 8"
@@ -12,11 +12,18 @@ source:
   - "https://developer.hashicorp.com/terraform/language/values/variables#ephemeral-values"
   - "https://developer.hashicorp.com/terraform/language/resources/ephemeral/write-only"
   - "https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/key_vault"
+  - "A. Rahman, C. Parnin, and L. Williams (2019). The Seven Sins: Security Smells in Infrastructure as Code Scripts. IEEE/ACM ICSE 2019. https://doi.org/10.1109/ICSE.2019.00033"
+  - "A. Rahman and L. Williams (2021). Different Kind of Smells: Security Smells in Infrastructure as Code Scripts. IEEE Security & Privacy. https://doi.org/10.1109/MSEC.2021.3065190"
+  - "F. L. S. Vargas et al. (2026). Security-First Evaluation of Text-to-Terraform: Benchmarking LLMs and SLMs for Secure IaC Generation. SBSeg / arXiv:2608.02672. https://doi.org/10.48550/arXiv.2608.02672"
+  - "R. Ward and B. Beyer (2014). BeyondCorp: A New Approach to Enterprise Security. ;login: The USENIX Magazine, 39(6), 6–11. https://www.usenix.org/system/files/login/articles/login_dec14_02_ward.pdf"
 ---
 
 # 21. Secrets, Key Vault, and ephemeral Terraform
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 6 — Security, Testing and CI/CD|Security, testing, and CI/CD]] · Prev: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/04_Azure_Serverless_App_Service_And_Zero_Downtime|Azure serverless, App Service, and zero downtime]] · Next: [[DevOps/Terraform/06_Security_Testing_And_CI_CD/02_Static_Analysis_Native_Tests_And_Terratest|Static analysis, native tests, and Terratest]]
+
+> [!abstract] Abstract
+> Terraform serializes every resolved input, data-source read, and computed attribute into state and plan artifacts, so credential hygiene is an architectural property rather than a display setting. Empirical studies of production infrastructure code identify hard-coded secrets as one of the Seven Sins of IaC security smells, a defect class whose blast radius propagates from a single repository into every environment that consumes its state [1], [2]. This chapter formalizes the secret exposure surface of Terraform runs and orders defenses from credential elimination through runtime injection to Terraform 1.10 ephemeral values and 1.11 write-only arguments. The central thesis is that identity-centric federation and non-persistent secret channels reduce the exposure surface to zero, whereas `sensitive = true` masks only terminal output [3], [4].
 
 **In one sentence:** Classic Terraform writes every input, data source read, and resource attribute into state and plan files in plaintext, so real secret safety means eliminating long-lived keys with OIDC, injecting runtime secrets outside Terraform, or using Terraform 1.10 ephemeral values and 1.11 write-only arguments.
 
@@ -25,9 +32,22 @@ If you remember only one thing: `sensitive = true` only hides values in your ter
 > [!info] New to Terraform secrets?
 > Think of `terraform.tfstate` as a sealed shipping manifest rather than a locked safe. If you pack a spare house key inside a box and write the key's tooth pattern on the manifest, covering the box in black marker (`sensitive = true`) still leaves the pattern printed in plain sight for anyone who reads the manifest.
 
+```mermaid
+flowchart LR
+    S["Secret requirement<br/>(DB password, API token, TLS key)"] --> T1["Tier 1: Eliminate<br/>(OIDC federation + Managed Identity)"]
+    T1 --> T2["Tier 2: Runtime injection<br/>(AKS CSI + App Service references)"]
+    T2 --> T3["Tier 3: Non-persistent Terraform<br/>(ephemeral values + write-only *_wo)"]
+    T3 --> T4["Tier 4: Encrypted fallback<br/>(Key Vault data source, SOPS, env vars)"]
+    T4 --> A["Persisted artifacts<br/>(terraform.tfstate, .tfplan, logs)"]
+```
+
+*Figure 1: Four-tier secret defense hierarchy ordered from credential elimination to encrypted fallback; only the upper tiers keep secret material out of persisted Terraform artifacts.*
+
 ## 1. Brikman's three classes of secrets
 
-Before you pick a tool, classify the secret you are protecting. Brikman Ch. 6 divides every secret in an infrastructure estate into three distinct classes, and using the wrong storage mechanism for any class causes severe damage.
+Before selecting a storage mechanism, every secret in an infrastructure estate must be classified by its owner and reversibility requirement. Brikman Ch. 6 divides secrets into three distinct classes, and assigning a secret to the wrong class produces either operational leakage or application-layer damage. Empirical analyses of real infrastructure scripts show that hard-coded credentials recur across repositories and are frequently amplified by insecure defaults in shared modules [1], [2].
+
+*Table 1: Three secret classes, their protection requirements, and the corresponding Azure and Terraform mechanisms.*
 
 | Secret class | Examples | Required protection | Azure and Terraform fit |
 |---|---|---|---|
@@ -35,16 +55,18 @@ Before you pick a tool, classify the secret you are protecting. Brikman Ch. 6 di
 | **Customer secrets** | End-user passwords, personally identifiable information (PII), protected health data | One-way salted cryptographic hashing (bcrypt or Argon2) in application databases | Handled by application code or Microsoft Entra External ID, never stored in Terraform |
 | **Personal secrets** | Developer SSH keys, GPG signing keys, personal access tokens (PATs) | Encrypted personal password or secret manager on the operator workstation | Injected via environment variables or Azure CLI sessions during sandbox work |
 
-Never hardcode any of these three classes inside `.tf` or committed `.tfvars` files. Every piece of software on a developer laptop, build agent, or Git mirror can read plaintext files in a repository, and removing a secret from Git history requires rewriting commits and rotating every leaked credential.
+Never hardcode any of these three classes inside `.tf` or committed `.tfvars` files. Every process on a developer laptop, build agent, or Git mirror can read plaintext files in a repository, and removing a secret from Git history requires rewriting commits and rotating every leaked credential. Static gates such as Checkov and Trivy are commonly used to catch these smells before merge, because a secret committed once remains exposed in every clone even after deletion [3].
 
 > [!question]- Think first: A customer-facing app stores hashed user passwords in Azure SQL, while your Terraform module manages the SQL administrator password. Which secret classes are these, and where does each belong?
 > **Solution:** Hashed end-user passwords are customer secrets, owned by application code or Entra External ID and never stored in Terraform. The SQL administrator password is an infrastructure secret kept in Key Vault or injected through ephemeral and write-only values.
 
 ## 2. The plaintext state and plan threat model
 
-Understanding why secrets leak requires separating terminal display from state persistence. Whenever Terraform creates a managed resource or reads a `data` source, the engine serializes the resulting JSON attributes into `terraform.tfstate` and into any saved plan file created by `terraform plan -out=tfplan`.
+Understanding why secrets leak requires separating terminal display from artifact persistence. Whenever Terraform creates a managed resource or reads a `data` source, the engine serializes the resulting JSON attributes into `terraform.tfstate` and into any saved plan file created by `terraform plan -out=tfplan`.
 
-That behavior catches almost every newcomer. You can pass a database password through `TF_VAR_db_password`, fetch a certificate through `data "azurerm_key_vault_secret"`, or generate a string with `random_password`, and the resulting value still lands in plaintext inside state JSON and `tfplan`.
+That behavior catches almost every newcomer. You can pass a database password through `TF_VAR_db_password`, fetch a certificate through `data "azurerm_key_vault_secret"`, or generate a string with `random_password`, and the resulting value still lands in plaintext inside state JSON and `tfplan`. Static analyses of Terraform repositories document that missing encryption and hard-coded credentials are two of the most persistent security smells precisely because pen-and-paper review cannot see into the state graph [2].
+
+Figure 2 compares legacy secret persistence paths with the ephemeral write-only path.
 
 ```mermaid
 flowchart LR
@@ -55,6 +77,16 @@ flowchart LR
     F --> G["Azure Key Vault API<br/>(secret stored remotely)"]
     F -.->|"omitted from state and plan"| H["State shows value_wo = null"]
 ```
+
+*Figure 2: Persistence paths for legacy secret arguments compared with the non-persistent path of ephemeral resources feeding write-only arguments.*
+
+Formally, the exposure surface of a secret $s$ across a Terraform run is the count of persisted artifacts that retain its plaintext value:
+
+$$
+\mathcal{E}(s) = \mathbf{1}_{\text{state}}(s) + \mathbf{1}_{\text{plan}}(s) + \mathbf{1}_{\text{log}}(s)
+$$
+
+where $\mathcal{E}(s) \in \{0,1,2,3\}$ is the artifact exposure count, $\mathbf{1}_{\text{state}}$, $\mathbf{1}_{\text{plan}}$, and $\mathbf{1}_{\text{log}}$ are indicators for plaintext presence in `terraform.tfstate`, saved `.tfplan` binaries, and CLI or CI logs. Non-persistence requires $\mathcal{E}(s) = 0$, and `sensitive = true` alters only the display behavior of logs, leaving $\mathbf{1}_{\text{state}}$ and $\mathbf{1}_{\text{plan}}$ unchanged.
 
 Marking a variable or output with `sensitive = true` does not encrypt or omit the value. Terraform sets a display flag so CLI plan and apply logs print `(sensitive value)` instead of the raw string, and the `sensitive()` and `nonsensitive()` functions simply toggle that flag while propagating sensitivity through derived expressions.
 
@@ -70,7 +102,9 @@ Marking a variable or output with `sensitive = true` does not encrypt or omit th
 
 ## 3. The four-tier secrets hierarchy
 
-To keep secrets out of Git, pipelines, and state files, organize your Azure Terraform architecture around four tiers ranked from strongest to fallback. Aim to solve a secret requirement at the highest tier that the platform supports.
+To keep secrets out of Git, pipelines, and state files, organize the Azure Terraform architecture around four tiers ranked from strongest to fallback (see Figure 1). Each secret requirement should be solved at the highest tier the platform supports, because moving down the hierarchy increases the number of persisted artifacts that can retain plaintext.
+
+Figure 3 shows the four-tier secrets hierarchy and its shrinking persistence surface.
 
 ```mermaid
 flowchart TD
@@ -81,9 +115,11 @@ flowchart TD
     T1 --> T2 --> T3 --> T4
 ```
 
+*Figure 3: The four-tier secrets hierarchy, where each tier reduces the number of persisted artifacts carrying plaintext secret material.*
+
 ### Tier 1: Eliminate secrets with OIDC and Managed Identity
 
-The best secret is a secret that never exists. Instead of storing long-lived `ARM_CLIENT_SECRET` strings inside GitHub Actions or Azure DevOps, federate your CI runner with Microsoft Entra ID using **OpenID Connect (OIDC)** as covered in [[DevOps/Terraform/01_Foundations/03_Setup_Providers_And_Azure_Auth|Theme 1, Azure authentication]].
+The best secret is a secret that never exists. Instead of storing long-lived `ARM_CLIENT_SECRET` strings inside GitHub Actions or Azure DevOps, federate your CI runner with Microsoft Entra ID using **OpenID Connect (OIDC)** as covered in [[DevOps/Terraform/01_Foundations/03_Setup_Providers_And_Azure_Auth|Theme 1, Azure authentication]]. This pattern mirrors the BeyondCorp shift from implicit perimeter trust to identity- and context-verified access, applied here to machine workloads rather than human users [4].
 
 During a pipeline run, the CI provider mints a short-lived signed JSON Web Token (JWT), and Entra ID exchanges it for an Azure access token only if the token's `sub` claim matches your repository, branch, or protected environment condition. Never configure an unconstrained federated trust without subject conditions, because authentication without scoped authorization lets any workflow on the identity provider assume your deployment role.
 
@@ -110,7 +146,7 @@ Terraform 1.10 adds three ephemeral constructs that exist solely in memory durin
 
 Terraform enforces one strict boundary called the **Golden Rule of Ephemerality**: an ephemeral value can never flow into a persisted state attribute. You may reference ephemeral values only in other ephemeral resources, `locals`, `provider` blocks, `provisioner` and `connection` blocks, child ephemeral variables or outputs, and write-only arguments (plus `ephemeralasnull()` when stripping an ephemeral value safely).
 
-Terraform 1.11 supplies the missing half: **write-only arguments**, named with a `_wo` suffix alongside a companion `_wo_version` integer. When you pass an ephemeral value into `value_wo` on `azurerm_key_vault_secret`, Terraform transmits the secret to the Azure API during `apply` and immediately discards it, recording `value_wo = null` in state and plan files.
+Terraform 1.11 supplies the missing half: **write-only arguments**, named with a `_wo` suffix alongside a companion `_wo_version` integer. When you pass an ephemeral value into `value_wo` on `azurerm_key_vault_secret`, Terraform transmits the secret to the Azure API during `apply` and immediately discards it, recording `value_wo = null` in state and plan files. Together, these constructs force $\mathcal{E}(s) = 0$ for the seeded secret because neither $\mathbf{1}_{\text{state}}$ nor $\mathbf{1}_{\text{plan}}$ can become one.
 
 Because Terraform never saves the old `value_wo` string in state, it cannot diff the secret value directly to detect rotation. Instead, you trigger an intentional secret update by incrementing `value_wo_version` from `1` to `2` whenever you want Terraform to write a fresh secret to Azure.
 
@@ -192,7 +228,9 @@ output "derived_header" {
 
 ### Tier 4: Secret managers, SOPS, and environment variables
 
-When older modules or third-party providers lack `_wo` support, fall back deliberately to Brikman Ch. 6's storage comparison. Each mechanism trades auditability and rotation ease against workflow simplicity.
+When older modules or third-party providers lack `_wo` support, fall back deliberately to Brikman Ch. 6's storage comparison. Each mechanism trades auditability and rotation ease against workflow simplicity, and each retains its own artifact exposure profile shown in Table 2.
+
+*Table 2: Fallback secret storage mechanisms compared by Git hygiene, versioning, auditability, and state leak risk.*
 
 | Mechanism | Plaintext out of Git | Versioned with code | Per-secret audit and rotation | State leak risk |
 |---|---|---|---|---|
@@ -271,7 +309,9 @@ Four rules govern this configuration in production:
 
 ## 5. Securing state files and saved plans
 
-Because legacy resources, TLS private keys, and outputs can still leave sensitive material in state, treat your remote state backend and saved `.tfplan` artifacts as Tier-0 secret stores. As Brikman Ch. 6 and Hafner Ch. 6 emphasize, losing control of a state file exposes both your entire architecture inventory and any plaintext attributes inside it.
+Because legacy resources, TLS private keys, and outputs can still leave sensitive material in state, treat your remote state backend and saved `.tfplan` artifacts as Tier-0 secret stores. As Brikman Ch. 6 and Hafner Ch. 6 emphasize, losing control of a state file exposes both your entire architecture inventory and any plaintext attributes inside it. The same environmental exposure logic that motivates centralized secret stores applies to the artifacts that Terraform writes automatically [2].
+
+*Table 3: Persisted Terraform artifacts, their threat model, and required Azure controls.*
 
 | Artifact | Threat | Required Azure control |
 |---|---|---|
@@ -352,5 +392,12 @@ Why does a hardened `backend "azurerm"` set `use_azuread_auth = true`, `use_oidc
 
 > [!success]- Show solution
 > Shared access keys grant broad, non-expiring account access and leak easily through logs or shell history. Entra ID plus OIDC provides short-lived, container-scoped RBAC with an audit trail for every state read and write.
+
+## References
+
+1. A. Rahman, C. Parnin, and L. Williams (2019). *The Seven Sins: Security Smells in Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2019). https://doi.org/10.1109/ICSE.2019.00033
+2. A. Rahman and L. Williams (2021). *Different Kind of Smells: Security Smells in Infrastructure as Code Scripts.* IEEE Security & Privacy. https://doi.org/10.1109/MSEC.2021.3065190
+3. F. L. S. Vargas et al. (2026). *Security-First Evaluation of Text-to-Terraform: Benchmarking LLMs and SLMs for Secure IaC Generation.* SBSeg / arXiv:2608.02672. https://doi.org/10.48550/arXiv.2608.02672
+4. R. Ward and B. Beyer (2014). *BeyondCorp: A New Approach to Enterprise Security.* ;login: The USENIX Magazine, 39(6), 6–11. https://www.usenix.org/system/files/login/articles/login_dec14_02_ward.pdf
 
 **Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/02_Static_Analysis_Native_Tests_And_Terratest|Static analysis, native tests, and Terratest]] builds a layered verification pipeline around your hardened Azure modules, from offline linters and native `mock_provider` tests to real Go Terratest suites.

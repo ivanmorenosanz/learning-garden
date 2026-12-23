@@ -1,31 +1,49 @@
 ---
 tags: [terraform, opentofu, azure, azurerm, devops, learning, auth, providers]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 1 and Ch. 10"
   - "Robert Hafner, Terraform in Depth, Ch. 1-2"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 2 and Ch. 7"
   - "Dhanasekaran & Gowda, HashiCorp Terraform Associate (003) Exam Guide, Ch. 3"
   - "AzureRM provider documentation, version 4.x"
+  - "S. Rose, O. Borchert, S. Mitchell, and S. Connelly (2020), Zero Trust Architecture, NIST SP 800-207"
+  - "R. Ward and B. Beyer (2014), BeyondCorp: A New Approach to Enterprise Security, USENIX ;login: 39(6)"
+  - "M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019), Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry, ICSME 2019"
+  - "A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020), Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts, ICSE 2020"
 ---
 
 # 3. Setup, providers, and Azure auth
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 1 — Foundations|Foundations]] · Prev: [[DevOps/Terraform/01_Foundations/02_Terraform_Workflow_And_Architecture|2. Terraform workflow and architecture]] · Next: [[DevOps/Terraform/02_HCL_Language/01_HCL_Blocks_Resources_And_Data_Sources|4. HCL blocks, resources, and data sources]]
 
+> [!abstract] Abstract
+> Reproducible Terraform execution depends on a verifiable supply chain that pins the engine, constrains provider versions, and commits cryptographic lock hashes before any cloud call occurs. Zero trust architecture treats every request as untrusted until identity is verified and least privilege is enforced [1], an approach first demonstrated at enterprise scale by BeyondCorp's shift from network-perimeter trust to identity- and context-verified access [2]. Industry studies show that multi-tool IaC workflows increase maintenance burden unless tool versions and interfaces are controlled explicitly [3], and real-world defect taxonomies classify provider and configuration-data mismatches as recurring failures [4]. This chapter pins Terraform or OpenTofu, decodes `azurerm ~> 4.0` constraints and the lock file, dissects the provider's mandatory blocks, evaluates the four-rung Azure authentication ladder from a stored-secret concession to passwordless OIDC federation, and ends with a copy-paste first deployment.
+
 **In one sentence:** You pin Terraform or OpenTofu, pin every provider with a lock file your whole team shares, and authenticate to Azure through the strongest identity your context allows — ideally a passwordless one.
 
-If you remember only one thing: reproducibility is a discipline, not a default — pin the CLI, pin the providers, commit the lock file, and never store a long-lived Azure secret you could replace with a federated identity.
+**If you remember only one thing:** reproducibility is a discipline, not a default — pin the CLI, pin the providers, commit the lock file, and never store a long-lived Azure secret you could replace with a federated identity.
 
 > [!info] New to a provider?
 > A **provider** is the plugin that translates your HCL into calls against one API. The `azurerm` provider translates to Azure Resource Manager, the `random` provider generates values locally, and Terraform Core itself knows none of these APIs. Installing Terraform without providers gives you an engine with no translators.
+
+```mermaid
+flowchart LR
+    A["Version file (.terraform-version or .opentofu-version)"] --> B["Pinned engine (Terraform or OpenTofu)"]
+    B --> C["Provider constraint (~> 4.0) plus lock hashes"]
+    C --> D["azurerm provider plugin"]
+    E["Azure identity (CLI, managed identity, or OIDC)"] --> D
+    D --> F["Azure Resource Manager APIs"]
+```
+
+*Figure 1: The reproducible Terraform supply chain from pinned engine and locked provider to authenticated Azure API calls.*
 
 ## 1. Install and pin Terraform or OpenTofu
 
 Install Terraform 1.10 or later (or OpenTofu 1.8 or later) from the HashiCorp or OpenTofu release archives, your operating system package manager, or a version manager. Package managers are convenient until they lag the release you need, which is why serious teams pin versions explicitly.
 
-Two version managers dominate day-to-day work. **tfenv** manages Terraform versions, and **tenv** manages Terraform and OpenTofu side by side, which matters when CI validates both engines. Either tool reads a version file in your repository root so every developer and pipeline runs the same binary.
+Two version managers dominate day-to-day work. **tfenv** manages Terraform versions, and **tenv** manages Terraform and OpenTofu side by side, which matters when CI validates both engines. Either tool reads a version file in your repository root so every developer and pipeline runs the same binary, as the supply chain in Figure 1 begins.
 
 ```bash
 # Example tenv workflow: install the pinned engine for this repo
@@ -69,7 +87,7 @@ terraform {
 }
 ```
 
-`required_version` constrains the **Terraform CLI binary only**. It answers "which engine versions may run this code?" and it says nothing about provider versions, because providers are separate plugins with their own releases.
+`required_version` constrains the **Terraform CLI binary only**, answering which engine versions may run this code while saying nothing about provider versions, because providers are separate plugins with their own releases.
 
 `required_providers` constrains the **provider plugins**. Each entry binds a local name (the prefix you type, such as `azurerm`) to a source address and a version constraint, and `init` cannot even start until every required provider resolves.
 
@@ -80,7 +98,9 @@ Inside this block you also declare the backend (`backend "azurerm"` in Theme 3) 
 
 ## 3. Registry tiers: where providers come from
 
-When `init` resolves a source such as `hashicorp/azurerm`, it defaults to the public Terraform Registry at `registry.terraform.io` and downloads the newest provider matching your constraints (or the exact version your lock file already selects). That registry sorts providers into tiers you should recognize on sight.
+When `init` resolves a source such as `hashicorp/azurerm`, it defaults to the public Terraform Registry at `registry.terraform.io` and downloads the newest provider matching your constraints (or the exact version your lock file already selects). That registry sorts providers into the tiers summarized in Table 1, which you should recognize on sight.
+
+*Table 1: Terraform Registry provider tiers and their trust signals.*
 
 | Registry tier | Maintained by | Trust signal | Example posture |
 |---|---|---|---|
@@ -89,7 +109,7 @@ When `init` resolves a source such as `hashicorp/azurerm`, it defaults to the pu
 | Community | Anyone in the community | No verification; inspect source and releases yourself | Niche APIs and experimental services |
 | Archived | Nobody; marked deprecated or unmaintained | Warning — the upstream API may be gone | Migrate off before it breaks you |
 
-Treat tier as a risk input, not a verdict. Community providers power legitimate niche integrations, but you owe them extra scrutiny: read the source repository, check recent releases, and test upgrades in a sandbox before production.
+Treat tier as a risk input rather than a verdict. Community providers power legitimate niche integrations, but they demand extra scrutiny because unverified supply chains undermine reproducibility: read the source repository, check recent releases, and test upgrades in a sandbox before production.
 
 Private registries exist for exactly this governance reason. HCP Terraform and self-hosted mirrors let an organization publish vetted providers and modules internally, so teams consume approved versions instead of whatever the public registry served yesterday.
 
@@ -98,7 +118,9 @@ Private registries exist for exactly this governance reason. HCP Terraform and s
 
 ## 4. Version constraint math
 
-Constraints look friendly and bite precisely. Master the operators, then master the one operator — the pessimistic operator `~>` — because it counts segments.
+Constraints look friendly and bite precisely. Master the operators, then master the one operator — the pessimistic operator `~>` — because it counts segments, as Table 2 shows.
+
+*Table 2: Provider version constraint operators and accepted ranges.*
 
 | Constraint | Meaning | Requires at least | Rejects |
 |---|---|---|---|
@@ -108,11 +130,16 @@ Constraints look friendly and bite precisely. Master the operators, then master 
 | `~> 4.0` | Pessimistic, two segments given | 4.0.0 | 5.0.0 and above |
 | `~> 4.20.0` | Pessimistic, three segments given | 4.20.0 | 4.21.0 and above |
 
-The `~>` rule in one sentence: only the **rightmost specified segment** may increase. Count the segments you wrote, because `~> 4.0` and `~> 4.20.0` describe different promises even though both start with `~>`.
+The `~>` rule is that only the **rightmost specified segment** may increase. Formally, for a selected provider version $v$, the two most common study-track constraints denote half-open intervals:
 
-Work the examples until they are reflexes. `~> 4.0` accepts 4.20.0 and 4.99.1 but rejects 5.0.0, which is why this study track pins `azurerm ~> 4.0` for a whole major line.
+$$\begin{aligned}
+\texttt{\~> 4.0} &\;\equiv\; 4.0.0 \le v < 5.0.0 \\
+\texttt{\~> 4.20.0} &\;\equiv\; 4.20.0 \le v < 4.21.0
+\end{aligned}$$
 
-`~> 4.20.0` accepts 4.20.7 but rejects 4.21.0, freezing you to patch fixes inside one minor release. `~> 2.1` accepts 2.9.0 but rejects 3.0.0, following the same rightmost-segment rule.
+Here $v$ is the resolved provider version and $[a, b)$ denotes the set of versions at least $a$ and strictly below $b$. Work the examples until they are reflexes: `~> 4.0` accepts 4.20.0 and 4.99.1 but rejects 5.0.0, which is why this study track pins `azurerm ~> 4.0` for a whole major line.
+
+`~> 4.20.0` accepts 4.20.7 but rejects 4.21.0, freezing you to patch fixes inside one minor release, and `~> 2.1` accepts 2.9.0 but rejects 3.0.0 by the same rightmost-segment rule.
 
 **Bad:** You write `~> 4.20` expecting patch-only fixes and wake up to a minor-release behavior change in CI.
 
@@ -125,7 +152,7 @@ For `required_version`, Brikman's production guidance is to pin the minor or pat
 
 ## 5. `.terraform.lock.hcl` discipline
 
-Constraints express intent; the **dependency lock file** `.terraform.lock.hcl` records exact selected versions plus cryptographic hashes for every provider. `terraform init` creates or updates it, and you commit it to Git like source code.
+Constraints express intent, while the **dependency lock file** `.terraform.lock.hcl` records exact selected versions plus cryptographic hashes for every provider. `terraform init` creates or updates it, and you commit it to Git like source code.
 
 ```bash
 terraform init                # create or refresh .terraform.lock.hcl
@@ -134,7 +161,7 @@ terraform init -lockfile=readonly   # CI mode: fail if the lock would change
 terraform providers lock -platform=linux_amd64 -platform=darwin_arm64 -platform=windows_amd64
 ```
 
-Each command answers a different operational need. Plain `init` honors your committed lock so a teammate gets byte-identical providers. `init -upgrade` deliberately re-resolves constraints and rewrites the lock, which is how provider upgrades enter a repository — through a reviewed pull request, never by accident.
+Each command answers a different operational need. Plain `init` honors your committed lock so a teammate gets byte-identical providers, and `init -upgrade` deliberately re-resolves constraints and rewrites the lock, which is how provider upgrades enter a repository — through a reviewed pull request, never by accident. Industry evidence on IaC adoption shows that teams routinely combine multiple tools, which makes an explicit lock file the contract that keeps developer machines, CI runners, and security scanners aligned [3].
 
 `-lockfile=readonly` turns the lock into a CI gate. If a pull request would change selected provider versions, the pipeline fails instead of silently downloading something new, so unreviewed upgrades cannot slip through a green check.
 
@@ -190,9 +217,11 @@ provider "azurerm" {
 > [!warning] Production trap
 > Two 4.x renames catch upgraders from 3.x. Key Vault uses `rbac_authorization_enabled = true` instead of the old `enable_rbac_authorization`, and `azurerm_storage_container` takes `storage_account_id` instead of a storage account name. Copying 3.x snippets into a 4.x root fails on both.
 
+Rename and schema mismatches like these belong to the configuration-data category of IaC defects documented in empirical taxonomies [4], which is why a pinned provider version and a `validate` gate catch them earlier than a failed apply.
+
 ## 7. The 4-rung Azure authentication ladder
 
-Azure offers four authentication paths for Terraform, and they form a ladder from convenient to passwordless. Climb as high as your context allows, and treat every rung below the top as a temporary concession.
+Azure offers four authentication paths for Terraform, and they form the ladder in Figure 2 from convenient to passwordless. Climb as high as your context allows, and treat every rung below the top as a temporary concession, consistent with the zero trust principle that no access is implicitly trusted by network location [1].
 
 ```mermaid
 flowchart TD
@@ -200,6 +229,10 @@ flowchart TD
     B --> C["Rung 3: Managed identity - workloads on Azure"]
     C --> D["Rung 4: OIDC workload identity federation - passwordless CI"]
 ```
+
+*Figure 2: The four-rung Azure authentication ladder from interactive CLI sign-in to passwordless OIDC federation.*
+
+*Table 3: Azure authentication rungs, their storage of secrets, and their intended contexts.*
 
 | Rung | Mechanism | Where it fits | Secret stored? | Verdict |
 |---|---|---|---|---|
@@ -215,7 +248,7 @@ flowchart TD
 
 Running `az login` and then `terraform plan` works because the `azurerm` provider reuses your Azure CLI session when no better credential is configured. This is the fastest way to learn, and the correct way to iterate in a sandbox subscription.
 
-It is also a personal identity. Your own Entra account, with your own permissions, must never apply production changes from a laptop, because attribution, revocation, and off-hours access all become unmanageable.
+It is also a personal identity. Your own Entra account, with your own permissions, must never apply production changes from a laptop, because attribution, revocation, and off-hours access all become unmanageable — the very perimeter-based assumptions that BeyondCorp and zero trust architectures replace with explicit identity verification per request [1], [2].
 
 ### Rung 2: Service principal with a client secret
 
@@ -233,7 +266,23 @@ For Terraform itself, managed identity shines when the runner lives on Azure —
 
 ### Rung 4: Passwordless OIDC workload identity federation
 
-The top rung removes the secret entirely. Your CI platform (GitHub Actions, Azure DevOps, GitLab) mints a short-lived OIDC token describing the exact repository, branch, and workflow, and Entra workload identity federation exchanges that token for Azure access with `use_oidc = true`.
+The top rung removes the secret entirely, as Figure 3 shows. Your CI platform (GitHub Actions, Azure DevOps, GitLab) mints a short-lived OIDC token describing the exact repository, branch, and workflow, and Entra workload identity federation exchanges that token for Azure access with `use_oidc = true`.
+
+```mermaid
+flowchart LR
+    A["CI runner (GitHub Actions)"] -->|"mints OIDC token"| B["Entra ID workload identity federation"]
+    B -->|"verifies issuer, subject, audience"| C["Short-lived Azure access token"]
+    C --> D["azurerm provider (use_oidc = true)"]
+    D --> E["Azure Resource Manager APIs"]
+```
+
+*Figure 3: Passwordless OIDC token exchange from CI runner to Entra ID and short-lived Azure access.*
+
+The security gain is bounded in time. For a token with issuance time $t_{\text{iat}}$ and expiry time $t_{\text{exp}}$, the validity window satisfies:
+
+$$T_{\text{token}} = t_{\text{exp}} - t_{\text{iat}} \ll T_{\text{secret}}$$
+
+Here $T_{\text{token}}$ is the OIDC token lifetime (minutes), $T_{\text{secret}}$ is the lifetime of a stored service-principal secret between rotation events (days or longer), $t_{\text{iat}}$ is the token issuance timestamp, and $t_{\text{exp}}$ is its expiry timestamp. A stolen federated token therefore expires before it can be stockpiled, in contrast to a client secret whose exposure persists until an operator rotates it.
 
 ```hcl
 provider "azurerm" {
@@ -439,5 +488,12 @@ Your root creates a resource group and a storage account with `random_string`. A
 > **Answer:** Terraform forgets the prior suffix and resource IDs, generates a new random suffix, and targets a new storage account name while the existing resources become unmanaged orphans. The rebuild is not a clean replacement and leaves the original account behind.
 >
 > **Why:** State is the mapping between code addresses and real Azure IDs; losing it removes Terraform's memory of what exists, which is why production state lives in a locked remote backend.
+
+## References
+
+1. S. Rose, O. Borchert, S. Mitchell, and S. Connelly (2020). *Zero Trust Architecture (NIST Special Publication 800-207).* National Institute of Standards and Technology. https://doi.org/10.6028/NIST.SP.800-207
+2. R. Ward and B. Beyer (2014). *BeyondCorp: A New Approach to Enterprise Security.* ;login: The USENIX Magazine, 39(6), 6–11. https://www.usenix.org/system/files/login/articles/login_dec14_02_ward.pdf
+3. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). https://doi.org/10.1109/ICSME.2019.00092
+4. A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020). *Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2020). https://doi.org/10.1145/3377811.3380409
 
 **Next chapter:** [[DevOps/Terraform/02_HCL_Language/01_HCL_Blocks_Resources_And_Data_Sources|4. HCL blocks, resources, and data sources]] opens the language itself — block anatomy, resource and data-source semantics, meta-arguments, and the reference rules that turn the workflow you just ran into precise, graph-aware code.

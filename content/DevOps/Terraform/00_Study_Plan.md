@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, study-plan, learning]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - https://developer.hashicorp.com/terraform/docs
   - https://opentofu.org/docs/
@@ -14,11 +14,25 @@ source:
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Labs: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|Hands-on Azure labs]] · Exam: [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|Practice exam]]
 
-**Goal:** Go from never having run `terraform plan` to designing, testing, and shipping production-grade Azure infrastructure with Terraform or OpenTofu. You will finish with a layered, policy-checked stack in Git that you can explain and defend in an interview.
+**In one sentence:** Go from never having run `terraform plan` to designing, testing, and shipping production-grade Azure infrastructure with Terraform or OpenTofu, finishing with a layered, policy-checked stack in Git that you can explain and defend in an interview.
 
-**Time budget:** 45–90 minutes per day for 30 days, or a 25-minute busy-day sprint when life is loud. If Azure identities and networking are new to you, keep the daily order and repeat the lab rather than skipping a day.
+**If you remember only one thing:** Pin the engine and providers, commit the lock file, and never store a long-lived Azure secret you could replace with a federated identity.
 
-## Before you start
+**Time budget:** 45–90 minutes per day for 30 days, or a 25-minute busy-day sprint when time is short. If Azure identities and networking are new to you, keep the daily order and repeat the lab rather than skipping a day.
+
+## How to use this plan
+
+Each day owns one small skill, and the order is deliberate: the cold drill comes before the chapter, the chapter before the lab, and the solo pass check closes the day with notes and AI closed.
+
+1. **Run the cold drill first (5–10 min):** write the HCL or predict the plan summary before opening the chapter, using `azurerm ~> 4.0` and Terraform `1.10`–`1.12+` semantics.
+2. **Read the chapter and answer its collapsed `Think first` checkpoints (20–30 min):** commit to an answer before opening the solution or the next note.
+3. **Complete the note's lab or HCL in your sandbox (20–40 min):** run `terraform fmt`, `validate`, `plan -out`, and `apply` from the saved plan; read the plan summary before you approve.
+4. **Take the chapter's hidden-solution `Chapter exam` closed-book (10 min):** mark each answer pass or fail, not "almost", and record misses in the weak-spot log.
+5. **Clean up and schedule (5 min):** run `terraform destroy` (then `az group delete` if needed), tick today's skill, and schedule reviews for D+1, D+3, D+7, and D+16.
+
+**Busy-day sprint (25 min):** review 10 flashcards and run one cold drill. Do not skip the cleanup check if anything is still deployed.
+
+## Setup checklist
 
 Complete every item below before your first `terraform apply`. Tick a box only after you verify it in a terminal or portal, not merely because you installed something.
 
@@ -33,23 +47,13 @@ Complete every item below before your first `terraform apply`. Tick a box only a
 > [!warning] Use a dedicated sandbox subscription
 > Do not learn in a production subscription, because a single mistaken `terraform destroy` can delete real workloads. Create or request a sandbox subscription (or a tightly scoped sandbox resource group if you cannot create subscriptions), set the budget alert first, and delete each lab resource group when you finish.
 
-## How to run each day
+## Daily skill ladder
 
-Each day owns one small skill. Keep the order; the cold drill is the point of the day, not an optional extra.
-
-1. **Try the cold drill first (5–10 min):** write the HCL or predict the plan summary before opening the chapter, using `azurerm ~> 4.0` and Terraform `1.10`–`1.12+` semantics.
-2. **Read the chapter and answer its collapsed `Think first` checkpoints (20–30 min):** commit to an answer before opening the solution or the next note.
-3. **Complete the note's lab or HCL in your sandbox (20–40 min):** run `terraform fmt`, `validate`, `plan -out`, and `apply` from the saved plan; read the plan summary before you approve.
-4. **Take the chapter's hidden-solution `Chapter exam` closed-book (10 min):** mark each answer pass or fail, not "almost", and record misses in the weak-spot log.
-5. **Clean up and schedule (5 min):** run `terraform destroy` (then `az group delete` if needed), tick today's skill, and schedule reviews for D+1, D+3, D+7, and D+16.
-
-**Busy-day sprint (25 min):** review 10 flashcards and run one cold drill. Do not skip the cleanup check if anything is still deployed.
-
-## Daily skill roadmap (Days 1–30)
-
-Work the phases in order. Each row links the chapter and lab that carry the day's skill, and every solo check is binary: pass means you can do it without notes.
+Work the phases in order. Each row links the chapter and lab that carry the day's skill, and every solo pass check is binary: pass means you can do it without notes.
 
 ### Phase 1 — Foundations (Days 1–3)
+
+*Table 1: Phase 1 daily skills, drills, and solo pass checks.*
 
 | Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
 |---|---|---|---|---|
@@ -58,6 +62,8 @@ Work the phases in order. Each row links the chapter and lab that carry the day'
 | 3 | Setup, providers, and Azure auth | [[DevOps/Terraform/01_Foundations/03_Setup_Providers_And_Azure_Auth\|03 — Setup, providers, and Azure auth]] | Pin `hashicorp/azurerm` to `~> 4.0`, add `features {}`, and choose an auth rung that uses no stored client secret. | PASS if `init` locks `azurerm ~> 4.0`, `validate` passes with `features {}`, and you can compare Entra ID, managed identity, and OIDC in one line each. |
 
 ### Phase 2 — HCL Language (Days 4–9)
+
+*Table 2: Phase 2 daily skills, drills, and solo pass checks.*
 
 | Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
 |---|---|---|---|---|
@@ -70,16 +76,20 @@ Work the phases in order. Each row links the chapter and lab that carry the day'
 
 ### Phase 3 — Engine and State (Days 10–15)
 
-| Day | Daily skill                                   | Note and lab                                                                                                                                                                                                                                                                                  | Try first (before reading)                                                                                                                                | Solo pass check                                                                                                                                               |
-| --- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 10  | DAG, dependencies, lifecycle, and checks      | [[DevOps/Terraform/03_Engine_And_State/01_DAG_Dependencies_Lifecycle_And_Checks\|01 — DAG, dependencies, lifecycle, and checks]]                                                                                                                                                     | Predict the order of a resource group, VNet, and subnet; add one `depends_on`, one `lifecycle` rule, and a `check` block.                                 | PASS if `terraform graph` shows the edges, the `check` block warns rather than fails on a bad SKU, and you can justify one `create_before_destroy` use.       |
-| 11  | State internals and the Azure remote backend  | [[DevOps/Terraform/03_Engine_And_State/02_State_Internals_And_Azure_Remote_Backend\|02 — State internals and the Azure remote backend]]                                                                                                                                              | Write a partial `backend "azurerm" {}` plus a `.tfbackend` file containing `use_azuread_auth = true`, and predict what state JSON records.                | PASS if `init -backend-config` moves state to Blob, a second terminal hits the lease lock during a paused apply, and you name the three backend bars.         |
-| 12  | State isolation, workspaces, and cross-state  | [[DevOps/Terraform/03_Engine_And_State/03_State_Isolation_Workspaces_And_Cross_State\|03 — State isolation, workspaces, and cross-state]]                                                                                                                                            | Sketch one folder per environment and component with separate state keys, then add one `data "terraform_remote_state"` consumer.                          | PASS if each environment uses its own state key, the consumer reads only declared outputs, and you can explain why workspaces are weaker than separate roots. |
-| 13  | State surgery, refactoring, import, and drift | [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift\|04 — State surgery, refactoring, import, and drift]]                                                                                                                                           | Create a resource group in the CLI, adopt it with an `import {}` block, then rename its address with a `moved {}` block; predict each plan first.         | PASS if both transitions end in `No changes`, `terraform state list` shows the new address, and you can separate `moved` from `removed` and `state mv`.       |
-| 14  | Debugging, logging, and troubleshooting       | [[DevOps/Terraform/03_Engine_And_State/05_Debugging_Logging_And_Troubleshooting\|05 — Debugging, logging, and troubleshooting]]                                                                                                                                                      | Force a bad `azurerm` argument, then inspect it with `TF_LOG=DEBUG` and `terraform show -json` before editing code.                                       | PASS if you isolate the failing address in plan JSON, quote the root error in the log, and explain why `-refresh-only` separates drift from config bugs.      |
-| 15  | State consolidation and Lab 2                 | [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 2 — Entra azurerm remote backend, import, and moved]] · [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift\|04 — State surgery, refactoring, import, and drift]] | Run Lab 2 end to end: `backend "azurerm"` with `use_azuread_auth = true`, Entra Blob RBAC, `import {}`, `moved {}`, and a portal tag change to reconcile. | PASS if the follow-up plan is `No changes`, the lock blocks a concurrent plan, and code wins the drift without destroying the resource group.                 |
+*Table 3: Phase 3 daily skills, drills, and solo pass checks.*
+
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 10 | DAG, dependencies, lifecycle, and checks | [[DevOps/Terraform/03_Engine_And_State/01_DAG_Dependencies_Lifecycle_And_Checks\|01 — DAG, dependencies, lifecycle, and checks]] | Predict the order of a resource group, VNet, and subnet; add one `depends_on`, one `lifecycle` rule, and a `check` block. | PASS if `terraform graph` shows the edges, the `check` block warns rather than fails on a bad SKU, and you can justify one `create_before_destroy` use. |
+| 11 | State internals and the Azure remote backend | [[DevOps/Terraform/03_Engine_And_State/02_State_Internals_And_Azure_Remote_Backend\|02 — State internals and the Azure remote backend]] | Write a partial `backend "azurerm" {}` plus a `.tfbackend` file containing `use_azuread_auth = true`, and predict what state JSON records. | PASS if `init -backend-config` moves state to Blob, a second terminal hits the lease lock during a paused apply, and you name the three backend bars. |
+| 12 | State isolation, workspaces, and cross-state | [[DevOps/Terraform/03_Engine_And_State/03_State_Isolation_Workspaces_And_Cross_State\|03 — State isolation, workspaces, and cross-state]] | Sketch one folder per environment and component with separate state keys, then add one `data "terraform_remote_state"` consumer. | PASS if each environment uses its own state key, the consumer reads only declared outputs, and you can explain why workspaces are weaker than separate roots. |
+| 13 | State surgery, refactoring, import, and drift | [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift\|04 — State surgery, refactoring, import, and drift]] | Create a resource group in the CLI, adopt it with an `import {}` block, then rename its address with a `moved {}` block; predict each plan first. | PASS if both transitions end in `No changes`, `terraform state list` shows the new address, and you can separate `moved` from `removed` and `state mv`. |
+| 14 | Debugging, logging, and troubleshooting | [[DevOps/Terraform/03_Engine_And_State/05_Debugging_Logging_And_Troubleshooting\|05 — Debugging, logging, and troubleshooting]] | Force a bad `azurerm` argument, then inspect it with `TF_LOG=DEBUG` and `terraform show -json` before editing code. | PASS if you isolate the failing address in plan JSON, quote the root error in the log, and explain why `-refresh-only` separates drift from config bugs. |
+| 15 | State consolidation and Lab 2 | [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 2 — Entra azurerm remote backend, import, and moved]] · [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift\|04 — State surgery, refactoring, import, and drift]] | Run Lab 2 end to end: `backend "azurerm"` with `use_azuread_auth = true`, Entra Blob RBAC, `import {}`, `moved {}`, and a portal tag change to reconcile. | PASS if the follow-up plan is `No changes`, the lock blocks a concurrent plan, and code wins the drift without destroying the resource group. |
 
 ### Phase 4 — Modules and Architecture (Days 16–18)
+
+*Table 4: Phase 4 daily skills, drills, and solo pass checks.*
 
 | Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
 |---|---|---|---|---|
@@ -88,6 +98,8 @@ Work the phases in order. Each row links the chapter and lab that carry the day'
 | 18 | IaC stack architecture and design forces | [[DevOps/Terraform/04_Modules_And_Architecture/03_IaC_Stack_Architecture_And_Design_Forces\|03 — IaC stack architecture and design forces]] | Mark one stack layout with each state boundary, its owner, and its consumer; decide where a new component belongs. | PASS if you justify every split with cohesion and coupling plus CUPID, and you can name one split signal and one merge signal. |
 
 ### Phase 5 — Azure Workloads (Days 19–23)
+
+*Table 5: Phase 5 daily skills, drills, and solo pass checks.*
 
 | Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
 |---|---|---|---|---|
@@ -99,6 +111,8 @@ Work the phases in order. Each row links the chapter and lab that carry the day'
 
 ### Phase 6 — Security, Testing and CI/CD (Days 24–28)
 
+*Table 6: Phase 6 daily skills, drills, and solo pass checks.*
+
 | Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
 |---|---|---|---|---|
 | 24 | Secrets, Key Vault, and ephemeral Terraform | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/01_Secrets_Key_Vault_And_Ephemeral_Terraform\|01 — Secrets, Key Vault, and ephemeral Terraform]] | Create an `azurerm_key_vault` with `rbac_authorization_enabled = true`, grant `Key Vault Secrets User` to a user-assigned identity, and add a `time_sleep` before a secret read. | PASS if no secret appears in Git or plaintext outputs, the plan shows `rbac_authorization_enabled = true`, and you can explain why state and plan files remain sensitive. |
@@ -109,12 +123,14 @@ Work the phases in order. Each row links the chapter and lab that carry the day'
 
 ### Phase 7 — Enterprise Scale, OpenTofu and Capstone (Days 29–30)
 
+*Table 7: Phase 7 daily skills, drills, and solo pass checks.*
+
 | Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
 |---|---|---|---|---|
 | 29 | Enterprise Azure landing zones and layering | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/01_Enterprise_Azure_Landing_Zones_And_Layering\|01 — Enterprise Azure landing zones and layering]] · [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 7 — Full three-layer production capstone and Brikman's 13-row checklist]] | Sketch Layer 10, Layer 40, and Layer 50 with separate state keys, then build Lab 7's bootstrap, management, and workload layers and audit Brikman's 13 rows. | PASS if every layer plans `No changes`, each backend and remote-state block uses `use_azuread_auth = true`, and teardown runs 50 then 40 then 10. |
 | 30 | Custom providers, alternative interfaces, and OpenTofu | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/02_Custom_Providers_Alternative_Interfaces_And_OpenTofu\|02 — Custom providers, alternative interfaces, and OpenTofu]] · [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|03 — Practice exam and objective map]] · [[DevOps/Terraform/08_Practice_And_Reference/04_Glossary\|04 — Glossary]] | Explain the provider gRPC protocol and `.tofu` shadowing, run `tofu init && tofu plan` on one lab root, then take the practice exam closed-book. | PASS if the `tofu` plan matches Terraform, you score at least 80% on the practice exam, and you define state, DAG, backend, provider, module, and drift from the glossary unaided. |
 
-## Terraform AI tutor prompts
+## Topic AI tutor prompts
 
 Copy one prompt per study session. Every prompt is grounded only in the current chapter plus Terraform `1.10`–`1.12+` and `azurerm ~> 4.0` documentation.
 
@@ -155,9 +171,9 @@ Teach-back test for [CHAPTER NAME]. Play a curious beginner who has never used T
 Run a 10-minute tough role-play for [CHAPTER NAME]. Pick one role and announce it: Strict PR Reviewer, Production Drift Incident Responder, Azure Security & FinOps Architect, or Staff Platform Interviewer. Ask 5 hard questions grounded in Terraform 1.10–1.12+ and azurerm ~> 4.0. Score my answers from 1–10 on Safety, azurerm ~> 4.0 Accuracy, and Clarity, then give one concrete fix.
 ```
 
-## Terraform progress and review tracker
+## Progress and spaced-review tracker
 
-Keep entries vendor-neutral: no real subscription IDs, tenant IDs, work names, or employee names.
+Keep entries vendor-neutral: record only skills, dates, and results — never subscription IDs, tenant IDs, employer, client, or internal project details.
 
 **Phase checklist**
 
@@ -170,6 +186,10 @@ Keep entries vendor-neutral: no real subscription IDs, tenant IDs, work names, o
 - [ ] Phase 7 — Enterprise Scale, OpenTofu and Capstone (Days 29–30)
 
 **Spaced-review table**
+
+Record the date of each review; the Solo pass column in the ladder is the one that counts.
+
+*Table 8: Per-skill completion and D+1, D+3, D+7, and D+16 review columns.*
 
 | Day | Skill | Done | D+1 | D+3 | D+7 | D+16 | Notes |
 |---|---|---|---|---|---|---|---|
@@ -206,11 +226,15 @@ Keep entries vendor-neutral: no real subscription IDs, tenant IDs, work names, o
 
 **Weak spots and re-test log**
 
+*Table 9: Log of failed solo checks and their re-test outcome.*
+
 | Date | Day / skill | What broke or tripped me up | Fixed on solo re-test? |
 |---|---|---|---|
 | | | | |
 
 ## Official resources
+
+*Table 10: Official references and the questions each answers.*
 
 | Resource | Use |
 |---|---|
@@ -221,4 +245,6 @@ Keep entries vendor-neutral: no real subscription IDs, tenant IDs, work names, o
 | [HashiCorp Terraform Associate (003)](https://www.hashicorp.com/certification/terraform-associate) | Official exam objectives for the practice exam |
 | [Azure documentation](https://learn.microsoft.com/en-us/azure/) | Service limits, regions, and networking concepts behind the patterns |
 
-**Next chapter:** Start Day 1 with [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age|01 — IaC principles and the Cloud Age]] and run [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|Lab 0 — Sandbox setup and first apply]].
+## Next step
+
+Start Day 1 with [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age|01 — IaC principles and the Cloud Age]] and run [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|Lab 0 — Sandbox setup and first apply]].

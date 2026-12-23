@@ -1,7 +1,7 @@
 ---
 tags: [terraform, hcl, variables, azure, iac, devops, learning]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - Robert Glenn, Terraform at Scale, Ch. 2 (input variables, types, validation, and precedence pitfalls)
   - Robert Hafner, Terraform in Depth, Ch. 3 (types, optional object attributes, and validation)
@@ -9,11 +9,17 @@ source:
   - HashiCorp Terraform documentation, Input variables: https://developer.hashicorp.com/terraform/language/values/variables
   - HashiCorp Terraform documentation, Type constraints: https://developer.hashicorp.com/terraform/language/expressions/types
   - HashiCorp Terraform documentation, Outputs: https://developer.hashicorp.com/terraform/language/values/outputs
+  - "A. Rahman, C. Parnin, and L. Williams (2019), The Seven Sins: Security Smells in Infrastructure as Code Scripts, ICSE 2019: https://doi.org/10.1109/ICSE.2019.00033"
+  - "M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019), Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry, ICSME 2019: https://doi.org/10.1109/ICSME.2019.00092"
+  - "N. Saavedra and J. F. Ferreira (2022), GLITCH: Automated Polyglot Security Smell Detection in Infrastructure as Code, ASE 2022: https://doi.org/10.1145/3551349.3556945"
 ---
 
 # 2.2 — Variables, types, locals, and outputs
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 2 — HCL Language|HCL Language]] · Prev: [[DevOps/Terraform/02_HCL_Language/01_HCL_Blocks_Resources_And_Data_Sources|HCL blocks, resources, and data sources]] · Next: [[DevOps/Terraform/02_HCL_Language/03_Expressions_Templates_And_Functions|Expressions, templates, and functions]]
+
+> [!abstract] Abstract
+> A Terraform module exposes a typed input contract, computes private intermediate values, and publishes a deliberate output surface to its callers. This chapter formalizes HCL's type constraints, validation predicates, six-tier precedence ladder, and the separation of `variable`, `locals`, and `output` scopes. Empirical studies of IaC security smells [1] and industrial adoption pain points [2] show that most configuration failures originate at imprecise input boundaries rather than inside resources. The chapter therefore argues that narrow types, explicit validation, and stable output names are the cheapest defense against both plan-time surprises and downstream misconfiguration.
 
 **In one sentence:** Variables are a module's typed, validated input contract, locals are its private computed working set, and outputs are its deliberate public contract back to the caller.
 
@@ -22,7 +28,21 @@ If you remember only one thing: declaring a precise `type` plus a `validation` b
 Blocks gave you the nouns of HCL in the previous note, but nouns alone cannot describe the same shop in development and in production. Variables parameterize those blocks, locals derive clean intermediate values from them, and outputs publish the results that other configurations and pipelines consume.
 
 > [!info] New to variables, locals, and outputs?
-> Think of a module as a vending machine. A `variable` is a coin slot with a sign stating which coins it accepts, a `local` is the internal mechanism that turns your coins into a snack, and an `output` is the delivery flap where the finished snack appears for the next machine in line.
+> A module behaves like a machine with three interfaces: a `variable` is a typed input slot stating which values it accepts, a `local` is an internal mechanism transforming those inputs, and an `output` is the delivery interface through which results reach the caller.
+
+Figure 1 summarizes the module contract pipeline from typed inputs through validation and locals to published outputs.
+
+```mermaid
+flowchart LR
+  caller["Caller (tfvars, CI, parent module)"] --> var["variable: typed input contract"]
+  var --> val["validation: predicates before plan"]
+  val --> loc["locals: private derived values"]
+  loc --> res["resource and data arguments"]
+  res --> out["output: description, value, precondition"]
+  out --> caller2["Root state or downstream module"]
+```
+
+*Figure 1: The module contract pipeline — typed inputs pass validation predicates, feed private `locals`, and surface through documented `output` blocks.*
 
 ## 1. The HCL type system
 
@@ -79,7 +99,15 @@ variable "virtual_machine" {
 
 Two special values complete the system. `null` is not a type but the "unset" sentinel that optional attributes and nullable variables use to mean absent, and `any` is the unconstrained type that accepts anything and therefore validates almost nothing.
 
-The table below compresses the system into the distinctions you will actually choose between. Read the "shape" column first, because indexability and ordering drive most real-world type mistakes on Azure.
+Type constraints can be stated set-theoretically: a constraint $\tau$ denotes an admissible value set $\lVert \tau \rVert$, and a supplied value $x$ is accepted exactly when $x \in \lVert \tau \rVert$ after the allowed primitive conversions.
+
+$$\tau : \mathrm{Val} \to \mathrm{Type}, \qquad x \vdash \tau \iff x \in \lVert \tau \rVert$$
+
+Here $\mathrm{Val}$ is the universe of HCL values, $\mathrm{Type}$ is the set of constraints (`string`, `list(T)`, `object({...})`, and so on), and $x \vdash \tau$ reads "$x$ satisfies constraint $\tau$"; choosing `any` makes $\lVert \tau \rVert = \mathrm{Val}$ and therefore removes the contract entirely.
+
+Table 1 compresses the system into the distinctions you will actually choose between. Read the "shape" column first, because indexability and ordering drive most real-world type mistakes on Azure.
+
+*Table 1: HCL type constraints, collection shape, and typical Azure usage.*
 
 | Type | Shape | Index or iterate? | Typical Azure use |
 | --- | --- | --- | --- |
@@ -138,6 +166,8 @@ variable "enable_purge_protection" {
 
 The Good version looks more verbose, and that verbosity is the point. Each flat variable carries its own type, description, and validation opportunity, so a caller who passes the wrong shape gets a targeted error naming one input instead of a conversion failure deep inside a composite object.
 
+Precise types also make automated analysis feasible. Saavedra and Ferreira demonstrate that a hierarchical intermediate representation exposing typed, provider-aware constructs enables technology-agnostic security smell detection across IaC languages [3]; permissive `any` inputs collapse exactly the type information on which such static checks depend.
+
 > [!tip] Expert corner
 > Prefer flat variables plus a few targeted `validation` blocks over one giant composite object, and reserve composite objects for genuinely cohesive units such as one VM's settings. Structure does solidify over time, so if you start with `any` as a placeholder, schedule the day you replace it with the real type before the module gains its first production caller.
 
@@ -161,7 +191,7 @@ variable "subscription_id" {
 
 `description` is user-facing documentation that registries and editors surface to callers, and it should state meaning and units, not merely repeat the variable name. `type` is the constraint covered in Section 1, `default` is the lowest-precedence value source in the ladder of Section 3, and `sensitive = true` masks the value in console output while still storing it in plain text in state and plan files.
 
-`sensitive = true` is a display control, not encryption, and treating it as secrecy is a production incident waiting for a state leak. Mark credentials and tokens sensitive so logs stay readable, but protect the backend itself with tight access control and encryption, because anyone who can read state can read every sensitive value inside it.
+`sensitive = true` is a display control, not encryption, and treating it as secrecy is a production incident waiting for a state leak. This matches the hard-coded secret smell documented by Rahman et al. in their SLIC study of IaC scripts [1]: a credential that reaches configuration or state in plain form remains exposed to anyone with repository or backend read access, regardless of how the console renders it. Mark credentials and tokens sensitive so logs stay readable, but protect the backend itself with tight access control and encryption, because anyone who can read state can read every sensitive value inside it.
 
 `nullable = false` rejects an explicit `null` from the caller, which is the right choice for identifiers and names that must always have a real value. When `nullable` is left at its default of `true`, an omitted or null value flows into your `locals` and you must handle it with `coalesce`, conditionals, or optional object attributes.
 
@@ -223,6 +253,12 @@ variable "allowed_subnet_cidrs" {
 }
 ```
 
+K validation blocks attached to one input define a conjunction of predicates, so the input is accepted only when every rule holds at once:
+
+$$\mathrm{Accepted}(x) \iff \bigwedge_{i=1}^{k} C_i(x)$$
+
+Variable $x$ is the caller-supplied value, each $C_i$ is the boolean expression of `validation` block $i$, $k$ is the number of validation blocks on that variable, and $\bigwedge$ denotes logical conjunction; the first block whose predicate evaluates to `false` triggers its `error_message` before any provider RPC occurs.
+
 > [!question]- Think first: Since Terraform 1.9, can a `validation` block on `app_subnet_cidr` reference another variable such as `allowed_subnet_cidrs`?
 > **Solution:** Yes, provided the variable being validated appears somewhere in its own condition expression. That cross-variable ability lets you express rules such as "the subnet CIDR must be one of the allowed ranges" directly on the input contract instead of duplicating the check in a resource precondition.
 
@@ -233,7 +269,7 @@ The `error_message` must read as a complete sentence that starts with a capital 
 
 ## 3. The six-tier variable precedence ladder
 
-When several sources supply a value for the same variable, Terraform applies them in a fixed ladder and only the winning value is used. "Later in the ladder wins" is the entire rule, and memorizing the exact six tiers is both an exam requirement and a daily debugging skill.
+When several sources supply a value for the same variable, Terraform applies them in a fixed ladder and only the winning value is used. "Later in the ladder wins" is the entire rule, and memorizing the exact six tiers is both an exam requirement and a daily debugging skill. Figure 2 arranges the six tiers in ascending order of priority.
 
 ```mermaid
 flowchart TD
@@ -244,6 +280,12 @@ flowchart TD
   e --> f["6. -var and -var-file flags, in given order"]
 ```
 
+*Figure 2: The six-tier variable precedence ladder; each higher tier overrides every lower tier.*
+
+Table 2 states each tier's source and its ordering rule.
+
+*Table 2: Variable precedence tiers from lowest to highest priority.*
+
 | Tier | Source | Order rule |
 | --- | --- | --- |
 | 1 | `default` in the `variable` block | used only when no higher source supplies a value |
@@ -252,6 +294,12 @@ flowchart TD
 | 4 | `terraform.tfvars.json` | overrides tier 3 when both files exist |
 | 5 | `*.auto.tfvars` and `*.auto.tfvars.json` | lexical filename order, later file wins |
 | 6 | `-var` and `-var-file` command-line options | order given on the command line, last one wins |
+
+Precedence can be expressed as a selection over ranked sources. Let $S(x)$ be the set of sources that assign variable $x$, each with rank $\mathrm{rank}(s) \in \{1, \dots, 6\}$ from Table 2; then the resolved value is:
+
+$$x^* = x_{s^*}, \qquad s^* = \arg\max_{s \in S(x)} \mathrm{rank}(s)$$
+
+Here $x^*$ is the value Terraform actually uses, $s^*$ is the highest-ranked contributing source, and $\mathrm{rank}$ encodes the ladder position; when $S(x)$ is empty and no default exists, the plan stops with a missing required variable error.
 
 > [!question]- Think first: A variable has `default = "dev"`, `TF_VAR_environment=prod`, a `terraform.tfvars` that sets `environment = "stage"`, and `-var environment=qa` on the command line. Which value wins, and where does `terraform.tfvars.json` rank?
 > **Solution:** `-var environment=qa` wins because command-line options sit at tier 6, the top of the ladder. `terraform.tfvars.json` ranks at tier 4, above `terraform.tfvars` and `TF_VAR_*` but below every `*.auto.tfvars` file and every command-line option.
@@ -274,7 +322,7 @@ The durable fix is procedural, not magical. Pick one authoritative source per en
 
 A `locals` block defines named, module-private values computed from variables, data sources, resources, and functions, and it is where your decomposition instinct belongs. Glenn and Hafner converge on the same advice: move logic out of `resource` blocks and into named locals, so that each expression gets a self-documenting alias and can be inspected, reused, and unit-reasoned about in the Terraform console.
 
-Locals are the right home for derived names, normalized tags, merged settings, and any expression longer than a single reference. The resource block then reads like a declaration of intent, while the `locals.tf` file reads like the team's shared calculation notebook.
+Locals are the right home for derived names, normalized tags, merged settings, and any expression longer than a single reference. The resource block then reads like a declaration of intent, while the `locals.tf` file reads like the team's shared calculation notebook. This directly addresses the maintainability and testability burdens that practitioners report in industrial IaC adoption: isolated, named computations can be reviewed and tested in `terraform console` without provisioning cloud resources [2].
 
 ```hcl
 locals {
@@ -429,5 +477,11 @@ Why should a fixed value shared by every caller live in a `locals` block rather 
 > **Answer:** Because any caller can override a variable default through a variable file or `-var`.
 >
 > **Why:** A default is the lowest-precedence tier in the six-tier ladder, not a constant, so a value that must be identical for every consumer belongs in `locals`, where no caller input can reach it.
+
+## References
+
+1. A. Rahman, C. Parnin, and L. Williams (2019). *The Seven Sins: Security Smells in Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2019). https://doi.org/10.1109/ICSE.2019.00033
+2. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). https://doi.org/10.1109/ICSME.2019.00092
+3. N. Saavedra and J. F. Ferreira (2022). *GLITCH: Automated Polyglot Security Smell Detection in Infrastructure as Code.* IEEE/ACM International Conference on Automated Software Engineering (ASE 2022). https://doi.org/10.1145/3551349.3556945
 
 **Next chapter:** You will put those values to work inside blocks in [[DevOps/Terraform/02_HCL_Language/03_Expressions_Templates_And_Functions|Expressions, templates, and functions]], where operators, conditionals, string templates, and the full built-in function catalog turn typed inputs into concrete Azure configuration.

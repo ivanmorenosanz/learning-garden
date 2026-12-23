@@ -1,21 +1,45 @@
 ---
 tags: [terraform, azure, packer, virtual-machines, vmss, iac, devops, learning]
 created: 2026-12-16
-updated: 2026-12-18
+updated: 2026-12-23
 source:
   - "Kief Morris, Infrastructure as Code, Ch. 11"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 1 and Ch. 5"
   - "Robert Hafner, Terraform in Depth, Ch. 10"
   - "Mark Tinderholt, Mastering Terraform, Ch. 10, pp. 282-313"
+  - "Hummer, Rosenberg, Oliveira, and Eilam (2013), Testing Idempotence for Infrastructure as Code, ACM/IFIP/USENIX Middleware 2013 — DOI: https://doi.org/10.1007/978-3-642-45065-5_19"
+  - "Rahman, Farhana, Parnin, and Williams (2020), Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts, IEEE/ACM ICSE 2020 — DOI: https://doi.org/10.1145/3377811.3380409"
+  - "Rahman, Mahdavi-Hezaveh, and Williams (2019), A Systematic Mapping Study of Infrastructure as Code Research, Information and Software Technology — https://arxiv.org/abs/1807.04872"
 ---
 
 # 18. Azure VMs, VMSS, Packer, and provisioners
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 5 — Azure Workloads and Compute|Azure workloads and compute]] · Prev: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/01_Azure_Networking_And_Security_Patterns|Azure networking and security patterns]] · Next: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform|Azure Kubernetes Service (AKS) with Terraform]]
 
+> [!abstract] Abstract
+> Immutable infrastructure replaces the mutation of running servers with the deterministic build of a tested machine image and the declarative launch of instances from that exact versioned artifact. This note formalizes server-update strategies, Packer image baking into Azure Compute Gallery, zonal virtual machine placement, VMSS rolling upgrades, and the strict boundary against Terraform provisioners [1]. Formal IaC convergence research defines idempotency as a fixed point of repeated execution, and defect-taxonomy studies show that configuration-data, dependency, and idempotency faults dominate real IaC failures [1][2]. The thesis is that server changes should occur by image version replacement, with Terraform owning the fleet model and Azure executing the safe rollout.
+
 **In one sentence:** You bake a tested virtual machine image with Packer, publish that image as a versioned Azure Compute Gallery image, and then let Terraform launch identical zonal VMs or a rolling VM scale set from it instead of patching running servers.
 
-If you remember only one thing: change servers by replacement, not by mutation, because a new image version is testable, promotable, and reversible while a patched running server accumulates drift you cannot reproduce.
+**Thesis.** Change servers by replacement, not by mutation, because a new image version is testable, promotable, and reversible while a patched running server accumulates drift you cannot reproduce.
+
+Figure 1 traces the immutable image supply chain from Packer to Terraform.
+
+```mermaid
+flowchart LR
+    Base["Marketplace base image"] --> Build["Packer build (install runtime + app)"]
+    Build --> Deprov["Final waagent deprovision"]
+    Deprov --> Gallery["Azure Compute Gallery version 1.4.0"]
+    Gallery --> Terraform["Terraform data azurerm_shared_image_version"]
+    Terraform --> VMSS["VMSS zonal rolling upgrade"]
+    Terraform --> VM["Zonal VMs count = az_count"]
+    CloudInit["Thin cloud-init payload"] -.-> VM
+    CloudInit -.-> VMSS
+    MI["User-assigned managed identity"] -.-> VM
+    MI -.-> VMSS
+```
+
+*Figure 1: Immutable image supply chain for Azure virtual machines. Packer builds and generalizes a single versioned gallery image, Terraform references that exact version, and only per-instance residue and identity wiring are attached at launch time [1].*
 
 > [!info] New to baking and frying?
 > Morris Ch. 11 uses a kitchen analogy you should keep. **Baking** means building a complete machine image offline, with the operating system, runtime, application, and service configuration already inside it. **Frying** means booting instances from that finished image. You do not fry a raw potato and season it inside the fryer, and you do not install your application over SSH after a production VM boots if you can bake it first.
@@ -28,11 +52,35 @@ For a fresh instance, Morris describes three creation routes: pulling configurat
 
 For running servers, Morris gives exactly three update strategies. Mastering Terraform Ch. 10 applies the third strategy to Azure: application code, the .NET runtime, a systemd service, and a local user and group are baked into the image, and deployment means publishing a new image version and replacing the VMs.
 
+*Table 1: Server-update strategies and their operational properties.*
+
 | Strategy | How change happens | Drift risk | Rollback | When it is defensible |
 |---|---|---|---|---|
 | Push on change | You apply a configuration tool to servers that apparently need the change when a change arises | High, because forgotten or unknown servers keep unique histories | Manual and uneven across the fleet | Legacy estates mid-migration, or a tiny static fleet you sweep rigorously |
 | Continuous configuration sync | An agent on every server continually reapplies desired state on a schedule | Lower, because the agent detects and corrects drift, but mutation risks remain | Reapply the prior desired state everywhere | Stateful appliances where replacement is genuinely impossible |
 | Immutable change by replacement | Entire configuration lives in the image, so change means building a new image version and replacing every instance | Lowest, because every instance starts from the same tested bytes | Redeploy the previous image version | The default for cloud VMs, VMSS fleets, AKS node pools, and containers |
+
+The formal property that distinguishes reliable convergence from ad hoc scripting is idempotency. Hummer et al. [1] model an IaC operation as a state-transition function $f$ over resource states and test whether repeated execution reaches a fixed point:
+
+$$S_{n+1} = f(S_n), \qquad S^{*} = f(S^{*})$$
+
+where $S_n$ is the observable configuration state after the $n$-th apply, $f$ is the declarative convergence operator, and $S^{*}$ is a fixed point representing converged infrastructure. Immutable replacement satisfies this property trivially at the fleet level because every instance is rebuilt from the same image digest rather than mutated in place.
+
+Figure 2 compares the three server-update strategies in a decision path.
+
+```mermaid
+flowchart TD
+    Q["How does a running server change?"]
+    Q --> P["Push on change"]
+    Q --> C["Continuous configuration sync"]
+    Q --> I["Immutable replacement"]
+    P --> P1["Per-server history + manual rollback"]
+    C --> C1["Agent corrects drift + mutation risk remains"]
+    I --> I1["Build new image version + replace fleet"]
+    I1 --> I2["Tested artifact + redeploy prior version to roll back"]
+```
+
+*Figure 2: Decision path across the three server-update strategies. Push and continuous-sync strategies retain per-server mutation, while immutable replacement converts every change into a testable, reversible image-version transition.*
 
 > [!question]- Think first: A production fleet was hotfixed by hand during an incident, and now one VM differs from its five siblings. Which of Morris's three update strategies caused this, and how do you prevent recurrence?
 > **Solution:** Push on change caused the drift, because a manual patch mutated a running server outside the versioned artifact. Rebuild the fix into a new Packer image version and replace the fleet from that tested image, which is the immutable change-by-replacement default.
@@ -114,6 +162,8 @@ source "azure-arm" "vm" {
 }
 ```
 
+Figure 3 walks the Packer build pipeline from base image to gallery version.
+
 ```mermaid
 flowchart LR
     A["Marketplace base image"] --> B["Packer temporary VM"]
@@ -121,6 +171,14 @@ flowchart LR
     C --> D["Azure Compute Gallery version"]
     D --> E["Terraform VMSS rolling upgrade"]
 ```
+
+*Figure 3: Packer build pipeline. A temporary builder VM derives from a pinned Marketplace image, receives deterministic provisioners and agent deprovisioning, and publishes an immutable version into Azure Compute Gallery for Terraform consumption.*
+
+Image build determinism is the property that makes the pipeline auditable. Given a fixed base image $I_0$, an ordered provisioner set $P$, and an image version identifier $v$, the published artifact digest is a pure function of its inputs:
+
+$$D = \mathrm{Build}(I_0, P, v)$$
+
+where $D$ is the content digest of the gallery image version, $I_0$ is the pinned Marketplace base identifier, $P$ is the ordered list of build provisioners, and $v$ is the semantic image version. If any of the three changes, the digest changes and the fleet replacement delta is visible in plan, which is why pinning the base image and ordering provisioners deterministically matters.
 
 The temporary VM exists only to be provisioned and snapshotted. Packer provisioners install the runtime, copy the application package into place, create the service user and group, and register the systemd service. Nothing in that list belongs in a Terraform `remote-exec` block on a production VM, because every item is identical on every instance and therefore belongs in the baked image.
 
@@ -151,6 +209,8 @@ The `only = ["azure-arm"]` argument matters as much as the command. It scopes th
 Azure differs from AWS in a way that simplifies networking and complicates resiliency. An Azure virtual network and its subnets span all Availability Zones in a region, so you design subnets around application tiers, not around zones. Resiliency then comes from explicitly placing each VM in a zone and setting `zones = ["1", "2", "3"]` on every component that supports it.
 
 Mastering Ch. 10 contrasts two resiliency modes. A regional solution uses an availability set, which spreads VMs across fault domains that do not share a power source or top-of-rack switch. A zonal solution places VMs in different Availability Zones—separate physical datacenters in the same region—and skips capacity-only allocation, which guarantees nothing.
+
+*Table 2: Placement modes and their resilience guarantees.*
 
 | Mode | Mechanism | Guarantee | Use in this note |
 |---|---|---|---|
@@ -240,6 +300,8 @@ Static zonal VMs are the learning shape from Mastering Ch. 10, and they are corr
 
 Mastering Ch. 10 discusses VMSS architecturally, as dynamic scaling plus auto-heal plus policies for failure, upgrade, and scale. The production resource below wires those policies explicitly, because a scale set without a health probe and a rolling upgrade policy will happily replace healthy capacity with broken capacity.
 
+*Table 3: VMSS control settings and failure modes they prevent.*
+
 | VMSS control | What you set in Terraform | What breaks without it |
 |---|---|---|
 | `upgrade_mode = "Rolling"` | Replace instances in batches during an upgrade | `Manual` upgrades stall until an operator acts per instance |
@@ -322,7 +384,11 @@ resource "azurerm_linux_virtual_machine_scale_set" "frontend" {
 }
 ```
 
-Read the upgrade policy as a safety budget. Azure replaces at most twenty percent of instances per batch, stops when too many new instances fail their probe, and pauses between batches so signals can arrive. `automatic_instance_repair` covers the steady state between upgrades, restarting an instance that remains unhealthy past the grace period (`PT10M` to `PT90M`) instead of leaving a corpse in the pool.
+Read the upgrade policy as a safety budget. Azure replaces at most twenty percent of instances per batch, stops when too many new instances fail their probe, and pauses between batches so signals can arrive. The serving-capacity floor during an upgrade with batch fraction $b$ and unhealthy tolerance $u$ is bounded by:
+
+$$C_{\text{serving}} \ge C_{\text{total}}\bigl(1 - b\bigr)$$
+
+where $C_{\text{total}}$ is the declared instance count, $b$ is `max_batch_instance_percent` expressed as a fraction, and $C_{\text{serving}}$ is the capacity that remains available while one batch is offline. Health probes and `max_unhealthy_instance_percent` ensure the batch aborts before $u$ is exceeded, and `automatic_instance_repair` covers the steady state between upgrades, restarting an instance that remains unhealthy past the grace period (`PT10M` to `PT90M`) instead of leaving a corpse in the pool.
 
 > [!question]- Think first: You bump the gallery image version on a VMSS with `upgrade_mode = "Manual"`. Terraform applies cleanly, yet old instances keep serving for days. Why, and what two settings fix it?
 > **Solution:** `Manual` mode means Terraform updates the model but never instructs Azure to replace existing instances. Set `upgrade_mode = "Rolling"` with a `rolling_upgrade_policy`, plus `health_probe_id` to gate new instances on the load balancer probe.
@@ -339,6 +405,8 @@ Read the upgrade policy as a safety budget. Azure replaces at most twenty percen
 Every book in this track reaches the same verdict, and Hafner Ch. 10 states it as a warning box: using provisioners is most likely a bad idea. Provisioners create points of failure, add deployment time, behave unpredictably, and make modules less portable and harder to debug. Use one only when no better mechanism exists.
 
 A provisioner runs a command or copies a file when Terraform creates or destroys a resource. That sounds convenient, but it smuggles imperative scripting back into a declarative system. Terraform no longer knows what the script changed, cannot plan the effect, and usually cannot detect drift afterward.
+
+*Table 4: Provisioner elements and their operational hazards.*
 
 | Provisioner element | What it does | Why it hurts |
 |---|---|---|
@@ -387,6 +455,8 @@ Treat the block above as a specimen, not a pattern. It exists so you recognize t
 
 Hafner Table 10.4 maps each provisioner purpose to a superior alternative, and Mastering Ch. 10 demonstrates the first row in full. Restate the table in Azure terms and apply it before you reach for a provisioner.
 
+*Table 5: Provisioner purposes and their preferred replacements.*
+
 | Provisioner purpose | Use this instead | Why it wins |
 |---|---|---|
 | Install software on a server | Bake software into a Packer image published to the gallery | The image is tested once and booted identically everywhere |
@@ -397,6 +467,8 @@ Hafner Table 10.4 maps each provisioner purpose to a superior alternative, and M
 | Save machine metadata locally | Use outputs or the `local` provider | Files written by Terraform should be Terraform resources |
 
 The `terraform_data` row needs care, because it is still a provisioner host. Its value is decoupling: triggers can reference any attribute from any resource, and the provisioner runs once when any trigger changes instead of once per attached resource. Reach for it when a last-resort provisioner must react to a combination of inputs, not as a general scripting license.
+
+Rahman et al. [2] classify idempotency, configuration-data, and dependency failures among the recurring defect categories in IaC scripts, and the provisioner hazards above map directly onto all three. Rahman et al. [3] likewise identify testing and defect analysis as under-explored research gaps, which is why the better-tool table is an operational control rather than a stylistic preference.
 
 > [!warning] Production trap
 > A module that silently uses `remote-exec` exports its assumptions about SSH keys, bastion hosts, and network paths to every consumer. Those consumers inherit failure modes they cannot see in the plan. If a module needs a provisioner, its README must say so in the first paragraph, with the alternative that was rejected and why.
@@ -464,5 +536,11 @@ A VMSS has `zones = ["1", "2", "3"]` and a `health_probe_id`, but the frontend i
 
 > [!success]- Show solution
 > Missing zones on any component silently degrades the path to regional and creates a single point of failure that surfaces during a zone outage. Set `zones = ["1", "2", "3"]` on the Standard Static `azurerm_public_ip` and on `azurerm_lb`'s `frontend_ip_configuration`, in addition to the VMSS itself.
+
+## References
+
+1. W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013). *Testing Idempotence for Infrastructure as Code.* ACM/IFIP/USENIX International Middleware Conference (Middleware 2013). DOI: https://doi.org/10.1007/978-3-642-45065-5_19
+2. A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020). *Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2020). DOI: https://doi.org/10.1145/3377811.3380409
+3. A. Rahman, R. Mahdavi-Hezaveh, and L. Williams (2019). *A Systematic Mapping Study of Infrastructure as Code Research.* Information and Software Technology (preprint: arXiv:1807.04872). https://arxiv.org/abs/1807.04872
 
 **Next chapter:** [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform|Azure Kubernetes Service (AKS) with Terraform]] replaces baked VM images with container images, and you will see exactly where Terraform should stop and Kubernetes tooling should take over.
