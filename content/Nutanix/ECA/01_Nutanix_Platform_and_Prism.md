@@ -1,5 +1,11 @@
 ---
-tags: [nutanix, hci, prism, ahv, aos, learning]
+tags:
+  - nutanix
+  - hci
+  - prism
+  - ahv
+  - aos
+  - learning
 created: 2026-11-17
 updated: 2026-12-17
 source:
