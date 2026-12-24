@@ -11,7 +11,7 @@ source:
   - https://www.hashicorp.com/certification/terraform-associate
 ---
 
-# 00 — Terraform study plan (45 daily skills)
+# 00 — Terraform study plan (48 daily skills)
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Labs: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|Hands-on Azure labs]] · Exam: [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|Practice exam]]
 
@@ -19,7 +19,7 @@ source:
 
 **If you remember only one thing:** Pin the engine and providers, commit the lock file, and never store a long-lived Azure secret you could replace with a federated identity.
 
-**Time budget:** 45–90 minutes per day for 45 days, or a 25-minute busy-day sprint when time is short. If Azure identities and networking are new to you, keep the daily order and repeat the lab rather than skipping a day.
+**Time budget:** 45–90 minutes per day for 48 days, or a 25-minute busy-day sprint when time is short. If Azure identities and networking are new to you, keep the daily order and repeat the lab rather than skipping a day.
 
 ## How to use this plan
 
@@ -166,7 +166,17 @@ Work the phases in order. Each row links the chapter and lab that carry the day'
 | 42 | GCP architecture: IAM, VPC, GCE, GKE, Cloud Run, and GCS state | [[DevOps/Terraform/08_Multi_Cloud_AWS_And_GCP/02_GCP_Terraform_Architecture_IAM_VPC_GCE_GKE_Cloud_Run_And_GCS_State\|02 — GCP Terraform architecture]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 12 — GCP GCS state and Workload Identity]] | Write a `backend "gcs"` block with bucket prefix and one GKE Workload Identity binding. | PASS if GCS versioning protects state, GKE Workload Identity maps service accounts, and you can compare GCS and S3 backend semantics. |
 | 43 | Custom Go providers with Plugin Framework and Protocol v6; OpenTofu deep dive | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/03_Building_Custom_Providers_With_Plugin_Framework_And_Protocol_V6\|03 — Custom Go providers]] · [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/04_OpenTofu_Deep_Dive_State_Encryption_Provider_For_Each_And_Migration\|04 — OpenTofu deep dive]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 10 — OpenTofu state encryption]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 13 — custom Go provider]] | Scaffold a protocol v6 provider with a plan modifier, state upgrader, and muxed SDKv2 resource; then encrypt state with OpenTofu. | PASS if `terraform providers schema -json` shows your provider, `UpgradeState` migrates version 0 to 1, and OpenTofu state is encrypted at rest. |
 | 44 | Advanced multi-cloud labs: ephemeral secrets, Terragrunt, and provider for_each | [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 8 — ephemeral secrets and write-only values]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 11 — Terragrunt DRY stack]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 10 — OpenTofu provider for_each]] | Run Labs 8 and 11 without the solution: ephemeral DB credential injection plus a two-unit Terragrunt dependency graph, then review the provider `for_each` pattern from Lab 10. | PASS if secrets never enter state, `terragrunt run-all plan` orders units correctly, and all outputs stay minimal. |
-| 45 | Incident runbook and professional capstone | [[DevOps/Terraform/08_Practice_And_Reference/06_Terraform_Troubleshooting_And_Incident_Runbook\|06 — Troubleshooting and incident runbook]] · [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|03 — Practice exam]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Labs 8–13]] | Walk `TF-TR-01` through `TF-TR-40` by symptom, recover from `errored.tfstate`, and take the 50-question Associate 004 plus Professional scenario exam closed-book. | PASS if you resolve 3 seeded incidents using the runbook, score at least 80% on the exam, and defend the 9-theme 49-note map and 200+ term glossary from memory. |
+| 45 | Incident runbook and professional capstone | [[DevOps/Terraform/08_Practice_And_Reference/06_Terraform_Troubleshooting_And_Incident_Runbook\|06 — Troubleshooting and incident runbook]] · [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|03 — Practice exam]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Labs 8–13]] | Walk `TF-TR-01` through `TF-TR-40` by symptom, recover from `errored.tfstate`, and take the 50-question Associate 004 plus Professional scenario exam closed-book. | PASS if you resolve 3 seeded incidents using the runbook, score at least 80% on the exam, and defend the 9-theme 52-note map and 200+ term glossary from memory. |
+
+### Phase 11 — AI-Assisted Terraform, TFE FDO, Kubernetes, Helm, Vault and SaaS (Days 46–48)
+
+*Table 7d: Phase 11 daily skills, drills, and solo pass checks.*
+
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 46 | AI-assisted Terraform: MCP, security evaluation, and cross-variable validation | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/08_AI_Assisted_Terraform_MCP_Security_Eval_And_Automated_Repair\|08 — AI-assisted Terraform: MCP, security evaluation, and automated repair]] | Write a cross-variable `validation` guard pairing `environment` and SKU (then compare a `precondition`), and outline how the Terraform MCP Server grounds HCL generation before scanning it with Semgrep, KICS, or Snyk IaC. | PASS if the cross-variable rule blocks a mismatched environment/SKU pair, you can explain MCP schema grounding and bounded repair loops such as TerraFormer/TerraRepair, and you can name the security scanner that would catch a hardcoded secret before plan. |
+| 47 | Terraform Enterprise FDO, HCP agents, no-code, and dynamic credentials | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/05_Terraform_Enterprise_FDO_Agents_No_Code_And_Dynamic_Credentials\|05 — Terraform Enterprise FDO, agents, no-code, and dynamic credentials]] | Sketch FDO components, an outbound-only `tfc-agent` pool inside a private network, and an OIDC dynamic credential exchange that avoids stored cloud keys. | PASS if you can distinguish FDO from hosted HCP Terraform, explain why agents need no inbound ports, describe how dynamic provider credentials are minted short-lived per run, and state where Run Tasks, Variable Sets, and no-code modules gate or reuse configuration. |
+| 48 | Kubernetes, Helm, Vault, and SaaS providers as code | [[DevOps/Terraform/08_Multi_Cloud_AWS_And_GCP/03_Kubernetes_Helm_Vault_And_SaaS_Providers_As_Code\|03 — Kubernetes, Helm, Vault, and SaaS providers as code]] | Compare `helm_release` with `kubernetes_manifest` for one chart and one CRD, then configure a Vault policy and a GitHub or Cloudflare resource without embedding secrets in state. | PASS if you can explain when Helm owns chart lifecycle versus raw manifests, keep Vault dynamic secrets out of state via ephemeral resources, and describe least-privilege state and token scoping for SaaS providers such as GitHub, Cloudflare, and Datadog. |
 
 ## Topic AI tutor prompts
 
@@ -225,6 +235,7 @@ Keep entries vendor-neutral: record only skills, dates, and results — never su
 - [ ] Phase 8 — Internals, Multi-Cloud Backends, Stacks and Terragrunt (Days 31–36)
 - [ ] Phase 9 — AzAPI, Stateful DR, Advanced Testing and Air-Gapped Supply Chain (Days 37–40)
 - [ ] Phase 10 — Multi-Cloud AWS/GCP, Custom Go Providers, OpenTofu Deep Dive and Professional Capstone (Days 41–45)
+- [ ] Phase 11 — AI-Assisted Terraform, TFE FDO, Kubernetes, Helm, Vault and SaaS (Days 46–48)
 
 **Spaced-review table**
 
@@ -277,8 +288,11 @@ Record the date of each review; the Solo pass column in the ladder is the one th
 | 41 | AWS architecture: IAM, VPC, EC2, EKS, Lambda, and S3 locking | [ ] | | | | | |
 | 42 | GCP architecture: IAM, VPC, GCE, GKE, Cloud Run, and GCS state | [ ] | | | | | |
 | 43 | Custom Go providers with Plugin Framework and Protocol v6; OpenTofu deep dive | [ ] | | | | | |
-| 44 | Advanced multi-cloud labs: ephemeral credentials and Terragrunt | [ ] | | | | | |
+| 44 | Advanced multi-cloud labs: ephemeral secrets, Terragrunt, and provider for_each | [ ] | | | | | |
 | 45 | Incident runbook and professional capstone | [ ] | | | | | |
+| 46 | AI-assisted Terraform: MCP, security evaluation, and cross-variable validation | [ ] | | | | | |
+| 47 | Terraform Enterprise FDO, HCP agents, no-code, and dynamic credentials | [ ] | | | | | |
+| 48 | Kubernetes, Helm, Vault, and SaaS providers as code | [ ] | | | | | |
 
 **Weak spots and re-test log**
 

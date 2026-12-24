@@ -27,10 +27,10 @@ source:
 
 > Up: [[DevOps/DevOps|DevOps Hub]] · Related: [[DevOps/Git/Git|Git]] · [[DevOps/GitHub_Actions/GitHub_Actions|GitHub Actions]] · [[Microsoft/Azure/Azure|Microsoft Azure Hub]]
 
-**Complete In-Depth Guide: Terraform `1.10`–`1.14+` & OpenTofu `1.7`–`1.11+` (Azure-First + Multi-Cloud AWS & GCP — 9 Themes, 49 Notes).**
+**Complete In-Depth Guide: Terraform `1.10`–`1.14+` & OpenTofu `1.7`–`1.11+` (Azure-First + Multi-Cloud AWS & GCP — 9 Themes, 52 Notes).**
 
 > [!abstract] Abstract
-> Infrastructure as code (IaC) replaces hand-built cloud resources with versioned, machine-readable definitions that a reconciliation engine converges toward a declared desired state [1], [3]. Empirical studies show that teams adopt IaC for repeatability and auditability while still struggling with testability and maintainability across multi-tool workflows [2], and defect taxonomies reveal recurring configuration, dependency, idempotency, and security faults in real repositories [4]. This vault converts six books and current HashiCorp, Microsoft, AWS, Google, Terragrunt, Atmos, and OpenTofu documentation into a beginner-to-expert curriculum for Terraform `1.10`–`1.14+` and OpenTofu `1.7`–`1.11+` on Azure first and then AWS and GCP, covering the HCL language, engine internals, state, multi-cloud backends, modules, Azure workload patterns with AzAPI and Verified Modules, security, testing, air-gapped supply chains, custom providers, and enterprise scale. It closes with labs 0–13, an incident runbook (`TF-TR-01..40`), a cheat sheet, a 50-question Associate 004 plus Professional exam, and a 200+ term glossary, and its identity-centric authentication patterns align with zero trust principles [5].
+> Infrastructure as code (IaC) replaces hand-built cloud resources with versioned, machine-readable definitions that a reconciliation engine converges toward a declared desired state [1], [3]. Empirical studies show that teams adopt IaC for repeatability and auditability while still struggling with testability and maintainability across multi-tool workflows [2], and defect taxonomies reveal recurring configuration, dependency, idempotency, and security faults in real repositories [4]. This vault converts six books and current HashiCorp, Microsoft, AWS, Google, Terragrunt, Atmos, and OpenTofu documentation into a beginner-to-expert curriculum for Terraform `1.10`–`1.14+` and OpenTofu `1.7`–`1.11+` on Azure first and then AWS and GCP, covering the HCL language, engine internals, state, multi-cloud backends, modules, Azure workload patterns with AzAPI and Verified Modules, security, testing, air-gapped supply chains, AI-assisted Terraform with MCP and bounded repair, custom providers, enterprise scale, Terraform Enterprise flexible deployments and agents, and Kubernetes/Helm/Vault/SaaS providers. It closes with labs 0–13, an incident runbook (`TF-TR-01..40`), a cheat sheet, a 50-question Associate 004 plus Professional exam, and a 200+ term glossary, and its identity-centric authentication patterns align with zero trust principles [5].
 
 ## What this is
 
@@ -41,10 +41,10 @@ This collection turns six books into one Azure-first learning path in which each
 
 ## Start here
 
-Read this page once for the map, then follow the 45-day study plan daily rather than reading notes at random. The sequence matters because state, modules, and CI/CD each build on the language rules established first.
+Read this page once for the map, then follow the 48-day study plan daily rather than reading notes at random. The sequence matters because state, modules, and CI/CD each build on the language rules established first.
 
 1. Read this page and the 60-second mental model below (10 minutes).
-2. Follow [[DevOps/Terraform/00_Study_Plan|the 45-day Terraform and OpenTofu study plan]] and complete its setup checklist before your first `terraform apply`.
+2. Follow [[DevOps/Terraform/00_Study_Plan|the 48-day Terraform and OpenTofu study plan]] and complete its setup checklist before your first `terraform apply`.
 3. Work through [[DevOps/Terraform/Terraform#Theme 1 — Foundations|Theme 1 — Foundations]] and each following theme in order, doing the hands-on lab and exercises in each theme.
 4. Finish with Theme 9: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|hands-on labs 0–7]], [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs|labs 8–13]], [[DevOps/Terraform/08_Practice_And_Reference/06_Terraform_Troubleshooting_And_Incident_Runbook|the troubleshooting runbook]], [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet|the CLI and HCL cheat sheet]], [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|the 50-question practice exam and objective map]], and [[DevOps/Terraform/08_Practice_And_Reference/04_Glossary|the glossary]].
 
@@ -154,7 +154,7 @@ The **directed acyclic graph (DAG)** is the execution order Terraform derives fr
 
 ### Theme 6 — Security, Testing and CI/CD
 
-*Secrets, static analysis, policy as code, team workflows, and platform options that keep applies safe at team scale.*
+*Secrets, static analysis, policy as code, AI-assisted authoring, supply-chain security, team workflows, and platform options that keep applies safe at team scale.*
 
 *Table 6: Theme 6 — Security, Testing and CI/CD notes and learning outcomes.*
 
@@ -167,10 +167,11 @@ The **directed acyclic graph (DAG)** is the execution order Terraform derives fr
 | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/05_HCP_Terraform_And_TACOS_Platforms\|05 — HCP Terraform and TACOS platforms]] | Compare `backend "azurerm"` with HCP Terraform, Terragrunt, and Terraform-as-code platforms, and choose based on team size and audit needs |
 | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/06_Advanced_Terraform_Test_Mocking_Overrides_And_Continuous_Validation\|06 — Advanced Terraform testing]] | Write advanced `terraform test` suites with mocks, overrides, `expect_failures`, and continuous validation |
 | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/07_Air_Gapped_Supply_Chain_Security_Mirrors_And_Plugin_Caching\|07 — Air-gapped supply-chain security]] | Build filesystem/network mirrors, plugin caches, lockfile hash checks, and offline provider pipelines |
+| [[DevOps/Terraform/06_Security_Testing_And_CI_CD/08_AI_Assisted_Terraform_MCP_Security_Eval_And_Automated_Repair\|08 — AI-assisted Terraform: MCP and automated repair]] | Ground AI-assisted HCL with Terraform MCP Server, validate cross-variable rules, scan output with Semgrep, KICS, or Snyk IaC, and bound repair loops |
 
 ### Theme 7 — Enterprise Scale and Internals
 
-*Landing-zone layering at estate scale, plus what happens below the HCL surface when you customize or replace providers.*
+*Landing-zone layering at estate scale, Enterprise FDO and agent control planes, and what happens below the HCL surface when you customize or replace providers.*
 
 *Table 7: Theme 7 — Enterprise Scale and Internals notes and learning outcomes.*
 
@@ -180,17 +181,19 @@ The **directed acyclic graph (DAG)** is the execution order Terraform derives fr
 | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/02_Custom_Providers_Alternative_Interfaces_And_OpenTofu\|02 — Custom providers, alternative interfaces, and OpenTofu]] | Explain the provider protocol, evaluate a custom provider, and judge Terraform versus OpenTofu on licensing and compatibility |
 | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/03_Building_Custom_Providers_With_Plugin_Framework_And_Protocol_V6\|03 — Building custom Go providers]] | Build, test, and mux protocol v6 providers with `terraform-plugin-framework`, plan modifiers, and state upgraders |
 | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/04_OpenTofu_Deep_Dive_State_Encryption_Provider_For_Each_And_Migration\|04 — OpenTofu deep dive]] | Configure OpenTofu client-side state encryption, `provider` `for_each`, early evaluation, OCI registries, and migration |
+| [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/05_Terraform_Enterprise_FDO_Agents_No_Code_And_Dynamic_Credentials\|05 — Terraform Enterprise FDO, agents, and dynamic credentials]] | Compare TFE Flexible Deployment Options with HCP Terraform, run outbound `tfc-agent` pools, govern no-code modules and variable sets, and mint dynamic provider credentials |
 
-### Theme 8 — Multi-Cloud Production Patterns (AWS and GCP)
+### Theme 8 — Multi-Cloud, Kubernetes, and SaaS Ecosystem
 
-*Production patterns on AWS and GCP that mirror the Azure-first themes while making cloud-specific state locking, IAM federation, and serverless choices explicit.*
+*Production patterns on AWS, GCP, Kubernetes, and SaaS that mirror the Azure-first themes while making cloud-specific state locking, IAM federation, cluster-side delivery, and external-provider governance explicit.*
 
-*Table 8: Theme 8 — Multi-Cloud Production Patterns (AWS and GCP) notes and learning outcomes.*
+*Table 8: Theme 8 — Multi-Cloud, Kubernetes, and SaaS Ecosystem notes and learning outcomes.*
 
 | Note | What you will be able to do |
 |---|---|
 | [[DevOps/Terraform/08_Multi_Cloud_AWS_And_GCP/01_AWS_Terraform_Architecture_IAM_VPC_EC2_EKS_Lambda_And_S3_Locking\|01 — AWS Terraform architecture]] | Build IAM, VPC, EC2, EKS, and Lambda with IRSA/EKS Pod Identity and S3 native locking (`use_lockfile`) |
 | [[DevOps/Terraform/08_Multi_Cloud_AWS_And_GCP/02_GCP_Terraform_Architecture_IAM_VPC_GCE_GKE_Cloud_Run_And_GCS_State\|02 — GCP Terraform architecture]] | Build IAM, VPC, GCE, GKE, and Cloud Run with Workload Identity and the GCS state backend |
+| [[DevOps/Terraform/08_Multi_Cloud_AWS_And_GCP/03_Kubernetes_Helm_Vault_And_SaaS_Providers_As_Code\|03 — Kubernetes, Helm, Vault, and SaaS providers]] | Deliver Kubernetes manifests and Helm releases as code, manage Vault policies and dynamic secrets, and govern SaaS providers such as GitHub, Cloudflare, and Datadog |
 
 ### Theme 9 — Practice, Runbook, and Reference
 
@@ -238,13 +241,13 @@ flowchart LR
   P6["Phase 6<br/>Security, testing, CI/CD<br/>Days 30–34"]
   P7["Phase 7<br/>Enterprise scale and custom providers<br/>Days 35–38"]
   P8["Phase 8<br/>Multi-cloud AWS and GCP<br/>Days 39–43"]
-  P9["Phase 9<br/>Labs 8–13, runbook, exam, glossary<br/>Days 44–45"]
+  P9["Phase 9<br/>AI-assisted, Kubernetes/SaaS, labs, runbook, exam<br/>Days 44–48"]
   P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8 --> P9
 ```
 
-*Figure 2: The nine-theme, 45-day learning path from foundations and ecosystem through multi-cloud production patterns to practice and reference.*
+*Figure 2: The nine-theme, 48-day learning path from foundations and ecosystem through multi-cloud, Kubernetes, and SaaS production patterns to practice and reference.*
 
-*Table 10: Nine learning themes, focus areas, and exit criteria for the 45-day study plan.*
+*Table 10: Nine learning themes, focus areas, and exit criteria for the 48-day study plan.*
 
 | Theme / Phase | Focus | Exit criteria |
 |---|---|---|
@@ -253,9 +256,9 @@ flowchart LR
 | 3 — Engine and State | DAG, graph transformers, cty, remote backends, isolation, import, debugging, multi-cloud state DR | Configure an `azurerm`/S3/GCS backend, import and refactor a resource, and run a state DR drill |
 | 4 — Modules and Architecture | Modules, provider aliases, stack boundaries, Terragrunt, Atmos, Terraform Stacks | Publish a versioned module and orchestrate two roots DRY with Terragrunt or Stacks |
 | 5 — Azure Workloads and Compute | Networking, VMSS/Packer, AKS, serverless, AzAPI/AVM, stateful databases, edge and multi-region DR | Deploy a private-by-default workload with AzAPI or AVM and justify its RPO/RTO |
-| 6 — Security, Testing and CI/CD | Secrets, static analysis, native tests, policy, CI/CD, HCP/TACOS, advanced testing, air-gapped supply chain | Ship a pull request plan through OIDC CI/CD with mocks, policy checks, and a verified mirror |
-| 7 — Enterprise Scale and Internals | Landing zones, custom providers, OpenTofu deep dive | Explain a layered landing zone, build a protocol v6 provider resource, and encrypt OpenTofu state |
-| 8 — Multi-Cloud Production Patterns | AWS IAM/VPC/EC2/EKS/Lambda/S3 locking and GCP IAM/VPC/GCE/GKE/Cloud Run/GCS state | Build an S3 `use_lockfile` backend and a GCS Workload Identity stack on paper and in a lab |
+| 6 — Security, Testing and CI/CD | Secrets, static analysis, native tests, policy, CI/CD, HCP/TACOS, advanced testing, air-gapped supply chain, AI-assisted MCP and repair | Ship a pull request plan through OIDC CI/CD with mocks, policy checks, and a verified mirror, and ground AI-assisted changes with a read-only MCP boundary and bounded repair loop |
+| 7 — Enterprise Scale and Internals | Landing zones, custom providers, OpenTofu deep dive, Terraform Enterprise FDO, HCP agents, no-code modules and dynamic credentials | Explain a layered landing zone, build a protocol v6 provider resource, encrypt OpenTofu state, and design outbound agent and phase-scoped OIDC credential flows |
+| 8 — Multi-Cloud, Kubernetes, and SaaS Ecosystem | AWS IAM/VPC/EC2/EKS/Lambda/S3 locking, GCP IAM/VPC/GCE/GKE/Cloud Run/GCS state, and Kubernetes/Helm/Vault/SaaS providers | Build an S3 `use_lockfile` backend, a GCS Workload Identity stack, and a Helm/Vault/SaaS provider design on paper and in a lab |
 | 9 — Practice, Runbook, and Reference | Labs 0–13, `TF-TR-01..40` runbook, cheat sheet, 50-Q exam, 200+ term glossary | Complete Labs 0–13, resolve seeded incidents, and score at least 80% on the exam |
 
 ## Progress tracker
@@ -269,9 +272,9 @@ If you can state a theme's exit criterion out loud without notes, tick that them
 - [ ] Theme 5 — Azure Workloads and Compute
 - [ ] Theme 6 — Security, Testing and CI/CD
 - [ ] Theme 7 — Enterprise Scale and Internals
-- [ ] Theme 8 — Multi-Cloud Production Patterns (AWS and GCP)
+- [ ] Theme 8 — Multi-Cloud, Kubernetes, and SaaS Ecosystem
 - [ ] Theme 9 — Labs 0–13, incident runbook, cheat sheet, 50-question practice exam, and 200+ term glossary reviewed
-- [ ] 45-day study plan completed and D+1/D+3/D+7/D+16 reviews logged
+- [ ] 48-day study plan completed and D+1/D+3/D+7/D+16 reviews logged
 
 ## Conventions used in these notes
 
@@ -315,4 +318,4 @@ Research on infrastructure as code frames the technical choices taught in this v
 4. A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020). *Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2020). https://doi.org/10.1145/3377811.3380409
 5. S. Rose, O. Borchert, S. Mitchell, and S. Connelly (2020). *Zero Trust Architecture (NIST Special Publication 800-207).* National Institute of Standards and Technology. https://doi.org/10.6028/NIST.SP.800-207
 
-**Next chapter:** Start with [[DevOps/Terraform/00_Study_Plan|the 45-day Terraform and OpenTofu study plan]], then open [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age|01 — IaC principles and the Cloud Age]].
+**Next chapter:** Start with [[DevOps/Terraform/00_Study_Plan|the 48-day Terraform and OpenTofu study plan]], then open [[DevOps/Terraform/01_Foundations/01_IaC_Principles_And_Cloud_Age|01 — IaC principles and the Cloud Age]].
