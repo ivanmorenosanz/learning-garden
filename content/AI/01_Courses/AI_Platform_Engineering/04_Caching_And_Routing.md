@@ -157,7 +157,7 @@ $$\mathbb{E}[\text{cost}] = c_{\text{cheap}} + p_{\text{esc}} \cdot c_{\text{fro
 Symbol legend: $c_{\text{cheap}}$ is the cost of the cheap-tier call including any verifier, $c_{\text{frontier}}$ is the escalated call cost, and $p_{\text{esc}}$ is the measured fraction of queries that fail the verifier or route directly to the frontier tier.
 
 > [!note] Worked numerical example
-> Suppose 10,000 queries cost $\USD USD 0.002 on the cheap tier and $\USD USD 0.02 on the frontier tier, and the measured escalation rate is 25%. Then expected cost per query $= 0.002 + 0.25 \times 0.02 = \USD USD 0.007, or $\USD USD 70 per day, versus $\USD USD 200 per day if every query used the frontier tier — a 65% saving. If escalation rises to 60%, expected cost rises to USD 0.002 + 0.6 \times 0.02 = \USD USD 0.014, cutting the saving to 30%, so escalation rate must be monitored continuously.
+> Suppose 10,000 queries cost USD 0.002 on the cheap tier and USD 0.02 on the frontier tier, and the measured escalation rate is 25%. Then expected cost per query is $0.002 + 0.25 \times 0.02 = 0.007$ USD, or USD 70 per day, versus USD 200 per day if every query used the frontier tier — a 65% saving. If escalation rises to 60%, expected cost rises to $0.002 + 0.6 \times 0.02 = 0.014$ USD, cutting the saving to 30%, so escalation rate must be monitored continuously.
 
 Add model fallback, region fallback, provider fallback, retries with jitter, per-user quotas, per-team budgets, and hard caps on steps and tokens. Keep routing policy in a gateway rather than hard-coded in application code. A gateway such as LiteLLM Proxy or Azure API Management centralizes model aliases, fallbacks, retries, cooldowns, token limits, and semantic cache policies.
 
