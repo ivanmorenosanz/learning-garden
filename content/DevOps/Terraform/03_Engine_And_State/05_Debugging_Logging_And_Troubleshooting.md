@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, debugging, logging, troubleshooting, tf-log, console]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - "Terraform in Depth (Hafner), Ch. 5 — TF_LOG debugging recipe, console, graph, and show -json"
   - "Terraform at Scale (Glenn), Ch. 11 — never-clean plans, lock timeouts, -replace, -target, and -parallelism"
@@ -10,7 +10,7 @@ source:
   - "https://developer.hashicorp.com/terraform/cli/log"
   - "https://developer.hashicorp.com/terraform/cli/commands/graph"
   - "https://developer.hashicorp.com/terraform/cli/commands/console"
-  - "Nguyen, P. T. et al. (2026). TerraRepair: A Tool-Grounded LLM Agent for Infrastructure-as-Code Repair. arXiv:2607.11390. https://doi.org/10.48550/arXiv.2607.11390"
+  - "Nguyen, P. T. et al. (2026). TerraRepair: A Tool-Grounded LLM Agent for Infrastructure-as-Code Repair. arXiv:2607.11390. https://arxiv.org/abs/2607.11390"
   - "Rahman, A., Farhana, E., Parnin, C., and Williams, L. (2020). Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts. IEEE/ACM ICSE 2020. https://doi.org/10.1145/3377811.3380409"
   - "Guerriero, M., Garriga, M., Tamburri, D. A., and Palomba, F. (2019). Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry. IEEE ICSME 2019. https://doi.org/10.1109/ICSME.2019.00092"
   - "Hummer, W., Rosenberg, F., Oliveira, F., and Eilam, T. (2013). Testing Idempotence for Infrastructure as Code. ACM/IFIP/USENIX Middleware 2013. https://doi.org/10.1007/978-3-642-45065-5_19"
@@ -18,14 +18,14 @@ source:
 
 # 05 — Debugging, logging, and troubleshooting
 
-> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 3 — Engine and State|Engine and State]] · Prev: [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift|State surgery, refactoring, import, and drift]] · Next: [[DevOps/Terraform/04_Modules_And_Architecture/01_Module_Design_Composition_And_Versioning|Module design, composition, and versioning]]
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 3 — Engine and State|Engine and State]] · Prev: [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift|State surgery, refactoring, import, and drift]] · Next: [[DevOps/Terraform/03_Engine_And_State/06_Engine_Internals_Graph_Transformers_And_Cty_Type_System|06 — Engine internals: graph transformers, reconciliation algebra, and the cty type system]]
 
 > [!abstract] Abstract
 > Debugging Terraform requires separating three noisy layers — Terraform Core and HCL evaluation, the provider plugin over its gRPC boundary, and the Azure cloud API — and elevating logging one layer at a time until the failing conversation becomes observable. This note formalizes a fault-isolation taxonomy $\lambda(f)$ that classifies any failure $f$ by the first boundary returning an unexpected signal, and it maps the `TF_LOG` dial hierarchy, serialized execution, and the four inspection tools (`console`, `graph`, `show -json`, and verbose logs) onto that taxonomy. Empirical defect taxonomies show that syntax, conditional, configuration-data, and dependency faults dominate Infrastructure-as-Code (IaC) failures [2], while industrial studies identify testability and maintainability as principal practitioner pain points [3]; systematic layer classification addresses both. The thesis is that graph- and schema-grounded diagnosis reduces mean time to resolution [1] and restores the idempotent convergence ($f(f(S)) = f(S)$) that a never-clean plan silently violates [4].
 
 **In one sentence:** Debugging Terraform means separating three noisy layers — core deciding what to do, the provider talking to Azure, and Azure itself answering — and turning logging up one layer at a time until the failing conversation is visible.
 
-The governing rule is concise: **start with `TF_LOG=debug terraform plan -parallelism=1`, because serialized execution plus verbose logs turns a parallel mystery into a readable sequence that can actually be reasoned about.**
+**If you remember only one thing:** start with `TF_LOG=debug terraform plan -parallelism=1`, because serialized execution plus verbose logs turns a parallel mystery into a readable sequence that can actually be reasoned about.
 
 State refactoring and drift detection are established, yet some failures still arrive as a single red line — an authorization error, a timeout, a cycle — with no indication of which layer owns the problem (see Figure 1). This note provides the logging dials, the four inspection tools that answer most Azure questions without an apply, and the breakfix playbook for failures that are specific to Azure rather than to Terraform.
 
@@ -352,9 +352,9 @@ Your plan shows a tiny tag diff every night and the team has learned to ignore i
 
 ## References
 
-1. P. T. Nguyen et al. (2026). *TerraRepair: A Tool-Grounded LLM Agent for Infrastructure-as-Code Repair.* arXiv:2607.11390. https://doi.org/10.48550/arXiv.2607.11390
+1. P. T. Nguyen et al. (2026). *TerraRepair: A Tool-Grounded LLM Agent for Infrastructure-as-Code Repair.* arXiv:2607.11390. https://arxiv.org/abs/2607.11390
 2. A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020). *Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2020). https://doi.org/10.1145/3377811.3380409
 3. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). https://doi.org/10.1109/ICSME.2019.00092
 4. W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013). *Testing Idempotence for Infrastructure as Code.* ACM/IFIP/USENIX International Middleware Conference (Middleware 2013). https://doi.org/10.1007/978-3-642-45065-5_19
 
-**Next chapter:** [[DevOps/Terraform/04_Modules_And_Architecture/01_Module_Design_Composition_And_Versioning|Module design, composition, and versioning]] turns from repairing single deployments to designing reusable building blocks — root, child, leaf, and logic modules — that make the next hundred deployments boring on purpose.
+**Next chapter:** [[DevOps/Terraform/03_Engine_And_State/06_Engine_Internals_Graph_Transformers_And_Cty_Type_System|06 — Engine internals: graph transformers, reconciliation algebra, and the cty type system]] turns from repairing single deployments to designing reusable building blocks — root, child, leaf, and logic modules — that make the next hundred deployments boring on purpose.

@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, serverless, functions, app-service, zero-downtime, devops, learning]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 12, pp. 336-355"
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 5"
@@ -15,14 +15,14 @@ source:
 
 # 20. Azure serverless, App Service, and zero downtime
 
-> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 5 — Azure Workloads and Compute|Azure workloads and compute]] · Prev: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform|Azure Kubernetes Service (AKS) with Terraform]] · Next: [[DevOps/Terraform/06_Security_Testing_And_CI_CD/01_Secrets_Key_Vault_And_Ephemeral_Terraform|Secrets, Key Vault, and ephemeral Terraform]]
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 5 — Azure Workloads and Compute|Azure workloads and compute]] · Prev: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform|Azure Kubernetes Service (AKS) with Terraform]] · Next: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/05_Azure_AzAPI_Verified_Modules_And_Hybrid_Provider_Patterns|05 — Azure AzAPI 2.x, Azure Verified Modules (AVM), and hybrid provider patterns]]
 
 > [!abstract] Abstract
 > Serverless and platform-as-a-service hosting invert the virtual-machine delivery order: Terraform provisions the execution platform first, and the pipeline publishes application packages into resources that must already exist. This note formalizes deployment-order inversion across virtual machines, containers, and serverless, App Service plan constraints, Key Vault reference authorization, deployment-slot swapping, and Expand and Contract migration as the safe-change model for live systems [1][2]. Berkeley's serverless analysis identifies cold-start latency, execution ceilings, and operational abstraction boundaries as the defining trade-offs of function platforms, while IaC security-smell research shows that inlined secrets and unguarded configuration settings are among the most common deployment defects [1][2]. The thesis is that zero downtime is a platform-supported release strategy built from content-driven replacement, health gating, double capacity, and reversible traffic switching, never a single Terraform lifecycle flag.
 
 **In one sentence:** Serverless inverts the virtual machine order, because Terraform provisions a static site and function platform first, and only then do you publish the application packages into the platform that Terraform created.
 
-**Thesis.** Match the deployment order to the paradigm, because a pipeline that bakes before Terraform for VMs will break completely when you reuse it for containers or serverless.
+**If you remember only one thing:** Match the deployment order to the paradigm, because a pipeline that bakes before Terraform for VMs will break completely when you reuse it for containers or serverless.
 
 Figure 1 compares deployment order across VMs, containers, and serverless.
 
@@ -74,7 +74,7 @@ Jonas et al. [1] characterize serverless computing by the abstraction of servers
 
 ## 2. A static website on the `$web` container
 
-The cheapest production host in Azure is a storage account. Mastering Ch. 12 opens with the arithmetic: a static site on Blob storage costs less than a cent per month at micro-transaction prices, against roughly $300 per month for a three-node Kubernetes cluster serving the same bytes. Azure handles load balancing, scaling, and TLS termination for the public endpoint.
+The cheapest production host in Azure is a storage account. Mastering Ch. 12 opens with the arithmetic: a static site on Blob storage costs less than a cent per month at micro-transaction prices, against roughly USD 300 per month for a three-node Kubernetes cluster serving the same bytes. Azure handles load balancing, scaling, and TLS termination for the public endpoint.
 
 Enable the static website feature and Azure creates the magic `$web` container, then routes the account's web endpoint to the index document inside it. The book's frontend is a Blazor WebAssembly publish output, which runs entirely client-side and therefore needs no server rendering tier at all.
 
@@ -493,4 +493,4 @@ You must rename a database column in production without downtime. Describe Expan
 3. W. Hummer, F. Rosenberg, F. Oliveira, and T. Eilam (2013). *Testing Idempotence for Infrastructure as Code.* ACM/IFIP/USENIX International Middleware Conference (Middleware 2013). DOI: https://doi.org/10.1007/978-3-642-45065-5_19
 4. F. Beetz and S. Harrer (2021). *GitOps: The Evolution of DevOps?* IEEE Software. DOI: https://doi.org/10.1109/MS.2021.3119106
 
-**Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/01_Secrets_Key_Vault_And_Ephemeral_Terraform|Secrets, Key Vault, and ephemeral Terraform]] opens Theme 6 by hardening everything you just built, from short-lived pipeline identity to secrets that never touch state as values.
+**Next chapter:** Continue with [[DevOps/Terraform/05_Azure_Workloads_And_Compute/05_Azure_AzAPI_Verified_Modules_And_Hybrid_Provider_Patterns|05 — Azure AzAPI 2.x, Azure Verified Modules (AVM), and hybrid provider patterns]] to close provider coverage gaps while keeping one clear state owner per Azure resource.

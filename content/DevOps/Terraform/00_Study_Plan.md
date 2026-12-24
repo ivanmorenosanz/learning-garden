@@ -1,16 +1,17 @@
 ---
-tags: [terraform, azure, iac, devops, study-plan, learning]
+tags: [terraform, opentofu, azure, aws, gcp, iac, devops, study-plan, learning]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - https://developer.hashicorp.com/terraform/docs
+  - https://developer.hashicorp.com/certifications/infrastructure-automation
   - https://opentofu.org/docs/
   - https://registry.terraform.io/providers/hashicorp/azurerm/latest
   - https://learn.microsoft.com/en-us/azure/developer/terraform/
   - https://www.hashicorp.com/certification/terraform-associate
 ---
 
-# 00 — Terraform study plan (30 daily skills)
+# 00 — Terraform study plan (45 daily skills)
 
 > Up: [[DevOps/Terraform/Terraform|Terraform index]] · Labs: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|Hands-on Azure labs]] · Exam: [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|Practice exam]]
 
@@ -18,13 +19,13 @@ source:
 
 **If you remember only one thing:** Pin the engine and providers, commit the lock file, and never store a long-lived Azure secret you could replace with a federated identity.
 
-**Time budget:** 45–90 minutes per day for 30 days, or a 25-minute busy-day sprint when time is short. If Azure identities and networking are new to you, keep the daily order and repeat the lab rather than skipping a day.
+**Time budget:** 45–90 minutes per day for 45 days, or a 25-minute busy-day sprint when time is short. If Azure identities and networking are new to you, keep the daily order and repeat the lab rather than skipping a day.
 
 ## How to use this plan
 
 Each day owns one small skill, and the order is deliberate: the cold drill comes before the chapter, the chapter before the lab, and the solo pass check closes the day with notes and AI closed.
 
-1. **Run the cold drill first (5–10 min):** write the HCL or predict the plan summary before opening the chapter, using `azurerm ~> 4.0` and Terraform `1.10`–`1.12+` semantics.
+1. **Run the cold drill first (5–10 min):** write the HCL or predict the plan summary before opening the chapter, using `azurerm ~> 4.0`, Terraform `1.10`–`1.14+`, and OpenTofu `1.7`–`1.11+` semantics.
 2. **Read the chapter and answer its collapsed `Think first` checkpoints (20–30 min):** commit to an answer before opening the solution or the next note.
 3. **Complete the note's lab or HCL in your sandbox (20–40 min):** run `terraform fmt`, `validate`, `plan -out`, and `apply` from the saved plan; read the plan summary before you approve.
 4. **Take the chapter's hidden-solution `Chapter exam` closed-book (10 min):** mark each answer pass or fail, not "almost", and record misses in the weak-spot log.
@@ -39,7 +40,7 @@ Complete every item below before your first `terraform apply`. Tick a box only a
 - [ ] You have a dedicated sandbox Azure subscription, separate from production and personal subscriptions.
 - [ ] You have a monthly cost budget with email alerts at a low threshold, and you know how to delete a resource group.
 - [ ] You have installed Azure CLI and signed in, and `az account show` lists your sandbox subscription as active.
-- [ ] You have installed `tenv`, and Terraform `1.10`–`1.12+` (or OpenTofu) is pinned and selectable with `tenv use`.
+- [ ] You have installed `tenv`, and Terraform `1.10`–`1.14+` (or OpenTofu `1.7`–`1.11+`) is pinned and selectable with `tenv use`.
 - [ ] You have installed VS Code with the HashiCorp Terraform extension, and HCL highlighting plus `terraform fmt` on save work.
 - [ ] You have configured Git and created a private GitHub repository for your lab code.
 - [ ] You use a password manager with MFA enabled on both your Azure and GitHub accounts.
@@ -130,45 +131,82 @@ Work the phases in order. Each row links the chapter and lab that carry the day'
 | 29 | Enterprise Azure landing zones and layering | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/01_Enterprise_Azure_Landing_Zones_And_Layering\|01 — Enterprise Azure landing zones and layering]] · [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs\|Lab 7 — Full three-layer production capstone and Brikman's 13-row checklist]] | Sketch Layer 10, Layer 40, and Layer 50 with separate state keys, then build Lab 7's bootstrap, management, and workload layers and audit Brikman's 13 rows. | PASS if every layer plans `No changes`, each backend and remote-state block uses `use_azuread_auth = true`, and teardown runs 50 then 40 then 10. |
 | 30 | Custom providers, alternative interfaces, and OpenTofu | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/02_Custom_Providers_Alternative_Interfaces_And_OpenTofu\|02 — Custom providers, alternative interfaces, and OpenTofu]] · [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|03 — Practice exam and objective map]] · [[DevOps/Terraform/08_Practice_And_Reference/04_Glossary\|04 — Glossary]] | Explain the provider gRPC protocol and `.tofu` shadowing, run `tofu init && tofu plan` on one lab root, then take the practice exam closed-book. | PASS if the `tofu` plan matches Terraform, you score at least 80% on the practice exam, and you define state, DAG, backend, provider, module, and drift from the glossary unaided. |
 
+
+### Phase 8 — Internals, Multi-Cloud Backends, Stacks and Terragrunt (Days 31–36)
+
+*Table 7a: Phase 8 daily skills, drills, and solo pass checks.*
+
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 31 | IaC ecosystem comparison: Pulumi, Crossplane, Bicep, and Ansible | [[DevOps/Terraform/01_Foundations/04_IaC_Ecosystem_Comparison_Pulumi_Crossplane_Bicep_Ansible\|04 — IaC ecosystem comparison]] | List one scenario where Pulumi, Crossplane, Bicep, and Ansible each beats Terraform, and one where they lose. | PASS if you can contrast state model, language, and reconciliation loop for all four tools in one line each. |
+| 32 | Ephemeral resources, write-only arguments, and modern HCL | [[DevOps/Terraform/02_HCL_Language/06_Ephemeral_Resources_Write_Only_Arguments_And_Modern_HCL\|06 — Ephemeral resources and modern HCL]] | Declare an `ephemeral` block for a short-lived token and a `*_wo` argument, then predict what appears in state. | PASS if the token never appears in state or saved plan, `*_wo_version` triggers an update, and you can explain `provider::` functions and `sensitive()`. |
+| 33 | Engine internals: graph transformers and cty | [[DevOps/Terraform/03_Engine_And_State/06_Engine_Internals_Graph_Transformers_And_Cty_Type_System\|06 — Engine internals]] | Trace how a reference becomes an edge, then name which transformer reverses destroy ordering. | PASS if you explain `ReferenceTransformer`, `DestroyEdgeTransformer`, `CBDEdgeTransformer`, Kahn/Tarjan, and one cty conversion error. |
+| 34 | Multi-cloud backends, performance, and state DR | [[DevOps/Terraform/03_Engine_And_State/07_Multi_Cloud_Backends_Performance_And_State_Disaster_Recovery\|07 — Multi-cloud backends and state DR]] | Sketch an S3 plus GCS plus Azure Blob backend matrix and predict which flag lowers plan latency. | PASS if you compare HTTP, Consul, pg, S3, GCS, and Azure backends and state an RPO/RTO recovery drill using `-minimal-refresh` and `-parallelism`. |
+| 35 | Terragrunt, Atmos, and DRY multi-root orchestration | [[DevOps/Terraform/04_Modules_And_Architecture/04_Terragrunt_Atmos_And_DRY_Multi_Root_Orchestration\|04 — Terragrunt, Atmos, and DRY orchestration]] | Write a Terragrunt `include` and `dependency` block for two units without copying backend config. | PASS if `run-all` respects dependency order, each unit keeps its own state, and you can compare Terragrunt with an Atmos stack manifest. |
+| 36 | Terraform Stacks: components, deployments, and deferred changes | [[DevOps/Terraform/04_Modules_And_Architecture/05_Terraform_Stacks_Components_Deployments_And_Deferred_Changes\|05 — Terraform Stacks]] | Split one root into `.tfcomponent.hcl` and `.tfdeploy.hcl` and predict how a deferred change resolves. | PASS if you explain components, deployments, linked stacks, and deferred changes, and distinguish Stacks files from classic `terraform` roots. |
+
+### Phase 9 — AzAPI, Stateful DR, Advanced Testing and Air-Gapped Supply Chain (Days 37–40)
+
+*Table 7b: Phase 9 daily skills, drills, and solo pass checks.*
+
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 37 | Azure AzAPI, verified modules, and hybrid provider patterns | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/05_Azure_AzAPI_Verified_Modules_And_Hybrid_Provider_Patterns\|05 — AzAPI, AVM, and hybrid patterns]] | Choose `azapi_resource` for one preview Azure feature and an AVM module for a standard landed VNet; explain why. | PASS if you can explain `Azure/azapi` 2.x payloads, AVM versioning, identity-based import, and when to mix `azapi` with `azurerm`. |
+| 38 | Stateful databases, edge networking, and multi-region DR | [[DevOps/Terraform/05_Azure_Workloads_And_Compute/06_Stateful_Databases_Edge_Networking_And_Multi_Region_DR\|06 — Stateful databases, edge networking, and DR]] | Sketch Azure SQL failover group, Cosmos DB consistency, vWAN hub, and Private Link Service in one multi-region drawing. | PASS if you justify RPO/RTO choices for database replication and explain how edge networking and Private Link Service join regions. |
+| 39 | Advanced Terraform testing: mocking, overrides, and continuous validation | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/06_Advanced_Terraform_Test_Mocking_Overrides_And_Continuous_Validation\|06 — Advanced Terraform testing]] | Write a `run` block with `override_resource`, `expect_failures`, and one continuous validation `check`. | PASS if a mocked test exercises a failure path with zero cloud calls and you can distinguish overrides from `mock_provider` and continuous validation. |
+| 40 | Air-gapped supply-chain security, mirrors, and plugin caching | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/07_Air_Gapped_Supply_Chain_Security_Mirrors_And_Plugin_Caching\|07 — Air-gapped supply-chain security]] | Configure a `filesystem_mirror` and `TF_PLUGIN_CACHE_DIR`, then run `terraform providers mirror` offline. | PASS if `init` succeeds with registry access blocked, lockfile hashes match, and you can explain `h1:` and `zh:` hash differences. |
+
+### Phase 10 — Multi-Cloud AWS/GCP, Custom Go Providers, OpenTofu Deep Dive and Professional Capstone (Days 41–45)
+
+*Table 7c: Phase 10 daily skills, drills, and solo pass checks.*
+
+| Day | Daily skill | Note and lab | Try first (before reading) | Solo pass check |
+|---|---|---|---|---|
+| 41 | AWS architecture: IAM, VPC, EC2, EKS, Lambda, and S3 locking | [[DevOps/Terraform/08_Multi_Cloud_AWS_And_GCP/01_AWS_Terraform_Architecture_IAM_VPC_EC2_EKS_Lambda_And_S3_Locking\|01 — AWS Terraform architecture]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 12 — AWS S3 native locking]] | Write an S3 backend with `use_lockfile = true`, one IAM assume-role provider, and an IRSA/Pod Identity trust policy. | PASS if the bucket locks via `use_lockfile`, no static AWS keys exist, and you can explain IRSA vs. EKS Pod Identity vs. WIF. |
+| 42 | GCP architecture: IAM, VPC, GCE, GKE, Cloud Run, and GCS state | [[DevOps/Terraform/08_Multi_Cloud_AWS_And_GCP/02_GCP_Terraform_Architecture_IAM_VPC_GCE_GKE_Cloud_Run_And_GCS_State\|02 — GCP Terraform architecture]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 12 — GCP GCS state and Workload Identity]] | Write a `backend "gcs"` block with bucket prefix and one GKE Workload Identity binding. | PASS if GCS versioning protects state, GKE Workload Identity maps service accounts, and you can compare GCS and S3 backend semantics. |
+| 43 | Custom Go providers with Plugin Framework and Protocol v6; OpenTofu deep dive | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/03_Building_Custom_Providers_With_Plugin_Framework_And_Protocol_V6\|03 — Custom Go providers]] · [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/04_OpenTofu_Deep_Dive_State_Encryption_Provider_For_Each_And_Migration\|04 — OpenTofu deep dive]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 10 — OpenTofu state encryption]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 13 — custom Go provider]] | Scaffold a protocol v6 provider with a plan modifier, state upgrader, and muxed SDKv2 resource; then encrypt state with OpenTofu. | PASS if `terraform providers schema -json` shows your provider, `UpgradeState` migrates version 0 to 1, and OpenTofu state is encrypted at rest. |
+| 44 | Advanced multi-cloud labs: ephemeral secrets, Terragrunt, and provider for_each | [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 8 — ephemeral secrets and write-only values]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 11 — Terragrunt DRY stack]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Lab 10 — OpenTofu provider for_each]] | Run Labs 8 and 11 without the solution: ephemeral DB credential injection plus a two-unit Terragrunt dependency graph, then review the provider `for_each` pattern from Lab 10. | PASS if secrets never enter state, `terragrunt run-all plan` orders units correctly, and all outputs stay minimal. |
+| 45 | Incident runbook and professional capstone | [[DevOps/Terraform/08_Practice_And_Reference/06_Terraform_Troubleshooting_And_Incident_Runbook\|06 — Troubleshooting and incident runbook]] · [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|03 — Practice exam]] · [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs\|Labs 8–13]] | Walk `TF-TR-01` through `TF-TR-40` by symptom, recover from `errored.tfstate`, and take the 50-question Associate 004 plus Professional scenario exam closed-book. | PASS if you resolve 3 seeded incidents using the runbook, score at least 80% on the exam, and defend the 9-theme 49-note map and 200+ term glossary from memory. |
+
 ## Topic AI tutor prompts
 
-Copy one prompt per study session. Every prompt is grounded only in the current chapter plus Terraform `1.10`–`1.12+` and `azurerm ~> 4.0` documentation.
+Copy one prompt per study session. Every prompt is grounded only in the current chapter plus Terraform `1.10`–`1.14+`, OpenTofu `1.7`–`1.11+`, `azurerm ~> 4.0`, and multi-cloud AWS/GCP provider documentation.
 
 **1. Socratic Terraform tutor**
 
 ```text
-Act as a Socratic Terraform tutor for [CHAPTER NAME]. Ground every answer in Terraform 1.10–1.12+ and the azurerm ~> 4.0 provider. Ask one question at a time and give only the smallest hint that unblocks me. Never write complete HCL, never paste a finished configuration, and never reveal a solution until I answer. Stop when I can state the invariant in my own words.
+Act as a Socratic Terraform tutor for [CHAPTER NAME]. Ground every answer in Terraform 1.10–1.14+, OpenTofu 1.7–1.11+, the azurerm ~> 4.0 provider, and AWS/GCP provider semantics where the chapter covers them. Ask one question at a time and give only the smallest hint that unblocks me. Never write complete HCL, never paste a finished configuration, and never reveal a solution until I answer. Stop when I can state the invariant in my own words.
 ```
 
 **2. HCL and plan critique**
 
 ```text
-Review this HCL and its terraform plan output for [CHAPTER NAME]. Use only azurerm ~> 4.0 and Terraform 1.10–1.12+ semantics. Point to the single biggest correctness, security, or state-safety issue and explain why it matters in one paragraph. Do not rewrite the code; propose the smallest directional fix.
+Review this HCL and its terraform plan output for [CHAPTER NAME]. Use only azurerm ~> 4.0, Terraform 1.10–1.14+, OpenTofu 1.7–1.11+, and AWS/GCP provider semantics where relevant. Point to the single biggest correctness, security, or state-safety issue and explain why it matters in one paragraph. Do not rewrite the code; propose the smallest directional fix.
 [PASTE HCL AND PLAN]
 ```
 
 **3. Plan-prediction and bug-spotting quizzer**
 
 ```text
-Quiz me on [CHAPTER NAME] with 5 plan-prediction questions. Each question gives a small azurerm ~> 4.0 HCL snippet and asks for the exact plan summary and resource addresses before I run Terraform. Then give 5 bug-spotting questions where one line violates Terraform 1.10–1.12+ or azurerm ~> 4.0 rules. Do not reveal answers until I reply.
+Quiz me on [CHAPTER NAME] with 5 plan-prediction questions. Each question gives a small azurerm ~> 4.0 HCL snippet and asks for the exact plan summary and resource addresses before I run Terraform. Then give 5 bug-spotting questions where one line violates Terraform 1.10–1.14+, OpenTofu 1.7–1.11+, or azurerm ~> 4.0 rules. Do not reveal answers until I reply.
 ```
 
 **4. Spaced-review flashcard generator**
 
 ```text
-Generate 10 spaced-review flashcards for [CHAPTER NAME], hardest first. Test only Terraform 1.10–1.12+ and azurerm ~> 4.0 facts that appear in real plans, state, modules, or Azure resources. Format each as "Q: ... / A: ..." with a one-line why-it-matters note, and keep every answer under 25 words.
+Generate 10 spaced-review flashcards for [CHAPTER NAME], hardest first. Test only Terraform 1.10–1.14+, OpenTofu 1.7–1.11+, and azurerm ~> 4.0 facts that appear in real plans, state, modules, or Azure resources. Format each as "Q: ... / A: ..." with a one-line why-it-matters note, and keep every answer under 25 words.
 ```
 
 **5. Teach-back test**
 
 ```text
-Teach-back test for [CHAPTER NAME]. Play a curious beginner who has never used Terraform. Ask me "why?" after every explanation and challenge vague answers with one concrete Azure example. Do not correct me until I finish; then list the two gaps in my explanation and one precise fact from the Terraform 1.10–1.12+ or azurerm ~> 4.0 docs that closes each gap.
+Teach-back test for [CHAPTER NAME]. Play a curious beginner who has never used Terraform. Ask me "why?" after every explanation and challenge vague answers with one concrete Azure example. Do not correct me until I finish; then list the two gaps in my explanation and one precise fact from the Terraform 1.10–1.14+, OpenTofu 1.7–1.11+, or azurerm ~> 4.0 docs that closes each gap.
 ```
 
 **6. Ten-minute tough role-play**
 
 ```text
-Run a 10-minute tough role-play for [CHAPTER NAME]. Pick one role and announce it: Strict PR Reviewer, Production Drift Incident Responder, Azure Security & FinOps Architect, or Staff Platform Interviewer. Ask 5 hard questions grounded in Terraform 1.10–1.12+ and azurerm ~> 4.0. Score my answers from 1–10 on Safety, azurerm ~> 4.0 Accuracy, and Clarity, then give one concrete fix.
+Run a 10-minute tough role-play for [CHAPTER NAME]. Pick one role and announce it: Strict PR Reviewer, Production Drift Incident Responder, Azure Security & FinOps Architect, or Staff Platform Interviewer. Ask 5 hard questions grounded in Terraform 1.10–1.14+, OpenTofu 1.7–1.11+, and azurerm ~> 4.0. Score my answers from 1–10 on Safety, azurerm ~> 4.0 Accuracy, and Clarity, then give one concrete fix.
 ```
 
 ## Progress and spaced-review tracker
@@ -184,6 +222,9 @@ Keep entries vendor-neutral: record only skills, dates, and results — never su
 - [ ] Phase 5 — Azure Workloads (Days 19–23)
 - [ ] Phase 6 — Security, Testing and CI/CD (Days 24–28)
 - [ ] Phase 7 — Enterprise Scale, OpenTofu and Capstone (Days 29–30)
+- [ ] Phase 8 — Internals, Multi-Cloud Backends, Stacks and Terragrunt (Days 31–36)
+- [ ] Phase 9 — AzAPI, Stateful DR, Advanced Testing and Air-Gapped Supply Chain (Days 37–40)
+- [ ] Phase 10 — Multi-Cloud AWS/GCP, Custom Go Providers, OpenTofu Deep Dive and Professional Capstone (Days 41–45)
 
 **Spaced-review table**
 
@@ -223,6 +264,21 @@ Record the date of each review; the Solo pass column in the ladder is the one th
 | 28 | HCP Terraform and TACOS platforms | [ ] | | | | | |
 | 29 | Enterprise Azure landing zones and layering | [ ] | | | | | |
 | 30 | Custom providers, alternative interfaces, and OpenTofu | [ ] | | | | | |
+| 31 | IaC ecosystem comparison: Pulumi, Crossplane, Bicep, and Ansible | [ ] | | | | | |
+| 32 | Ephemeral resources, write-only arguments, and modern HCL | [ ] | | | | | |
+| 33 | Engine internals: graph transformers and cty | [ ] | | | | | |
+| 34 | Multi-cloud backends, performance, and state DR | [ ] | | | | | |
+| 35 | Terragrunt, Atmos, and DRY multi-root orchestration | [ ] | | | | | |
+| 36 | Terraform Stacks: components, deployments, and deferred changes | [ ] | | | | | |
+| 37 | Azure AzAPI, verified modules, and hybrid provider patterns | [ ] | | | | | |
+| 38 | Stateful databases, edge networking, and multi-region DR | [ ] | | | | | |
+| 39 | Advanced Terraform testing: mocking, overrides, and continuous validation | [ ] | | | | | |
+| 40 | Air-gapped supply-chain security, mirrors, and plugin caching | [ ] | | | | | |
+| 41 | AWS architecture: IAM, VPC, EC2, EKS, Lambda, and S3 locking | [ ] | | | | | |
+| 42 | GCP architecture: IAM, VPC, GCE, GKE, Cloud Run, and GCS state | [ ] | | | | | |
+| 43 | Custom Go providers with Plugin Framework and Protocol v6; OpenTofu deep dive | [ ] | | | | | |
+| 44 | Advanced multi-cloud labs: ephemeral credentials and Terragrunt | [ ] | | | | | |
+| 45 | Incident runbook and professional capstone | [ ] | | | | | |
 
 **Weak spots and re-test log**
 
@@ -239,11 +295,13 @@ Record the date of each review; the Solo pass column in the ladder is the one th
 | Resource | Use |
 |---|---|
 | [Terraform documentation](https://developer.hashicorp.com/terraform/docs) | Language, CLI, state, backend, and testing reference |
-| [OpenTofu documentation](https://opentofu.org/docs/) | OpenTofu engine, state encryption, and migration notes |
+| [OpenTofu documentation](https://opentofu.org/docs/) | OpenTofu 1.7–1.11 engine, state encryption, provider for_each, and migration notes |
 | [HashiCorp azurerm provider](https://registry.terraform.io/providers/hashicorp/azurerm/latest) | Resource arguments, deprecations, and 4.x schema changes |
 | [Terraform on Microsoft Learn](https://learn.microsoft.com/en-us/azure/developer/terraform/) | AzureRM backend, authentication, and Azure best practices |
-| [HashiCorp Terraform Associate (003)](https://www.hashicorp.com/certification/terraform-associate) | Official exam objectives for the practice exam |
+| [HashiCorp Terraform Certifications (Associate 004 & TAOP)](https://developer.hashicorp.com/certifications/infrastructure-automation) | Official exam objectives for the practice exam and professional track |
 | [Azure documentation](https://learn.microsoft.com/en-us/azure/) | Service limits, regions, and networking concepts behind the patterns |
+| [Terragrunt](https://terragrunt.gruntwork.io/docs/) | DRY multi-root orchestration, includes, and dependencies |
+| [Atmos](https://atmos.tools/) | Configuration-as-data stack manifests for Terraform |
 
 ## Next step
 

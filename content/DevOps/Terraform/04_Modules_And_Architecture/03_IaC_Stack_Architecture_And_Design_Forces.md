@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, architecture, stacks, design-forces, cohesion, coupling]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - "Kief Morris, Infrastructure as Code, Ch. 5 (design principles and forces), Ch. 6-7 (components and stack patterns), Ch. 8 (configuring stack instances), Ch. 9 (integrating stacks), Ch. 12 (environments)"
   - "Robert Glenn, Terraform at Scale, Ch. 6 (optimizing state) and Ch. 8 (evolving projects and signals for change)"
@@ -15,14 +15,14 @@ source:
 
 # 16. IaC stack architecture and design forces
 
-> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 4 — Modules and Architecture|Modules and architecture]] · Prev: [[DevOps/Terraform/04_Modules_And_Architecture/02_Multi_Provider_Multi_Subscription_And_Multi_Region|Multi-provider, multi-subscription, and multi-region]] · Next: [[DevOps/Terraform/05_Azure_Workloads_And_Compute/01_Azure_Networking_And_Security_Patterns|Azure networking and security patterns]]
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 4 — Modules and Architecture|Modules and architecture]] · Prev: [[DevOps/Terraform/04_Modules_And_Architecture/02_Multi_Provider_Multi_Subscription_And_Multi_Region|Multi-provider, multi-subscription, and multi-region]] · Next: [[DevOps/Terraform/04_Modules_And_Architecture/04_Terragrunt_Atmos_And_DRY_Multi_Root_Orchestration|04 — Terragrunt, Atmos, and DRY multi-root orchestration]]
 
 > [!abstract] Abstract
 > A Terraform stack boundary is an architectural decision about what changes together, fails together, and is owned by whom, and mis-sized boundaries degrade delivery metrics as surely as defective resource code. This note systematizes Morris's design forces, dependency-injection contracts, stack sizing patterns, and Glenn's split-or-merge signals into a decision framework for Terraform root modules and their Azure bulkheads [1]. Empirical IaC research and industrial surveys confirm that complexity, coupling, and cross-team coordination are among the strongest predictors of maintainability problems and operational friction [1][2]. The thesis is that boundaries should be derived from change cohesion, explicit interfaces, and measured signals — never from folder aesthetics or resource counts alone.
 
 **In one sentence:** A stack boundary is a decision about what changes together, fails together, and is owned by whom, so you size each Terraform root by its design forces rather than by how much code you managed to write in one folder.
 
-**Thesis.** When unrelated workloads share one state, every change deploys everything, tests everything, and risks everything — split along cohesion of change and ownership until each state is small enough to plan, review, and roll back with confidence.
+**If you remember only one thing:** when unrelated workloads share one state, every change deploys everything, tests everything, and risks everything — split along cohesion of change and ownership until each state is small enough to plan, review, and roll back with confidence.
 
 Figure 1 diagrams the anatomy of a stack boundary.
 
@@ -391,42 +391,54 @@ Close your notes and AI chat before answering. Aim for at least **5/6** cleanly 
 A single root now deploys the hub network, three services, and both databases. Developers complain that onboarding is slow, debugging sprawls, and fixes cause new problems. Which Morris pattern and diagnostic apply?
 
 > [!success]- Show solution
-> This is a Monolithic Stack. The symptoms match Morris's sidebar exactly, and the leading indicator to check is multiple teams editing the same stack simultaneously. Split toward Shared, Single Service, and Micro stacks along change cohesion.
+> **Answer:** This is a Monolithic Stack. The symptoms match Morris's sidebar exactly, and the leading indicator to check is multiple teams editing the same stack simultaneously. Split toward Shared, Single Service, and Micro stacks along change cohesion.
+>
+> **Why:** A root that is hard to understand, slow to onboard, and risky to debug has outgrown its boundary, and concurrent editors turn every change into a coordination and lock-contention problem.
 
 ### Question 2
 
 Which Azure objects best express a Micro Stack split for a data-bearing service?
 
 > [!success]- Show solution
-> Separate roots and states per concern — compute in one resource group, data in its own resource group with its own backend key and longer lifecycle — inside the workload subscription. Compute replacement must never trigger a database rebuild or restore.
+> **Answer:** Separate roots and states per concern — compute in one resource group, data in its own resource group with its own backend key and longer lifecycle — inside the workload subscription. Compute replacement must never trigger a database rebuild or restore.
+>
+> **Why:** Micro Stacks isolate concerns that change at different rates, so churning compute cannot threaten data-bearing resources or widen a routine plan into a database lifecycle decision.
 
 ### Question 3
 
 A teammate proposes copying `live/prod/app` to `live/stage/app` and editing the copy per environment. Name the anti-pattern and the correct structure.
 
 > [!success]- Show solution
-> Snowflakes as Code. Keep one reusable stack or module project and differentiate instances with typed parameters through versioned `.tfvars` files, pipeline parameters, or a parameter registry.
+> **Answer:** Snowflakes as Code. Keep one reusable stack or module project and differentiate instances with typed parameters through versioned `.tfvars` files, pipeline parameters, or a parameter registry.
+>
+> **Why:** Copied projects have no shared source of truth, so fixes land in some copies only and the environments drift apart permanently.
 
 ### Question 4
 
 A consumer stack finds subnets by an undocumented naming wildcard. Which discovery pattern is this, and what contract does it create?
 
 > [!success]- Show solution
-> Resource Matching. The matching pattern becomes a contract, so the provider team must communicate supported patterns and preserve them, or the dependency breaks silently. Prefer supported tags or published outputs for cross-team use.
+> **Answer:** Resource Matching. The matching pattern becomes a contract, so the provider team must communicate supported patterns and preserve them, or the dependency breaks silently. Prefer supported tags or published outputs for cross-team use.
+>
+> **Why:** A data source filtered by names or tags discovers resources implicitly; renaming or retagging on the provider side breaks every consumer without a reviewed interface change.
 
 ### Question 5
 
 Your root's plans now take 25 minutes, lock waits queue every afternoon, and two teams commit daily. Which Glenn signals fired, and what decision do they force?
 
 > [!success]- Show solution
-> Two measurable signals fired — frequency and aggregate duration of lock delays, plus distinct operating teams greater than one — alongside Brikman's 20-minute plan-duration threshold for bloated state. Decide deliberately to split by team and lifecycle, consolidate responsibility, or merge teams.
+> **Answer:** Two measurable signals fired — frequency and aggregate duration of lock delays, plus distinct operating teams greater than one — alongside Brikman's 20-minute plan-duration threshold for bloated state. Decide deliberately to split by team and lifecycle, consolidate responsibility, or merge teams.
+>
+> **Why:** Lock wait time grows nonlinearly as utilization approaches one, and more than one operating team is Glenn's red line requiring an explicit ownership decision rather than drift.
 
 ### Question 6
 
 Configuration for twelve service instances now lives in twelve forked module copies. Which Morris Chapter 8 pattern scales this safely?
 
 > [!success]- Show solution
-> A Stack Parameter Registry — or versioned configuration files with pipeline parameters as the lighter step — so one codebase serves every instance and values live in a governed, auditable location.
+> **Answer:** A Stack Parameter Registry — or versioned configuration files with pipeline parameters as the lighter step — so one codebase serves every instance and values live in a governed, auditable location.
+>
+> **Why:** Parameters keep instance identity distinct without forking code, and a governed registry scales lookup and review once file sprawl becomes the bottleneck.
 
 ## References
 
@@ -435,4 +447,4 @@ Configuration for twelve service instances now lives in twelve forked module cop
 3. F. Beetz and S. Harrer (2021). *GitOps: The Evolution of DevOps?* IEEE Software. DOI: https://doi.org/10.1109/MS.2021.3119106
 4. A. Rahman, R. Mahdavi-Hezaveh, and L. Williams (2019). *A Systematic Mapping Study of Infrastructure as Code Research.* Information and Software Technology (preprint: arXiv:1807.04872). https://arxiv.org/abs/1807.04872
 
-**Next chapter:** [[DevOps/Terraform/05_Azure_Workloads_And_Compute/01_Azure_Networking_And_Security_Patterns|Azure networking and security patterns]] applies stack thinking to the hardest shared component of all — the virtual network — with hub-and-spoke peering, NSGs and ASGs, private endpoints, and the Azure Load Balancer Lego set in canonical `azurerm ~> 4.0` code.
+**Next chapter:** [[DevOps/Terraform/04_Modules_And_Architecture/04_Terragrunt_Atmos_And_DRY_Multi_Root_Orchestration|04 — Terragrunt, Atmos, and DRY multi-root orchestration]] applies stack thinking to the hardest shared component of all — the virtual network — with hub-and-spoke peering, NSGs and ASGs, private endpoints, and the Azure Load Balancer Lego set in canonical `azurerm ~> 4.0` code.

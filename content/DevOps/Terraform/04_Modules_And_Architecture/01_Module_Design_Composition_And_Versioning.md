@@ -1,14 +1,14 @@
 ---
 tags: [terraform, azure, iac, devops, learning, modules, composition, versioning, registry, avm]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - "Terraform: Up and Running (Brikman), Ch. 4 and Ch. 8 — reusable modules, production-grade qualities, path.module, and version pinning"
   - "Infrastructure as Code (Morris), Ch. 5 and Ch. 10 — CUPID, cohesion and coupling, and library module patterns"
   - "Terraform at Scale (Glenn), Ch. 5 — root, leaf and logic modules, composition versus embedded modules, registries, and deprecation"
   - "Mastering Terraform (Tinderholt), Ch. 1 — module sources including GitHub and Azure DevOps SSH with pinned refs"
   - "Dalla Palma et al. (2021), Within-Project Defect Prediction of Infrastructure-as-Code Using Product and Process Metrics, IEEE Transactions on Software Engineering — DOI: https://doi.org/10.1109/TSE.2021.3051492"
-  - "Begoug, Ouni, and Chouchen (2025), How Do Infrastructure-as-Code Practitioners Update Their Dependencies? An Empirical Study on Terraform Module Updates, IEEE/ACM MSR 2025 — DOI: https://doi.org/10.1109/MSR66628.2025.00126"
+  - "Begoug, Ouni, and Chouchen (2025), How Do Infrastructure-as-Code Practitioners Update Their Dependencies? An Empirical Study on Terraform Module Updates, IEEE/ACM MSR 2025 — DOI: https://doi.org/10.1109/MSR66628.2025.00100"
   - "Rahman, Mahdavi-Hezaveh, and Williams (2019), A Systematic Mapping Study of Infrastructure as Code Research, Information and Software Technology — https://arxiv.org/abs/1807.04872"
   - "Guerriero et al. (2019), Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry, IEEE ICSME 2019 — DOI: https://doi.org/10.1109/ICSME.2019.00092"
   - "https://developer.hashicorp.com/terraform/language/modules/develop"
@@ -25,7 +25,7 @@ source:
 
 **In one sentence:** A Terraform module is a reusable, versioned building block with an explicit input and output contract, and good module design is what turns copy-pasted Azure configuration into a composable platform.
 
-**Thesis.** Design modules to be small, composable, testable, and versioned — Brikman's four qualities — and compose leaf modules flatly at the root instead of embedding them into opaque nests.
+**If you remember only one thing:** design modules to be small, composable, testable, and versioned — Brikman's four qualities — and compose leaf modules flatly at the root instead of embedding them into opaque nests.
 
 You have spent three themes learning to write one deployment correctly: expressions, state, surgery, and debugging. The next problem arrives at estate scale, when the same virtual network, storage, and Key Vault pattern must appear in forty resource groups without forty diverging copies. Modules are Terraform's answer, and this note establishes the taxonomy, the design qualities, the composition rules, and the sourcing and versioning discipline that make modules safe to share.
 
@@ -443,47 +443,59 @@ Close your notes and AI chat before answering. Aim for at least **5/6** cleanly 
 A child module reads a template with `file("templates/app.sh")` and breaks when a new root calls it from another folder. What is the bug, and what is the one-line fix?
 
 > [!success]- Show solution
-> Relative paths resolve against the caller's working directory, not the module file. Anchor the path with `path.module` as `"${path.module}/templates/app.sh"` so every caller resolves identically.
+> **Answer:** Relative paths resolve against the caller's working directory, not the module file. Anchor the path with `path.module` as `"${path.module}/templates/app.sh"` so every caller resolves identically.
+>
+> **Why:** `path.module` is the directory of the module that owns the file, so it remains stable regardless of which root module invokes the module or where the operator launched Terraform.
 
 ### Question 2
 
 Which module kind enforces your naming and tagging conventions without creating anything, and how do you test it cheaply?
 
 > [!success]- Show solution
-> A logic module returns computed names and tags as outputs and creates no resources. Test it through `terraform console` and native assertions, because there is no Azure state to manage.
+> **Answer:** A logic module returns computed names and tags as outputs and creates no resources. Test it through `terraform console` and native assertions, because there is no Azure state to manage.
+>
+> **Why:** Removing resource creation keeps the derivation pure and fast to test, while exposing the policy as an executable contract instead of a review comment.
 
 ### Question 3
 
 A reviewer demands you inline a third-party AVM pattern module because it embeds leaf modules internally. What is Glenn's ruling?
 
 > [!success]- Show solution
-> Refuse: treat published third-party modules as opaque terminating systems even when they embed internally. Reserve flat-composition strictness for your own local and internal modules.
+> **Answer:** Refuse: treat published third-party modules as opaque terminating systems even when they embed internally. Reserve flat-composition strictness for your own local and internal modules.
+>
+> **Why:** You cannot safely consume a published module if its internal composition disqualifies it, so composition discipline applies to modules you own and authorize, not to versioned external contracts.
 
 ### Question 4
 
 You must deploy the same app stack into three environments and create a variable number of storage containers inside each stack. Where does each `for_each` belong?
 
 > [!success]- Show solution
-> Place `for_each` on the `module` block at the root for whole-stack replication across environments, and on the container resource inside the leaf for the variable container count within one stack.
+> **Answer:** Place `for_each` on the `module` block at the root for whole-stack replication across environments, and on the container resource inside the leaf for the variable container count within one stack.
+>
+> **Why:** Whole-stack replication duplicates the entire lifecycle per environment, while per-resource iteration handles one varying resource type inside an otherwise fixed stack.
 
 ### Question 5
 
 A Git-sourced internal module floats on its default branch and changed behavior under a calm plan. Name the two controls that prevent recurrence.
 
 > [!success]- Show solution
-> Pin an explicit tag with `?ref=v1.2.0` (or a registry `version`) at every call site, and run `terraform init -upgrade` after changing the pin so the cached module under `.terraform/modules` matches the reviewed version.
+> **Answer:** Pin an explicit tag with `?ref=v1.2.0` (or a registry `version`) at every call site, and run `terraform init -upgrade` after changing the pin so the cached module under `.terraform/modules` matches the reviewed version.
+>
+> **Why:** A branch or default HEAD moves without any code change, so the module can change behavior under a calm plan; an explicit ref makes every upgrade a reviewed diff.
 
 ### Question 6
 
 Your module README's input table no longer matches `variables.tf`. Which tool fixes this class of problem, and what workflow keeps it fixed?
 
 > [!success]- Show solution
-> `terraform-docs` generates the inputs and outputs tables mechanically from the declarations. Wiring it into pre-commit hooks so stale documentation fails the commit keeps the contract honest permanently.
+> **Answer:** `terraform-docs` generates the inputs and outputs tables mechanically from the declarations. Wiring it into pre-commit hooks so stale documentation fails the commit keeps the contract honest permanently.
+>
+> **Why:** Generated documentation cannot drift silently from `variables.tf` and `outputs.tf`, so the README stays a truthful interface contract for callers.
 
 ## References
 
 1. S. Dalla Palma, D. Di Nucci, F. Palomba, and D. A. Tamburri (2021). *Within-Project Defect Prediction of Infrastructure-as-Code Using Product and Process Metrics.* IEEE Transactions on Software Engineering. DOI: https://doi.org/10.1109/TSE.2021.3051492
-2. M. Begoug, A. Ouni, and M. Chouchen (2025). *How Do Infrastructure-as-Code Practitioners Update Their Dependencies? An Empirical Study on Terraform Module Updates.* IEEE/ACM International Conference on Mining Software Repositories (MSR 2025). DOI: https://doi.org/10.1109/MSR66628.2025.00126
+2. M. Begoug, A. Ouni, and M. Chouchen (2025). *How Do Infrastructure-as-Code Practitioners Update Their Dependencies? An Empirical Study on Terraform Module Updates.* IEEE/ACM International Conference on Mining Software Repositories (MSR 2025). DOI: https://doi.org/10.1109/MSR66628.2025.00100
 3. A. Rahman, R. Mahdavi-Hezaveh, and L. Williams (2019). *A Systematic Mapping Study of Infrastructure as Code Research.* Information and Software Technology (preprint: arXiv:1807.04872). https://arxiv.org/abs/1807.04872
 4. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). DOI: https://doi.org/10.1109/ICSME.2019.00092
 

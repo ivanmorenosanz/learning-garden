@@ -1,7 +1,7 @@
 ---
 tags: [terraform, opentofu, azure, labs, hands-on, practice, devops, learning, theme-8]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 2–10 (including Table 8-2 Production-Grade Infrastructure Checklist)"
   - "Mark Tinderholt, Mastering Terraform, Ch. 10–12 and Ch. 16–17 (Azure VMs, AKS, Functions, import, Day-2)"
@@ -19,7 +19,7 @@ source:
 
 # 01 — Hands-on Azure labs
 
-> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 8 — Practice and Reference|Theme 8 — Practice and Reference]] · Prev: [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/02_Custom_Providers_Alternative_Interfaces_And_OpenTofu|Custom providers, alternative interfaces, and OpenTofu]] · Next: [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet|02 — CLI and HCL cheat sheet]]
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 9 — Practice, Runbook, and Reference|Theme 9 — Practice, Runbook, and Reference]] · Prev: [[DevOps/Terraform/08_Multi_Cloud_AWS_And_GCP/02_GCP_Terraform_Architecture_IAM_VPC_GCE_GKE_Cloud_Run_And_GCS_State|02 — GCP Terraform architecture: IAM, WIF, VPC, GCE, GKE, Cloud Run, and GCS state]] · Next: [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs|05 — Advanced hands-on labs (Labs 8–13)]]
 
 > [!abstract] Abstract
 > Eight progressive sandbox labs operationalize declarative infrastructure as code on Microsoft Azure using `azurerm ~> 4.0`, advancing from one resource group through remote state migration, reusable modules, private networking, container and serverless workloads, policy gates, and a three-layer production landing zone. The sequence exercises the convergence property formalized by Hummer et al., where reapplying an unchanged declarative configuration leaves the target system invariant [2], over a dependency graph that guarantees deterministic create and reverse-order destroy [1]. Remote state uses time-bounded Azure Blob leases for mutual exclusion [3], while private endpoints and Entra ID role assignments enact identity-centric Zero Trust controls [6] and pull-request policy gates apply GitOps reconciliation principles [4]. Every lab defines cost, validation, cleanup, and stretch criteria so full-lifecycle practice never leaves hourly-billed resources unattended.
@@ -1060,8 +1060,10 @@ run "verify_key_vault_rbac_enabled" {
 ```rego
 package main
 
-deny[msg] {
-  rc := input.resource_changes[_]
+import rego.v1
+
+deny contains msg if {
+  some rc in input.resource_changes
   rc.type == "azurerm_key_vault"
   rc.change.after.rbac_authorization_enabled != true
   msg := sprintf("%s must set rbac_authorization_enabled = true", [rc.address])
@@ -1573,4 +1575,4 @@ Before declaring the capstone production-ready, verify every row of Yevgeniy Bri
 7. HashiCorp. *Terraform `azurerm` Provider Documentation.* https://registry.terraform.io/providers/hashicorp/azurerm/latest
 8. Microsoft. *Terraform on Azure Documentation.* https://learn.microsoft.com/en-us/azure/developer/terraform/
 
-**Next chapter:** Keep [[DevOps/Terraform/08_Practice_And_Reference/02_CLI_And_HCL_Cheat_Sheet|02 — CLI and HCL cheat sheet]] open beside your terminal as you run these labs, then test your recall with [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|03 — Practice exam and objective map]].
+**Next chapter:** Keep [[DevOps/Terraform/08_Practice_And_Reference/05_Advanced_Multi_Cloud_Ephemeral_Terragrunt_And_Provider_Labs|05 — Advanced hands-on labs (Labs 8–13)]] open beside your terminal as you run these labs, then test your recall with [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|03 — Practice exam and objective map]].

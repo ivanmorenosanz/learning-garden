@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, hcp-terraform, terraform-enterprise, tacos, sentinel, opa, spacelift, devops, learning, theme-6]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - "Dhanasekaran and Gowda, HashiCorp Terraform Associate (003) Exam Guide, Ch. 9 (HCP Terraform capabilities — Objective 9)"
   - "Robert Hafner, Terraform in Depth, Ch. 6 (cloud block) and Ch. 8 (CD platforms, OIDC, and TACOS comparison)"
@@ -16,7 +16,7 @@ source:
 
 # 25. HCP Terraform and TACOS platforms
 
-> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 6 — Security, Testing and CI/CD|Security, testing, and CI/CD]] · Prev: [[DevOps/Terraform/06_Security_Testing_And_CI_CD/04_CI_CD_GitOps_And_Team_Workflows|CI/CD, GitOps, and team workflows]] · Next: [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/01_Enterprise_Azure_Landing_Zones_And_Layering|Enterprise Azure landing zones and layering]]
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 6 — Security, Testing and CI/CD|Security, testing, and CI/CD]] · Prev: [[DevOps/Terraform/06_Security_Testing_And_CI_CD/04_CI_CD_GitOps_And_Team_Workflows|CI/CD, GitOps, and team workflows]] · Next: [[DevOps/Terraform/06_Security_Testing_And_CI_CD/06_Advanced_Terraform_Test_Mocking_Overrides_And_Continuous_Validation|06 — Advanced terraform test, mocking, overrides, continuous validation, and drift operations]]
 
 > [!abstract] Abstract
 > HCP Terraform and TACOS platforms replace ad hoc CI/CD glue with a purpose-built control plane that binds remote state, run history, role-based access control, policy evaluation, and dynamic credentials to each workspace. Empirical studies of Policy-as-Code adoption show that organizations increasingly expect plan-time policy, yet rule maintenance and portability across toolchains remain persistent challenges [1]. GitOps reconciliation principles explain why managed platforms that trigger speculative plans from version control and gate applies with approvals reduce drift compared with manual CLI execution [2]. This chapter analyzes execution modes, hierarchical RBAC, locking semantics, and the TACOS market through the lens of distributed mutual exclusion [3] and industrial IaC adoption constraints [4]. The chapter argues that a workspace is an administrative boundary for state, identity, and governance, whereas a CLI workspace is only a state-file prefix.
@@ -50,7 +50,7 @@ HashiCorp Terraform ships in three editions, and Exam Objective 9 tests both why
 - **HCP Terraform (formerly Terraform Cloud):** HashiCorp's multi-tenant SaaS control plane at `app.terraform.io`. It hosts remote state, runs plans and applies inside disposable containers, integrates with GitHub/Azure DevOps/GitLab, enforces Sentinel or OPA policies, and exposes a private registry and drift detection (Free tier up to 500 managed resources, plus Standard and Plus paid tiers).
 - **Terraform Enterprise (TFE):** A self-hosted distribution of the same platform installed inside your own Azure subscription, VNet, or data center. Organizations choose TFE for strict data residency, air-gapped networks, unlimited concurrency scaling, and custom enterprise compliance controls.
 
-Notice a crucial ecosystem split: **HCP Terraform and TFE support HashiCorp Terraform only** (Business Source License, BSL-licensed 1.6+ and earlier), whereas competing TACOS platforms added first-class **OpenTofu** support after the 2023 license change. Industry studies of IaC adoption document that heterogeneous toolchains persist across organizations, which explains why platform portability has become a first-order selection criterion alongside feature coverage [4].
+Notice a crucial ecosystem split: **HCP Terraform and TFE support HashiCorp Terraform only** (BSL-licensed from Terraform 1.6 onward), whereas competing TACOS platforms added first-class **OpenTofu** support after the 2023 license change. Industry studies of IaC adoption document that heterogeneous toolchains persist across organizations, which explains why platform portability has become a first-order selection criterion alongside feature coverage [4].
 
 *Table 1: HashiCorp Terraform editions compared across hosting, state visibility, governance features, and engine compatibility.*
 
@@ -269,7 +269,7 @@ In Microsoft Entra ID, your federated identity credential matches the exact HCP 
 Remember two variable rules when migrating into HCP Terraform:
 
 - **HCP workspace variables sit at the highest precedence tier** alongside CLI `-var` / `-var-file` flags, overriding `terraform.tfvars` and `*.auto.tfvars` checked into Git.
-- **Terraform Enterprise (TFE) exclusives** matter when regulations prohibit SaaS control planes: active/active clustering, custom private network egress inside your Azure VNet, audit log streaming to Azure Monitor or security information and event management (SIEM) systems, and air-gapped provider mirrors.
+- **Terraform Enterprise (TFE) capabilities** matter when regulations prohibit SaaS control planes: self-managed deployment inside your own Azure VNet, active/active clustering, custom private network egress, and air-gapped provider mirrors.
 
 ## 5. TACOS platform comparison matrix
 
@@ -349,4 +349,4 @@ A team runs OpenTofu 1.8+, wants Entra OIDC inside its existing GitHub Actions r
 3. M. Burrows (2006). *The Chubby Lock Service for Loosely-Coupled Distributed Systems.* 7th USENIX Symposium on Operating Systems Design and Implementation (OSDI '06). https://www.usenix.org/conference/osdi-06/chubby-lock-service-loosely-coupled-distributed-systems
 4. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). https://doi.org/10.1109/ICSME.2019.00092
 
-**Next chapter:** [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/01_Enterprise_Azure_Landing_Zones_And_Layering|Enterprise Azure landing zones and layering]] — combine management groups, subscription bulkheads, and `Layer 10 → 40 → 50 → 60` state isolation into a full enterprise Azure blueprint.
+**Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/06_Advanced_Terraform_Test_Mocking_Overrides_And_Continuous_Validation|06 — Advanced terraform test, mocking, overrides, continuous validation, and drift operations]] — prove configurations with credential-free mocked tests, surgical overrides, and severity-classified drift pipelines.

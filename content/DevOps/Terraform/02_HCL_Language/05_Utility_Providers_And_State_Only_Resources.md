@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, iac, devops, learning, hcl, utility-providers, state-only, random, time, tls, terraform-data]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - "Mastering Terraform (Tinderholt), Ch. 3 — Leveraging HashiCorp Utility Providers (random, time, external, http, local, archive, tls, cloudinit)"
   - "Terraform in Depth (Hafner), Ch. 6 — state-only resources, random, time, null, terraform_data; Ch. 10 — external and local providers"
@@ -16,14 +16,14 @@ source:
 
 # 2.5 — Utility providers and state-only resources
 
-> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 2 — HCL Language|HCL Language]] · Prev: [[DevOps/Terraform/02_HCL_Language/04_Iteration_For_Each_Count_And_Dynamic_Blocks|Iteration: for_each, count, for expressions, and dynamic blocks]] · Next: [[DevOps/Terraform/03_Engine_And_State/01_DAG_Dependencies_Lifecycle_And_Checks|DAG, dependencies, lifecycle, and checks]]
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 2 — HCL Language|HCL Language]] · Prev: [[DevOps/Terraform/02_HCL_Language/04_Iteration_For_Each_Count_And_Dynamic_Blocks|Iteration: for_each, count, for expressions, and dynamic blocks]] · Next: [[DevOps/Terraform/02_HCL_Language/06_Ephemeral_Resources_Write_Only_Arguments_And_Modern_HCL|06 — Ephemeral resources, write-only arguments, and modern HCL]]
 
 > [!abstract] Abstract
 > Terraform's expression language is deliberately pure, yet real infrastructure frequently requires values that change on every evaluation: randomness, timestamps, cryptographic keys, and packaged artifacts. This chapter formalizes how state-only resources restore convergence by persisting an impure side effect once, regenerating it only when an explicit `keepers` or `triggers` input changes. The idempotency formulation of Hummer et al. [1] frames the difference between recomputed functions and remembered resources, while security-smell evidence [2] shows that materialized secrets remain plaintext in state even when marked sensitive. Survey findings on industrial IaC practice [3] contextualize utility providers as pragmatic bridges whose runner dependencies must be documented and kept narrow.
 
 **In one sentence:** Utility providers exist to persist impure side effects — a random string, a timestamp, a private key, a trigger — in state exactly once, so later plans stay stable instead of proposing a brand-new value on every run.
 
-If you remember only one thing: **Functions compute; resources remember.** A pure function returns the same answer for the same input, so Terraform can call it on every plan harmlessly, whereas randomness, time, and keys change on every call and therefore belong in state-only resources with `keepers` or `triggers` that decide when to regenerate.
+**If you remember only one thing:** **Functions compute; resources remember.** A pure function returns the same answer for the same input, so Terraform can call it on every plan harmlessly, whereas randomness, time, and keys change on every call and therefore belong in state-only resources with `keepers` or `triggers` that decide when to regenerate.
 
 You finished the last note knowing how to repeat blocks and transform collections. The remaining gaps are not about repetition at all: Azure Storage names must be globally unique, Entra ID role assignments take time to propagate, Linux VMs need SSH keys and boot scripts, and force-replacement logic needs a trigger object. None of those needs a cloud API call, yet all of them need Terraform's memory, and that combination is exactly what the utility providers provide.
 
@@ -534,4 +534,4 @@ What contract must an `external` data source's program satisfy on stdin and stdo
 2. A. Rahman, C. Parnin, and L. Williams (2019). *The Seven Sins: Security Smells in Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2019). https://doi.org/10.1109/ICSE.2019.00033
 3. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). https://doi.org/10.1109/ICSME.2019.00092
 
-**Next chapter:** You can now iterate, transform, and persist side effects, but you have not yet seen how Terraform turns references into an execution order or how lifecycle rules override defaults. Continue to [[DevOps/Terraform/03_Engine_And_State/01_DAG_Dependencies_Lifecycle_And_Checks|DAG, dependencies, lifecycle, and checks]] to learn the engine these language features feed into.
+**Next chapter:** You can now iterate, transform, and persist side effects, but you have not yet seen how Terraform turns references into an execution order or how lifecycle rules override defaults. Continue to [[DevOps/Terraform/02_HCL_Language/06_Ephemeral_Resources_Write_Only_Arguments_And_Modern_HCL|06 — Ephemeral resources, write-only arguments, and modern HCL]] to learn the engine these language features feed into.

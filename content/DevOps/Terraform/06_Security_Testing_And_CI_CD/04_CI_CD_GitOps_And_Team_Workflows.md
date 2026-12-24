@@ -1,7 +1,7 @@
 ---
 tags: [terraform, azure, ci-cd, gitops, github-actions, oidc, terragrunt, azure-devops, devops, learning, theme-6]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - "Yevgeniy Brikman, Terraform: Up and Running, 3rd ed., Ch. 10 (team workflow and Golden Rule)"
   - "Kief Morris, Infrastructure as Code, Ch. 14-16 and Ch. 19 (delivery workflows, build once deploy many, integration patterns)"
@@ -11,7 +11,7 @@ source:
   - "https://learn.microsoft.com/en-us/azure/developer/terraform/authenticate-to-azure-with-service-principal"
   - "F. Beetz and S. Harrer (2021). GitOps: The Evolution of DevOps? IEEE Software. https://doi.org/10.1109/MS.2021.3119106"
   - "M. Burrows (2006). The Chubby Lock Service for Loosely-Coupled Distributed Systems. USENIX OSDI 2006. https://www.usenix.org/conference/osdi-06/chubby-lock-service-loosely-coupled-distributed-systems"
-  - "M. Begoug, A. Ouni, and M. Chouchen (2025). How Do Infrastructure-as-Code Practitioners Update Their Dependencies? An Empirical Study on Terraform Module Updates. IEEE/ACM MSR 2025. https://doi.org/10.1109/MSR66628.2025.00126"
+  - "M. Begoug, A. Ouni, and M. Chouchen (2025). How Do Infrastructure-as-Code Practitioners Update Their Dependencies? An Empirical Study on Terraform Module Updates. IEEE/ACM MSR 2025. https://doi.org/10.1109/MSR66628.2025.00100"
   - "M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry. IEEE ICSME 2019. https://doi.org/10.1109/ICSME.2019.00092"
 ---
 
@@ -274,7 +274,7 @@ jobs:
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: |
           set +e
-          terraform plan -input=false -detailed-exitcode -no-color
+          terraform plan -input=false -refresh-only -lock=false -detailed-exitcode -no-color
           EXIT_CODE=$?
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "::warning::Infrastructure drift detected against main!"
@@ -404,7 +404,7 @@ How does Terragrunt support Brikman's separate-folders layout across 30 environm
 
 1. F. Beetz and S. Harrer (2021). *GitOps: The Evolution of DevOps?* IEEE Software. https://doi.org/10.1109/MS.2021.3119106
 2. M. Burrows (2006). *The Chubby Lock Service for Loosely-Coupled Distributed Systems.* 7th USENIX Symposium on Operating Systems Design and Implementation (OSDI '06). https://www.usenix.org/conference/osdi-06/chubby-lock-service-loosely-coupled-distributed-systems
-3. M. Begoug, A. Ouni, and M. Chouchen (2025). *How Do Infrastructure-as-Code Practitioners Update Their Dependencies? An Empirical Study on Terraform Module Updates.* IEEE/ACM International Conference on Mining Software Repositories (MSR 2025). https://doi.org/10.1109/MSR66628.2025.00126
+3. M. Begoug, A. Ouni, and M. Chouchen (2025). *How Do Infrastructure-as-Code Practitioners Update Their Dependencies? An Empirical Study on Terraform Module Updates.* IEEE/ACM International Conference on Mining Software Repositories (MSR 2025). https://doi.org/10.1109/MSR66628.2025.00100
 4. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). https://doi.org/10.1109/ICSME.2019.00092
 
 **Next chapter:** [[DevOps/Terraform/06_Security_Testing_And_CI_CD/05_HCP_Terraform_And_TACOS_Platforms|HCP Terraform and TACOS platforms]] — compare managed Terraform Cloud/Enterprise and modern TACOS orchestrators against DIY GitHub Actions and Azure DevOps pipelines.

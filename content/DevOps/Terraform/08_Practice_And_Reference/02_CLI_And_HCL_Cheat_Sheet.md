@@ -1,7 +1,7 @@
 ---
 tags: [terraform, opentofu, azure, cli, hcl, cheat-sheet, reference, learning, theme-8]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - "Dhanasekaran and Gowda, HashiCorp Terraform Associate (003) Exam Guide (Packt, 2024), Ch. 3–8, 10"
   - "Robert Hafner, Terraform in Depth (Manning, 2025), Ch. 2–6, 9–10"
@@ -21,7 +21,7 @@ source:
 
 # 02 — CLI and HCL cheat sheet
 
-> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 8 — Practice and Reference|Theme 8 — Practice and Reference]] · Prev: [[DevOps/Terraform/08_Practice_And_Reference/01_Hands_On_Azure_Labs|01 — Hands-on Azure labs]] · Next: [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|03 — Practice exam and objective map]]
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 9 — Practice, Runbook, and Reference|Theme 9 — Practice, Runbook, and Reference]] · Prev: [[DevOps/Terraform/08_Practice_And_Reference/06_Terraform_Troubleshooting_And_Incident_Runbook|06 — Terraform troubleshooting and incident runbook]] · Next: [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map|03 — Practice exam and objective map]]
 
 > [!abstract] Abstract
 > This reference consolidates the Terraform and OpenTofu command-line interface, state-surgery operations, environment variables, plan notation, variable precedence, version constraints, built-in functions, and Azure `azurerm ~> 4.0` diagnostics into a single operational index. The workflow it encodes is not a convenience: each command maps to a formal operation over the desired-state graph, from topological ordering of dependencies [1] and idempotent convergence checks [2] to lease-bounded state locking [3] and drift-aware reconciliation [6]. Table rows are annotated with the failure mode each flag or operator prevents, so the reference functions equally as an incident diagnostic manual, a code-review checklist, and an exam drill surface. Where declarative blocks can replace imperative state surgery, the reference states the preferred GitOps-compatible form [4], and static-analysis commands align with documented IaC security smells and policy-as-code maintenance evidence [5, 7].
@@ -362,6 +362,199 @@ When an `azurerm ~> 4.0` deployment fails, hangs, or drifts unexpectedly, match 
 | 25 | Static site on `$web` serves a zip file download instead of HTML | CI uploaded `publish.zip` directly instead of extracted contents | Unzip the build artifact first, then run `az storage blob upload-batch -d '$web'` |
 
 *Table 10: Top 25 `azurerm ~> 4.0` and Azure operational failures with root causes and exact remediations.*
+
+## 10. Modern Terraform 1.10–1.14 CLI and flags
+
+Newer Terraform releases add refresh minimization, machine-readable module inventories, native test parallelism, Stacks commands, and provider mirroring/locking without requiring a full platform migration. Use the exact versions available in your pipeline, because individual flags landed in different minor releases.
+
+| Command / flag | Minimum release | Purpose | Production note |
+|---|---|---|---|
+| `terraform plan -minimal-refresh` | 1.14+ (opt-in flag) | Refresh only the subset of managed objects whose dependencies or identities changed | Cuts API calls and throttling on large roots; never pair with `-refresh=false` for drift checks |
+| `terraform modules -json` | 1.14+ | List installed modules (source, version, directory) as JSON | Useful for SBOM and CI drift audits of module versions |
+| `terraform test -parallelism=N` | 1.12+ | Limit concurrent operations within a test run's plan/apply (default 10) | Pair with `parallel = true` in the `test` block or individual runs; current CLIs also expose `-run-parallelism=N` to bound concurrent run blocks |
+| `terraform stacks init` / `validate` / `providers lock` | 1.13+ | Initialize, validate, and lock providers for a Terraform Stacks configuration | Stacks are orchestrated by HCP Terraform; local CLI subcommands validate configuration only |
+| `terraform providers mirror <dir>` | 0.13+ (stable) | Download every provider required by a configuration into a local filesystem mirror | Run on an internet-connected build host, then ship the directory to air-gapped runners |
+| `terraform providers lock -platform=<os_arch>` | 0.14+ | Record checksums for extra OS/architecture platforms in `.terraform.lock.hcl` | Always include Linux CI, macOS ARM64 dev laptops, and Windows build agents |
+| `use_lockfile = true` (S3 backend) | 1.10+ | Use native S3 conditional writes (`If-None-Match`) for state locking instead of a DynamoDB table | Replaces the legacy `dynamodb_table` argument; DynamoDB locking still works for older releases |
+
+*Table 11: Modern Terraform 1.10–1.14 CLI commands, flags, and operational guidance.*
+
+```hcl
+terraform {
+  required_version = ">= 1.10.0, < 2.0.0"
+
+  backend "s3" {
+    bucket       = "tfstate-prod-eu-west-1"
+    key          = "app-prod/terraform.tfstate"
+    region       = "eu-west-1"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
+```
+
+```bash
+# Cross-platform lockfile and air-gapped provider mirroring
+terraform providers lock \
+  -platform=linux_amd64 \
+  -platform=darwin_arm64 \
+  -platform=windows_amd64
+
+terraform providers mirror ./vendor/providers
+terraform modules -json | jq -r '.[] | "\(.Key) \(.Version)"'
+terraform test -test-directory=tests -parallelism=2 -verbose
+```
+
+## 11. OpenTofu 1.7–1.11 CLI, encryption, and OCI sources
+
+OpenTofu keeps command parity with Terraform for core lifecycle commands (`tofu init`, `plan`, `apply`, `destroy`, `state`, `test`) and adds client-side state encryption, `provider` blocks with `for_each`, and OCI Registry module sources. Set `required_version` carefully because OpenTofu reports its own version string and features differ by minor release.
+
+| Feature | Syntax / command | Notes |
+|---|---|---|
+| CLI binary parity | `tofu fmt`, `tofu validate`, `tofu plan -out=tfplan`, `tofu apply tfplan` | Same flags as Terraform for core workflow; use `tofu` in CI matrices to avoid binary confusion |
+| State encryption | `terraform { encryption { ... } }` block | Encrypts state and plan files client-side with AES-GCM and a key provider |
+| Key providers | `pbkdf2`, `aws_kms`, `gcp_kms`, `openbao` | Combine primary and `fallback` providers during key rotation |
+| Provider `for_each` | `provider "aws" { alias = "by_region"; for_each = var.regions; region = each.value }` with `provider = aws.by_region[each.key]` | OpenTofu 1.9+ creates provider instances per region/account without hand-written alias blocks |
+| OCI module source | `source = "oci://ghcr.io/org/modules/vnet"` | Pulls modules from OCI-compliant registries with tag/digest pins |
+
+*Table 12: OpenTofu-specific CLI parity, state encryption, provider iteration, and OCI module syntax.*
+
+```hcl
+terraform {
+  encryption {
+    key_provider "pbkdf2" "passphrase" {
+      passphrase = var.state_passphrase
+    }
+
+    method "aes_gcm" "default" {
+      keys = key_provider.pbkdf2.passphrase
+    }
+
+    state {
+      method   = method.aes_gcm.default
+      enforced = true
+    }
+
+    plan {
+      method   = method.aes_gcm.default
+      enforced = true
+    }
+  }
+}
+
+module "vnet" {
+  # Pin OCI module references to immutable tags or digests where the registry supports them.
+  source = "oci://ghcr.io/acme/modules/vnet:2.4.1"
+}
+```
+
+During key rotation, keep the old key as `fallback` so existing state can still be decrypted while new writes use the new key. OpenTofu `provider` `for_each` is especially useful for multi-region AWS or GCP roots where Terraform requires explicit `alias` blocks.
+
+## 12. Ephemeral and write-only quick syntax
+
+Terraform 1.10 introduced `ephemeral` resources and ephemeral input variables/outputs; Terraform 1.11 added write-only arguments (`*_wo`) for resources that must receive secrets without persisting them to state. OpenTofu 1.11 implements ephemeral values, ephemeral resources, and write-only attributes, so verify your engine version before relying on them.
+
+```hcl
+variable "db_password" {
+  type      = string
+  sensitive = true
+  ephemeral = true
+}
+
+ephemeral "vault_kv_secret_v2" "db" {
+  mount = "secret"
+  name  = "app/db"
+}
+
+resource "azurerm_key_vault_secret" "db" {
+  name         = "db-password"
+  key_vault_id = azurerm_key_vault.this.id
+  value_wo     = ephemeral.vault_kv_secret_v2.db.data["password"]
+  value_wo_version = 1
+}
+```
+
+| Construct | Applies to | State persistence | Key rule |
+|---|---|---|---|
+| `ephemeral = true` | Input variables and outputs | Never written to state or saved plan | Can only be consumed by ephemeral resources, write-only arguments, or provider configs |
+| `ephemeral "<type>" "<name>" {}` | Ephemeral resource blocks | Read during plan/apply, not stored | Use for short-lived tokens, secrets, or credentials fetched at runtime |
+| `*_wo` argument | Supported resource attributes (for example `value_wo`) | Value omitted from state | Pair with `*_wo_version` and bump the version to trigger an update |
+| `*_wo_version` argument | Companion to `*_wo` | Stored as a normal integer | Changing it forces the provider to resend the write-only value |
+
+*Table 13: Ephemeral and write-only constructs with state-persistence semantics.*
+
+> [!warning] Production trap: ephemeral values are not a license to skip RBAC
+> Ephemeral and write-only values stay out of state and saved plans, but they still appear in process memory, provider debug logs (`TF_LOG=TRACE`), and any downstream resource that copies them. Never enable `TF_LOG=TRACE` in a job handling live production secrets, and continue to encrypt remote state and restrict state access.
+
+## 13. Multi-cloud auth and environment variables
+
+Beyond the `TF_*` and `ARM_*` variables in Table 5, multi-cloud roots and wrapper tools read cloud-specific credential chains and plugin-cache configuration. Export credentials only in the CI job scope and rely on OIDC or workload identity instead of long-lived static keys.
+
+| Variable | Provider / tool | Purpose | Example |
+|---|---|---|---|
+| `ARM_SUBSCRIPTION_ID` / `ARM_TENANT_ID` / `ARM_CLIENT_ID` | Azure `azurerm`, `azapi`, Azure backend | Subscription, tenant, and application identity | GUID values from the app registration |
+| `ARM_CLIENT_SECRET` / `ARM_USE_OIDC` / `ARM_OIDC_TOKEN` | Azure | Secret auth fallback or federated workload identity | `ARM_USE_OIDC=true` with a short-lived JWT |
+| `ARM_USE_MSI` / `ARM_USE_AZUREAD` | Azure | Managed identity auth and Entra RBAC for Blob state | `ARM_USE_MSI=true` on Azure runners |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` | AWS provider and S3 backend | Static or temporary STS credentials | Prefer `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN` in EKS/GitHub Actions |
+| `AWS_REGION` / `AWS_DEFAULT_REGION` | AWS provider | Default region when omitted in config | `eu-west-1` |
+| `AWS_PROFILE` | AWS SDK | Named profile from `~/.aws/config` for local development | `prod-readonly` |
+| `GOOGLE_CREDENTIALS` / `GOOGLE_CLOUD_PROJECT` | Google provider | Service-account JSON path/content and default project | Prefer `GOOGLE_APPLICATION_CREDENTIALS` with Workload Identity Federation |
+| `GOOGLE_REGION` / `GOOGLE_ZONE` | Google provider | Default region and zone for GCE/GKE resources | `europe-west3` |
+| `TF_PLUGIN_CACHE_DIR` | Terraform / OpenTofu CLI | Shared on-disk plugin cache reused across working directories | `/opt/terraform-plugin-cache` (must be absolute; disable with `TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE=true` only in trusted CI) |
+| `TF_CLI_CONFIG_FILE` | Terraform / OpenTofu CLI | Path to an alternate CLI configuration file instead of `~/.terraformrc` | `/etc/terraform/terraformrc` |
+| `TG_*` (`TG_TF_PATH`, `TG_NON_INTERACTIVE`, `TG_LOG`) | Terragrunt | Select OpenTofu/Terraform binary, disable prompts, and set Terragrunt log level | `TG_TF_PATH=tofu`, `TG_NON_INTERACTIVE=true` |
+
+*Table 14: Azure, AWS, GCP, Terraform CLI cache/config, and Terragrunt environment variables.*
+
+## 14. Air-gapped `~/.terraformrc` `provider_installation` skeleton
+
+In networks without registry access, configure the CLI to install providers only from a local filesystem mirror or unpacked directory. The `filesystem_mirror` source expects a registry-like directory layout (`<host>/<namespace>/<type>/<version>/<os>_<arch>/`), while `direct { exclude = ["registry.terraform.io/*/*"] }` prevents any outbound registry fallback.
+
+```hcl
+# ~/.terraformrc (or path exported via TF_CLI_CONFIG_FILE)
+disable_checkpoint = true
+
+provider_installation {
+  filesystem_mirror {
+    path    = "/opt/terraform-providers"
+    include = ["registry.terraform.io/*/*"]
+  }
+
+  direct {
+    exclude = ["registry.terraform.io/*/*"]
+  }
+}
+
+plugin_cache_dir = "/opt/terraform-plugin-cache"
+```
+
+```bash
+# On an internet-connected build host, populate the mirror layout
+terraform providers mirror /opt/terraform-providers
+
+# On the air-gapped runner, point at the config and initialize offline
+export TF_CLI_CONFIG_FILE=/etc/terraform/terraformrc
+terraform init -lockfile=readonly
+```
+
+> [!tip] Expert corner: verify checksums before shipping a mirror
+> `.terraform.lock.hcl` records `zh:` SHA-256 hashes of official zip packages from signed registry metadata across platforms and opportunistically adds `h1:` hashes computed from the unpacked contents for installed platforms. Commit a lock file generated with `terraform providers lock -platform=...` so both `zh:` and `h1:` checksums are present for every target platform, then validate the mirror against it with `terraform init -lockfile=readonly`.
+
+## 15. Troubleshooting quick links
+
+When a command in this cheat sheet fails in production, jump straight to the matching diagnostic section rather than rereading every table.
+
+| Symptom family | Where to look next |
+|---|---|
+| State lock error, backend auth, corrupted or stale state | [[DevOps/Terraform/08_Practice_And_Reference/06_Terraform_Troubleshooting_And_Incident_Runbook\|06 — Terraform troubleshooting and incident runbook]] |
+| State surgery, `moved` / `import` / `removed` failures | [[DevOps/Terraform/03_Engine_And_State/04_State_Surgery_Refactoring_Import_And_Drift\|04 — State surgery, refactoring, import, and drift]] |
+| Debug logs, provider timeouts, concurrency errors | [[DevOps/Terraform/03_Engine_And_State/05_Debugging_Logging_And_Troubleshooting\|05 — Debugging, logging, and troubleshooting]] |
+| Secrets, ephemeral values, Key Vault RBAC | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/01_Secrets_Key_Vault_And_Ephemeral_Terraform\|01 — Secrets, Key Vault, and ephemeral Terraform]] |
+| Native tests, mocks, CI gates | [[DevOps/Terraform/06_Security_Testing_And_CI_CD/02_Static_Analysis_Native_Tests_And_Terratest\|02 — Static analysis, native tests, and Terratest]] |
+| Air-gapped mirrors, OCI modules, modern OpenTofu features | [[DevOps/Terraform/07_Enterprise_Scale_And_Internals/02_Custom_Providers_Alternative_Interfaces_And_OpenTofu\|02 — Custom providers, alternative interfaces, and OpenTofu]] |
+| Scenario drills and certification objectives | [[DevOps/Terraform/08_Practice_And_Reference/03_Practice_Exam_And_Objective_Map\|03 — Practice exam and objective map]] |
+
+*Table 15: Troubleshooting quick-link matrix from cheat-sheet command families to detailed notes.*
 
 ## Key takeaways
 

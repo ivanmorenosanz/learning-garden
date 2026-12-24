@@ -1,7 +1,7 @@
 ---
 tags: [terraform, opentofu, azure, azurerm, devops, learning, auth, providers]
 created: 2026-12-16
-updated: 2026-12-23
+updated: 2026-12-24
 source:
   - "Mark Tinderholt, Mastering Terraform, Ch. 1 and Ch. 10"
   - "Robert Hafner, Terraform in Depth, Ch. 1-2"
@@ -16,7 +16,7 @@ source:
 
 # 3. Setup, providers, and Azure auth
 
-> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 1 — Foundations|Foundations]] · Prev: [[DevOps/Terraform/01_Foundations/02_Terraform_Workflow_And_Architecture|2. Terraform workflow and architecture]] · Next: [[DevOps/Terraform/02_HCL_Language/01_HCL_Blocks_Resources_And_Data_Sources|4. HCL blocks, resources, and data sources]]
+> Up: [[DevOps/Terraform/Terraform|Terraform index]] · Theme: [[DevOps/Terraform/Terraform#Theme 1 — Foundations|Foundations]] · Prev: [[DevOps/Terraform/01_Foundations/02_Terraform_Workflow_And_Architecture|2. Terraform workflow and architecture]] · Next: [[DevOps/Terraform/01_Foundations/04_IaC_Ecosystem_Comparison_Pulumi_Crossplane_Bicep_Ansible|04 — IaC ecosystem comparison: Terraform, OpenTofu, Pulumi, Crossplane, Bicep, and Ansible]]
 
 > [!abstract] Abstract
 > Reproducible Terraform execution depends on a verifiable supply chain that pins the engine, constrains provider versions, and commits cryptographic lock hashes before any cloud call occurs. Zero trust architecture treats every request as untrusted until identity is verified and least privilege is enforced [1], an approach first demonstrated at enterprise scale by BeyondCorp's shift from network-perimeter trust to identity- and context-verified access [2]. Industry studies show that multi-tool IaC workflows increase maintenance burden unless tool versions and interfaces are controlled explicitly [3], and real-world defect taxonomies classify provider and configuration-data mismatches as recurring failures [4]. This chapter pins Terraform or OpenTofu, decodes `azurerm ~> 4.0` constraints and the lock file, dissects the provider's mandatory blocks, evaluates the four-rung Azure authentication ladder from a stored-secret concession to passwordless OIDC federation, and ends with a copy-paste first deployment.
@@ -496,4 +496,4 @@ Your root creates a resource group and a storage account with `random_string`. A
 3. M. Guerriero, M. Garriga, D. A. Tamburri, and F. Palomba (2019). *Adoption, Support, and Challenges of Infrastructure-as-Code: Insights from Industry.* IEEE International Conference on Software Maintenance and Evolution (ICSME 2019). https://doi.org/10.1109/ICSME.2019.00092
 4. A. Rahman, E. Farhana, C. Parnin, and L. Williams (2020). *Gang of Eight: A Defect Taxonomy for Infrastructure as Code Scripts.* IEEE/ACM International Conference on Software Engineering (ICSE 2020). https://doi.org/10.1145/3377811.3380409
 
-**Next chapter:** [[DevOps/Terraform/02_HCL_Language/01_HCL_Blocks_Resources_And_Data_Sources|4. HCL blocks, resources, and data sources]] opens the language itself — block anatomy, resource and data-source semantics, meta-arguments, and the reference rules that turn the workflow you just ran into precise, graph-aware code.
+**Next chapter:** [[DevOps/Terraform/01_Foundations/04_IaC_Ecosystem_Comparison_Pulumi_Crossplane_Bicep_Ansible|04 — IaC ecosystem comparison: Terraform, OpenTofu, Pulumi, Crossplane, Bicep, and Ansible]] opens the language itself — block anatomy, resource and data-source semantics, meta-arguments, and the reference rules that turn the workflow you just ran into precise, graph-aware code.
