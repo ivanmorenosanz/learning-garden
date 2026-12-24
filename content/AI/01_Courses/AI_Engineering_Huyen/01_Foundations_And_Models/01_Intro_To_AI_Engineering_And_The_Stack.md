@@ -5,6 +5,10 @@ level: intermediate
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 1"
+  - "Shannon (1951), Prediction and Entropy of Printed English, Bell System Technical Journal 30(1), DOI: 10.1002/j.1538-7305.1951.tb01366.x"
+  - "Devlin et al. (2018), BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding, arXiv:1810.04805"
+  - "Brown et al. (2020), Language Models are Few-Shot Learners, arXiv:2005.14165"
+  - "Radford et al. (2021), Learning Transferable Visual Models From Natural Language Supervision, arXiv:2103.00020"
 related:
   - "[[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering (Chip Huyen)]]"
   - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Progressive_AI_Architecture_And_User_Feedback|Progressive AI Architecture and User Feedback]]"
@@ -16,16 +20,22 @@ tags:
   - ai-stack
   - course
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # 01 — Introduction to AI engineering and the stack
 
 > Up: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering index]] · Theme: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering#Theme 1 — Foundations and foundation models|Theme 1 — Foundations and foundation models]] · Prev: [[AI/01_Courses/AI_Engineering_Huyen/00_Study_Plan|00 — Study plan]] · Next: [[AI/01_Courses/AI_Engineering_Huyen/01_Foundations_And_Models/02_Understanding_Foundation_Models|02 — Understanding foundation models]]
 
+> [!abstract] Abstract
+> Modern foundation models are large autoregressive or masked neural networks trained on web-scale text with self-supervised next-token or masked-token objectives [1][3][4], then exposed as model-as-a-service APIs. This chapter traces how language modeling evolved from Shannon's statistical entropy [2] through self-supervision and multimodal contrastive pre-training [5] into general-purpose foundation models, and why that shift creates the engineering discipline of adapting pre-built models rather than training task-specific ones from scratch [1]. It analyzes eight recurring use-case categories, a risk-graded enterprise adoption order, and four pre-implementation planning checks—use-case risk, human-AI role design on the Crawl-Walk-Run ladder, defensibility thresholds, and maintenance economics—before organizing the field into a three-layer stack (application development, model development, infrastructure) [1]. The chapter closes with the terminology boundary between prompting/RAG and weight-updating finetuning, and demonstrates how prompt differences such as CoT@32 versus 5-shot invalidate benchmark comparisons.
+
 **In one sentence:** AI engineering is the discipline of building reliable, cost-effective applications on top of pre-built foundation models—shifting engineering effort from training models from scratch to adapting, evaluating, and operating open-ended systems.
 
 **If you remember only one thing:** The barrier to building a convincing AI demo collapsed with model-as-a-service APIs, but the difficulty of shipping a reliable production product—bridging the last mile from 80% to 95%+—is where real AI engineering lives.
+
+> [!info] New to AI engineering?
+> Building a web app used to mean writing every function yourself, like hand-carving every brick in a wall. Foundation models are more like leasing a prefabricated wall from a specialist: you do not cast the concrete, but you still have to measure the site, check the wall fits the building, reinforce weak spots, and keep it standing under real weather. AI engineering is the craft of measuring, fitting, reinforcing, and maintaining that leased wall in a live product.
 
 ## Prerequisites
 
@@ -40,9 +50,23 @@ If one word defines AI after 2020, it is **scale**. Modern foundation models req
 
 Understanding why this shift happened requires tracing four breakthroughs in order: language models, self-supervision, multimodal foundation models, and model adaptation.
 
+```mermaid
+flowchart LR
+    LM["Language models (1950s–2010s)<br/>Statistical next-word prediction"]
+    SS["Self-supervision<br/>Labels inferred from raw text"]
+    LLM["Large language models<br/>Billions of parameters, autoregressive"]
+    FM["Foundation models (LMMs)<br/>Multimodal + general-purpose"]
+    MAAS["Model-as-a-service APIs<br/>Low barrier to build apps"]
+    AIE["AI engineering<br/>Prompt, RAG, finetune, evaluate"]
+
+    LM --> SS --> LLM --> FM --> MAAS --> AIE
+```
+
+*Figure 1: The four-step path from statistical language models to AI engineering. Each arrow removes a barrier: self-supervision removes human labeling, scale creates capability, multimodal training generalizes past text, and APIs move engineering effort to the application layer [1][4][5].*
+
 ### From language models to large language models
 
-A **language model** encodes statistical patterns about one or more languages—intuitively, how likely a unit of text is to appear in a given context. Given `"My favorite color is __"`, an English language model should assign a much higher probability to `"blue"` than to `"car"`. Claude Shannon formalized this statistical view of English, including entropy, in his 1951 landmark paper *Prediction and Entropy of Printed English*.
+A **language model** encodes statistical patterns about one or more languages—intuitively, how likely a unit of text is to appear in a given context. Given `"My favorite color is __"`, an English language model should assign a much higher probability to `"blue"` than to `"car"`. Claude Shannon formalized this statistical view of English, including entropy, in his 1951 landmark paper *Prediction and Entropy of Printed English* [2].
 
 The basic unit of a modern language model is a **token**, not a word or a single character. Depending on the tokenizer, a token can be a whole word, a subword like `ing`, or a punctuation mark. In GPT-4, `"I can't wait to build AI applications"` splits into 9 tokens (with `"can't"` split into `can` and `'t`), and on average 100 tokens equal roughly 75 English words. The complete set of tokens a model knows is its **vocabulary**—for example, 32,000 tokens for Mixtral 8x7B and 100,256 tokens for GPT-4. For the mechanics of subword tokenization and embeddings, see [[AI/02_Atomic_Concepts/01_Foundations/Tokenization_And_Embeddings|Tokenization and Embeddings]].
 
@@ -59,7 +83,14 @@ There are two main architectures for language modeling:
 | Masked language model | Before and after the blank (`"My favorite __ is blue"`) | BERT (2018) | Classification, sentiment analysis, embeddings, non-generative understanding |
 | Autoregressive (causal) language model | Only preceding tokens (`"My favorite color is __"`) | GPT family, Llama, Claude | Open-ended text generation, chat, coding, reasoning |
 
+*Table 1: Masked versus autoregressive language modeling. BERT-style encoders read both directions for understanding [3], while decoder-only autoregressive models predict left to right and dominate generative applications [1][4].*
+
 Autoregressive models behave like **completion machines**: given a prompt, they predict the next token one step at a time using a finite vocabulary to construct virtually infinite outputs. That open-endedness is why they are called **generative AI**. Crucially, completion is not the same as conversation—an unaligned completion model asked a question may happily "complete" it by generating a second question rather than an answer.
+
+> [!note] Formal definition
+> **Autoregressive language model.** A model $p_\theta$ factorizes a token sequence $x_1, \dots, x_T$ as
+> $$p_\theta(x_1, \dots, x_T) = \prod_{t=1}^{T} p_\theta(x_t \mid x_1, \dots, x_{t-1}),$$
+> where $x_t \in \{1, \dots, V\}$ is the token at position $t$, $V$ is the vocabulary size, $\theta$ are the learned weights, and each conditional factor is a categorical distribution over the vocabulary. Training minimizes the negative log-likelihood of this product on raw text, which requires no human labels.
 
 ### Why self-supervision unlocked scale
 
@@ -76,7 +107,9 @@ Traditional **supervised learning** requires humans to label examples before tra
 | `<BOS>, I, love, street, food` | `.` |
 | `<BOS>, I, love, street, food, .` | `<EOS>` |
 
-The special `<BOS>` (beginning of sequence) and `<EOS>` (end of sequence) tokens tell the model where a document starts and when to stop generating. Because raw text is abundant across books, articles, and the web, self-supervision let language models scale from GPT-1 (**117M** parameters in 2018) to GPT-2 (**1.5B** in 2019) and beyond **100B+** parameters.
+*Table 2: Self-supervised training examples generated from the single sentence `"I love street food."` Every token becomes a label for the preceding context, yielding six labeled pairs at zero annotation cost [1].*
+
+The special `<BOS>` (beginning of sequence) and `<EOS>` (end of sequence) tokens tell the model where a document starts and when to stop generating. Because raw text is abundant across books, articles, and the web, self-supervision let language models scale from GPT-1 (**117M** parameters in 2018) to GPT-2 (**1.5B** in 2019) and beyond **100B+** parameters [1][4].
 
 **A parameter** is a learned numeric weight inside the model that updates during training. In general, more parameters mean greater capacity to store patterns—which is why larger models also require more training data to avoid wasting compute. Note the difference from **unsupervised learning**: self-supervised learning still creates labels; it just derives them automatically from the input sequence instead of paying humans.
 
@@ -84,25 +117,13 @@ The special `<BOS>` (beginning of sequence) and `<EOS>` (end of sequence) tokens
 
 Humans do not experience the world through text alone. **Foundation models** generalize beyond text to become **large multimodal models (LMMs)** that ingest and condition on images, audio, video, code, or structured scientific data alongside text tokens.
 
-Self-supervision works across modalities too. OpenAI trained **CLIP** (2021) using *natural language supervision* on **400 million** `(image, text)` pairs scraped from the web—400× larger than ImageNet with no manual labeling. While CLIP itself is an embedding model rather than a generator, multimodal embedding backbones power generative LMMs like LLaVA and Gemini.
+Self-supervision works across modalities too. OpenAI trained **CLIP** (2021) using *natural language supervision* on **400 million** `(image, text)` pairs scraped from the web—400× larger than ImageNet with no manual labeling [5]. While CLIP itself is an embedding model rather than a generator, multimodal embedding backbones power generative LMMs like LLaVA and Gemini.
 
 Foundation models also mark the shift from **task-specific** models (one model for spam, another for translation) to **general-purpose** models that handle hundreds of tasks out of the box. You then adapt them to your specific domain using three core AI engineering techniques:
 
 - **Prompt engineering:** Guiding behavior with instructions, examples, and formatting—no weight changes.
 - **Retrieval-augmented generation (RAG):** Connecting the model to external databases or documents so answers are grounded in current, private context.
 - **Finetuning:** Continuing training on domain examples so model weights internalize specialized behavior, style, or latency/cost wins.
-
-```mermaid
-flowchart LR
-    LM["Language models (1950s–2010s)<br/>Statistical next-word prediction"]
-    SS["Self-supervision<br/>Labels inferred from raw text"]
-    LLM["Large language models<br/>Billions of parameters, autoregressive"]
-    FM["Foundation models (LMMs)<br/>Multimodal + general-purpose"]
-    MAAS["Model-as-a-service APIs<br/>Low barrier to build apps"]
-    AIE["AI engineering<br/>Prompt, RAG, finetune, evaluate"]
-
-    LM --> SS --> LLM --> FM --> MAAS --> AIE
-```
 
 Three converging forces turned this shift into the fast-growing discipline of **AI engineering**:
 
@@ -127,6 +148,8 @@ Because foundation models are general-purpose, a single application often spans 
 | Information aggregation | Summarization, talk-to-your-docs | Market research, meeting breakdowns | Excels at distilling long threads into facts, open questions, and action items; can miss subtle edge cases or fabricate citations |
 | Data organization | Semantic photo search | IDP, contract/invoice extraction | Converts unstructured PDFs, logs, and media into searchable schemas; edge-case formatting needs validation |
 | Workflow automation | Travel/event planning | Data entry, lead routing, agents | Huge upside when combined with tools; multi-step autonomy compounds errors quickly |
+
+*Table 3: Eight recurring foundation-model use-case categories from enterprise case studies and 205 open-source repositories with 500+ GitHub stars [1].*
 
 Notice the risk gradient in enterprise adoption: companies deploy **internal-facing** applications (internal knowledge search, meeting summaries) much faster than **external-facing** ones (autonomous customer support chatbots). Likewise, even though foundation models are open-ended, many early production wins are **close-ended** tasks such as classification, routing, or structured extraction, because close-ended tasks are far easier to evaluate reliably.
 
@@ -180,6 +203,12 @@ Before launching, define concrete **usefulness thresholds** that tie business go
 
 Plan realistically for the **last-mile challenge**. In AI applications, getting from 0% to 60–80% quality can take days or weeks, while closing the gap from 80% to 95%+ takes months of error analysis, edge-case hardening, and hallucination mitigation.
 
+A simple cost model makes the planning trade-off explicit. If an application makes $R$ requests per month at token price $c_{\text{in}}$ and $c_{\text{out}}$ per token, then
+
+$$C_{\text{month}} = R \left( n_{\text{in}} c_{\text{in}} + n_{\text{out}} c_{\text{out}} \right),$$
+
+where $R$ is monthly request volume, $n_{\text{in}}$ and $n_{\text{out}}$ are average prompt and completion tokens per request, and $C_{\text{month}}$ is total monthly API spend. Because latency and cost scale with $n_{\text{in}} + n_{\text{out}}$, trimming prompt tokens is often the cheapest optimization before touching the model layer [1].
+
 ### Maintenance on a fast-moving train
 
 Shipping v1 is only the start. Model prices fall rapidly, providers retire endpoints, and regulations around privacy, compute access, and intellectual property evolve continuously. Keep your stack modular—with model-agnostic interfaces, prompt/data versioning, and automated regression evaluations—so swapping an upgraded model is a measured experiment rather than a rewrite.
@@ -213,7 +242,12 @@ flowchart TB
     L1 --> L2 --> L3
 ```
 
+*Figure 2: The three-layer AI engineering stack. Application development is the highest-growth layer; teams descend to model development or infrastructure only when an application-layer bottleneck is measured [1].*
+
 Open-source repository growth mirrors this layering: after ChatGPT and Stable Diffusion launched, **application development** exploded fastest, while core **infrastructure** needs (serving, monitoring, data/compute management) stayed largely familiar from classical software and ML operations.
+
+> [!warning] Technical rigor note: benchmark numbers are not model properties
+> Headline benchmark scores are measurements of a *system*—model weights plus prompt format, shot count, chain-of-thought budget, sampling settings, and scoring harness—not intrinsic properties of the weights. As the Gemini Ultra example below shows, changing only the prompting protocol moved a reported MMLU score from 83.7% to 90.04%. Treat any cross-vendor benchmark table whose prompting details are missing as unverified, and always reproduce comparisons under one fixed harness before making architecture or procurement decisions.
 
 ### AI engineering vs. traditional ML engineering
 
@@ -227,9 +261,11 @@ AI engineering evolved out of ML engineering and keeps its enduring principles�
 | Dataset work | Heavy tabular feature engineering | Deduplication, tokenization, context retrieval, quality control |
 | Primary differentiator | Proprietary model architecture and training pipeline | Application layer: prompts, context, evals, UX, and feedback loops |
 
+*Table 4: Traditional ML engineering versus AI engineering across five dimensions [1].*
+
 Be precise with **training** terminology—teams frequently misuse these terms:
 
-- **Pre-training:** Training from randomly initialized weights (for InstructGPT, roughly **98%** of total compute and data).
+- **Pre-training:** Training from randomly initialized weights (for InstructGPT, roughly **98%** of total compute and data [7]).
 - **Post-training:** Model-developer phase after pre-training (SFT + preference tuning) to make a base model conversational and aligned.
 - **Finetuning:** Continuing training on an already trained model to adapt it for a specific application or domain.
 - **Prompt engineering / RAG:** Adapting outputs *at inference time without changing model weights*. (Feeding documents into a prompt is **not** "training" or "finetuning" the model.)
@@ -245,6 +281,17 @@ A critical lesson from Chapter 1 is that **adaptation changes measured performan
 > [!question]- Think first: A product team sees high latency and occasional wrong JSON fields in their API-backed app. Which layer of the AI stack should they fix first?
 > **Solution:** Start in **Layer 1 (Application development)**—tighten prompts, use structured outputs/constrained decoding, trim unnecessary context, and verify with automated evals. Move down to **Layer 2 (finetuning or smaller distilled models)** or **Layer 3 (custom serving infrastructure)** only after measuring that Layer 1 cannot meet your usefulness threshold.
 
+## Build and experiment task
+
+Design a one-page **AI application planning brief** for a single realistic workflow you understand well (for example, summarizing weekly engineering notes, triaging incoming bug reports, or extracting fields from PDFs):
+
+1. Classify the use case on all three product-design axes: critical vs. complementary, reactive vs. proactive, and dynamic vs. static.
+2. Write concrete **Crawl → Walk → Run** promotion criteria (for example, exact human-acceptance threshold and rollback rule).
+3. Define three numeric **usefulness thresholds**: one quality metric, one latency metric (TTFT or total), and one cost-per-request budget.
+4. Map which tasks stay in **Layer 1 (Application development)** and what evidence would justify moving down to **Layer 2 (Model development)**.
+
+**Verification criteria:** Every metric has a number and a measurement method; no vague goals like "make it accurate" or "fast enough."
+
 ## Key takeaways
 
 - Foundation models emerged from autoregressive language models plus **self-supervision**, which removed the expensive human-labeling bottleneck and enabled scaling to trillions of tokens.
@@ -254,6 +301,7 @@ A critical lesson from Chapter 1 is that **adaptation changes measured performan
 - Expect the **last-mile challenge**: reaching 60–80% quality can take a weekend, while reaching 95%+ production reliability takes months of systematic iteration.
 - The **AI engineering stack** has three layers—application development, model development, and infrastructure; always start at the top and move down only when required.
 - Never conflate **prompting/RAG** (context at inference time) with **finetuning/training** (updating model weights).
+- Benchmark scores are system measurements: prompting protocol and shot count can change reported MMLU by several percentage points, so compare models only under identical harnesses.
 
 ## Chapter exam
 
@@ -331,15 +379,20 @@ Name the three layers of the AI engineering stack from top to bottom, and state 
 >
 > **Why:** Pre-built model APIs lowered the barrier to building apps, driving rapid innovation in prompting, context construction, evaluation, and AI UX, while core infrastructure patterns remained largely familiar from classical software and ML operations.
 
-## Build and experiment task
+## References
 
-Design a one-page **AI application planning brief** for a single realistic workflow you understand well (for example, summarizing weekly engineering notes, triaging incoming bug reports, or extracting fields from PDFs):
+[1] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models*. O'Reilly Media. ISBN 978-1-098-16630-4. https://www.oreilly.com/library/view/ai-engineering/9781098166298/ — primary textbook; Chapter 1 defines the rise of AI engineering, use-case categories, planning checks, and the three-layer stack.
 
-1. Classify the use case on all three product-design axes: critical vs. complementary, reactive vs. proactive, and dynamic vs. static.
-2. Write concrete **Crawl → Walk → Run** promotion criteria (for example, exact human-acceptance threshold and rollback rule).
-3. Define three numeric **usefulness thresholds**: one quality metric, one latency metric (TTFT or total), and one cost-per-request budget.
-4. Map which tasks stay in **Layer 1 (Application development)** and what evidence would justify moving down to **Layer 2 (Model development)**.
+[2] Claude E. Shannon (1951). *Prediction and Entropy of Printed English*. Bell System Technical Journal, 30(1), 50–64. DOI: 10.1002/j.1538-7305.1951.tb01366.x — formalizes language as a stochastic process and introduces entropy as a measure of predictiveness.
 
-**Verification criteria:** Every metric has a number and a measurement method; no vague goals like "make it accurate" or "fast enough."
+[3] Jacob Devlin, Ming-Wei Chang, Kenton Lee et al. (2018). *BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding*. arXiv:1810.04805. https://arxiv.org/abs/1810.04805 — introduces masked language modeling with bidirectional context.
+
+[4] Tom B. Brown, Benjamin Mann, Nick Ryder et al. (2020). *Language Models are Few-Shot Learners*. arXiv:2005.14165. https://arxiv.org/abs/2005.14165 — documents GPT-3 autoregressive scaling and in-context learning that motivated model-as-a-service.
+
+[5] Alec Radford, Jong Wook Kim, Chris Hallacy et al. (2021). *Learning Transferable Visual Models From Natural Language Supervision*. arXiv:2103.00020. https://arxiv.org/abs/2103.00020 — introduces CLIP, trained contrastively on 400 million image–text pairs.
+
+[6] Ashish Vaswani, Noam Shazeer, Niki Parmar et al. (2017). *Attention Is All You Need*. arXiv:1706.03762. https://arxiv.org/abs/1706.03762 — introduces the transformer backbone underlying modern language models.
+
+[7] Long Ouyang, Jeff Wu, Xu Jiang et al. (2022). *Training language models to follow instructions with human feedback*. arXiv:2203.02155. https://arxiv.org/abs/2203.02155 — quantifies pre-training versus post-training compute shares in the InstructGPT pipeline.
 
 **Next chapter:** Now that you know how AI engineering fits together, continue to [[AI/01_Courses/AI_Engineering_Huyen/01_Foundations_And_Models/02_Understanding_Foundation_Models|02 — Understanding foundation models]] to look inside training data, transformer architecture, scaling laws, post-training, and sampling.

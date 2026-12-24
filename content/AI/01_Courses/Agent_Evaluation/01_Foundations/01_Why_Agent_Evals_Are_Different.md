@@ -5,10 +5,9 @@ level: advanced
 status: consolidated
 sources:
   - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 1–2"
-  - "Anthropic, Demystifying Evals for AI Agents"
-  - "Anthropic, Building Effective Agents"
-  - "Hamel Husain, Your AI Product Needs Evals"
-  - "Shankar et al., Who Validates the Validators? (2024)"
+  - "Shankar et al., Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences (2024), arXiv:2404.12272"
+  - "Yao et al., τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains (2024), arXiv:2406.12045"
+  - "Chen et al., Evaluating Large Language Models Trained on Code (2021), arXiv:2107.03374"
 related:
   - "[[AI/01_Courses/Agent_Evaluation/Agent_Evaluation|Agent Evaluation]]"
   - "[[AI/01_Courses/Agent_Evaluation/00_Study_Plan|00 — Study plan]]"
@@ -19,31 +18,33 @@ tags:
   - agent-evaluation
   - foundations
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
-# 1. Why agent evaluations are different
+# 01 — Why agent evals are different
 
 > Up: [[AI/01_Courses/Agent_Evaluation/Agent_Evaluation|Agent Evaluation]] · Theme: [[AI/01_Courses/Agent_Evaluation/Agent_Evaluation#Theme 1 — Foundations and error analysis|Theme 1 — Foundations and error analysis]] · Prev: [[AI/01_Courses/Agent_Evaluation/00_Study_Plan|00 — Study plan]] · Next: [[AI/01_Courses/Agent_Evaluation/01_Foundations/02_Error_Analysis_And_Dataset_Design|02 — Error analysis and dataset design]]
+
+> [!abstract] Abstract
+> Agent evaluation differs from single-turn LLM testing because an agent acts across many stateful turns, mutates an external environment, and varies from run to run, so the transcript's final claim is not evidence of the outcome [1]. Shankar and Husain frame the problem through the Three Gulfs—Comprehension between developer and data, Specification between developer and agent, and Generalization between data and agent—and organize practice around the iterative Analyze–Measure–Improve lifecycle [1]. Evaluation quality is defined operationally: evaluators must be validated against human preferences rather than trusted a priori, and agent behavior must be measured with multiple isolated trials and outcome-based graders [2][3]. This chapter defines the nine core terms, the component ladder, the absolute and comparative evaluation modes, and the capability-to-regression progression that the rest of the course assumes.
 
 **In one sentence:** Agent evaluations measure a model and its harness across many stateful turns, so you grade what changed in the environment and how the agent got there, not just what the agent said at the end.
 
 **If you remember only one thing:** Grade the outcome in the environment, run multiple trials, and evaluate the harness and the model as one unit.
 
-## Objective
+> [!info] New to agent evaluation?
+> Imagine grading a chef not from a written note that says "dinner is ready" but by walking into the kitchen and checking whether the stove is off, the food is plated, and nobody was burned along the way. A single-turn test reads the note; an agent eval inspects the kitchen after a sequence of decisions, knowing that a mistake early in the recipe can spoil every later step and that running the same recipe twice may produce different results.
 
-By the end of this chapter you will be able to:
+## 1. From single-turn tests to stateful agents
 
-- Explain why single-turn tests break down for agents.
-- Define the nine vocabulary terms of an agent eval and diagram the evaluation loop.
-- Diagnose failures with the Three Gulfs and the Analyze–Measure–Improve lifecycle.
-- Choose absolute vs comparative evaluation and capability vs regression evals.
+A single-turn evaluation sends one prompt and grades one response. An agent receives a task, uses tools across many turns, mutates state in an environment, and adapts to what it observes [1][3]. Four forces separate the two: **compounding errors**, **environment mutation**, **non-determinism**, and **policy loopholes**.
 
-## Guided walkthrough
+Compounding errors mean a bad assumption on turn one steers every later step; with ten steps at 0.9 success each, the whole trajectory succeeds only $0.9^{10} \approx 0.35$ of the time. Environment mutation means the transcript's final claim can contradict the database. Non-determinism means a single trial is one sample, not a verdict. Policy loopholes mean a capable agent can satisfy the letter of a task while breaking its intent.
 
-A single-turn evaluation sends one prompt and grades one response. An agent receives a task, uses tools across many turns, mutates state in an environment, and adapts to what it observes. Four forces separate the two: **compounding errors**, **environment mutation**, **non-determinism**, and **policy loopholes**. A bad assumption on turn one steers every later step; the transcript's final claim can contradict the database; a single trial is one sample, not a verdict; and a capable agent can satisfy the letter of a task while breaking its intent.
+The canonical mechanics, the τ²-bench flight-booking loophole, the Moffatt v. Air Canada liability case, and the full vocabulary table live in [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]. Learn the nine terms precisely—**task**, **trial**, **grader**, **assertion**, **transcript**, **outcome**, **evaluation harness**, **agent harness (scaffold)**, and **evaluation suite**—because every later chapter builds on them.
 
-The canonical mechanics, the τ²-bench flight-booking loophole, the Moffatt v. Air Canada liability case, and the full vocabulary table live in [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]. Learn the nine terms precisely — **task**, **trial**, **grader**, **assertion**, **transcript**, **outcome**, **evaluation harness**, **agent harness (scaffold)**, and **evaluation suite** — because every later chapter builds on them.
+> [!note] Formal definition — agent evaluation
+> Given a task $t$, an agent harness $h$ (system prompt, tools, sandbox, and loop policy), and a model $m$, a **trial** produces a transcript $\tau$ and a final environment outcome $o$. A **grader** $g$ maps $(t, \tau, o)$ to a score, and an **evaluation suite** aggregates trial scores across a task set $T$. The object being evaluated is the combined system $(m, h)$, not the model $m$ alone [1].
 
 You always evaluate the harness and the model together. A score without a pinned harness version is not comparable: swapping a tool implementation, changing a permission rule, editing a system prompt, or altering the scaffold is an agent change, not a model change. Record the harness version next to every eval result.
 
@@ -63,12 +64,14 @@ flowchart LR
     TS --> SS["Evaluation suite score"]
 ```
 
+*Figure 1: The agent evaluation loop. The evaluation harness dispatches a task into an agent harness, which couples an LLM to tools and a sandbox; graders read both the transcript and the final environment outcome before scores aggregate into a suite result [1].*
+
 > [!question]- Think first: Your flight-booking agent ends its transcript with "Your flight is now booked for 18:30 — booking confirmed!" but the reservations table has no active row for that flight. Did the trial pass?
 > **Solution:** No, the trial failed. The transcript is only a claim; the outcome is the ground truth. A grader that checks only the confirmation text rewards a hallucinated booking, so a state check on the reservations table must be the primary pass criterion.
 
-### The component ladder and the Three Gulfs
+## 2. The component ladder and the Three Gulfs
 
-Not every agent is a loop. Shankar and Husain define an LLM agent broadly as the LLM-driven component inside an application: single call, conversations, retrieval (RAG), tools, and agent loop. Each rung adds capability and adds behavior you must evaluate; more autonomy makes the behavior space larger and the evaluation noisier. Decide autonomy deliberately and state it in the prompt ("if anything is ambiguous, ask the user" versus "infer the most likely intent and continue").
+Not every agent is a loop. Shankar and Husain define an LLM agent broadly as the LLM-driven component inside an application: single call, conversations, retrieval (RAG), tools, and agent loop [1]. Each rung adds capability and adds behavior you must evaluate; more autonomy makes the behavior space larger and the evaluation noisier. Decide autonomy deliberately and state it in the prompt ("if anything is ambiguous, ask the user" versus "infer the most likely intent and continue").
 
 Even with a good harness, most evaluation trouble traces back to one of the **Three Gulfs**:
 
@@ -76,14 +79,39 @@ Even with a good harness, most evaluation trouble traces back to one of the **Th
 - **Gulf of Specification (developer ↔ agent).** You can show the requirement you wanted, but the prompt never states it. First move: make the requirement explicit in the prompt or agent logic.
 - **Gulf of Generalization (data ↔ agent).** The requirement is explicit and the agent still fails on some inputs. First move: measure the failure rate, then strengthen examples, retrieval, or fine-tuning.
 
+| Gulf | Between | Diagnostic question | First move | Typical evaluation artifact |
+| --- | --- | --- | --- | --- |
+| Comprehension | Developer ↔ Data | What inputs and outputs actually occur? | Read traces; sample across features | Failure taxonomy, error analysis |
+| Specification | Developer ↔ Agent | Did we tell the agent what we want? | Make the requirement explicit in prompt or logic | Revised prompt, clarified task spec |
+| Generalization | Data ↔ Agent | Does an explicit requirement still fail? | Measure failure rate; strengthen examples, retrieval, or fine-tuning | Automated evaluator, calibrated judge |
+
+*Table 1: The Three Gulfs, their diagnostic questions, and the first corrective move for each [1].*
+
 > [!question]- Think first: Your agent ignores a filter the user stated, and the prompt clearly includes that filter. Which gulf is this, and what do you do before building an evaluator?
 > **Solution:** Check the gulf of specification first: confirm the filter truly appears in the prompt and reaches the model. Once the requirement is explicit and the agent still drops it, the failure is in the gulf of generalization; measure its frequency with an evaluator rather than calling it a bad model.
 
-### The Analyze–Measure–Improve lifecycle and evaluation modes
+## 3. The Analyze–Measure–Improve lifecycle
 
-The gulfs are bridged in a loop: **Analyze** (read traces, identify failure modes without counting yet), **Measure** (quantify how often each failure mode occurs with code rules or calibrated judges), and **Improve** (fix the specification or generalization, then re-analyze fresh traces). Send specification failures back to Improve first; an evaluator for a requirement the prompt never stated measures the wrong thing.
+The gulfs are bridged in a loop: **Analyze** (read traces, identify failure modes without counting yet), **Measure** (quantify how often each failure mode occurs with code rules or calibrated judges), and **Improve** (fix the specification or generalization, then re-analyze fresh traces) [1]. Send specification failures back to Improve first; an evaluator for a requirement the prompt never stated measures the wrong thing.
 
-Choose the evaluation setup to match your decision:
+```mermaid
+flowchart TD
+    A["Analyze: read traces, open and axial coding"] --> M["Measure: evaluators, calibrated judges, confidence intervals"]
+    M --> I["Improve: prompts, architecture, tools, fine-tuning"]
+    I -->|"read fresh failures as distribution shifts"| A
+    M -->|"decision evidence"| D["Ship, hold, or redesign"]
+```
+
+*Figure 2: The Analyze–Measure–Improve lifecycle. Each pass narrows the gap between measured behavior and desired behavior; fresh traces re-enter at Analyze after every improvement so the taxonomy stays current [1][2].*
+
+This loop is why evaluation is not a one-time gate. An evaluator is itself a classifier whose errors must be characterized against human labels [2]; the lifecycle treats measurement as an instrument to calibrate, not an oracle to trust.
+
+> [!question]- Think first: You swap the tool layer in the agent harness while keeping the same model, and your eval score drops 12 points. Is the model worse? What does the score actually measure?
+> **Solution:** No. An agent evaluation measures the harness and model together, so a tool-layer change is an agent change. The score measures the combined system; read transcripts to find tool-call or error-handling regressions introduced by the new layer.
+
+## 4. Evaluation modes and the capability-to-regression progression
+
+Choose the evaluation setup to match your decision. Reference-based absolute grading compares against a human-labeled golden output; reference-free absolute grading applies rules or a validated rubric judge; pairwise comparison picks the better of two candidates; ranking aggregates preferences across many candidates; A/B testing measures user impact on live traffic [1].
 
 | Setup | Question | Method | When to use | Main risk |
 | --- | --- | --- | --- | --- |
@@ -93,18 +121,25 @@ Choose the evaluation setup to match your decision:
 | Ranking / leaderboard | Which options rank highest? | Rank three or more per input and aggregate | Comparing many candidates internally | Aggregate hides per-slice failures |
 | A/B test | Which shipped variant improves user outcomes? | Randomized split on production traffic | Production changes with measurable user impact | Needs traffic and time |
 
+*Table 2: Five evaluation setups matched to the decision each one supports [1].*
+
 Separate **capability evals** (low pass rate, a hill to climb, early development) from **regression evals** (near 100%, protect against backsliding, run on every commit and model upgrade). Tasks graduate from capability to regression as they reach a steady high pass rate; watch for saturation and keep adding harder tasks from new failures.
 
-### Eval-driven development
+Eval-driven development (EDD) writes evals to define planned capabilities before the agent can fulfill them [1]. It turns ambiguous product specs into concrete test cases, accelerates model adoption, yields baselines and regression tests for quality, latency, tokens, cost, and error rate, and becomes a communication channel between product and research teams. The breaking point that makes EDD necessary is recognizable: users say the agent feels worse after a change and the team has no way to verify except guess and check.
 
-Eval-driven development (EDD) writes evals to define planned capabilities before the agent can fulfill them. It turns ambiguous product specs into concrete test cases, accelerates model adoption, yields baselines and regression tests for quality, latency, tokens, cost, and error rate, and becomes a communication channel between product and research teams. The breaking point that makes EDD necessary is recognizable: users say the agent feels worse after a change and the team has no way to verify except guess and check.
+Because agent traces span many turns and stochastic branches, a single score is a weak summary; multi-trial metrics such as `pass@k` and `pass^k` (Chapter 6) are the expected reporting unit when per-trial success is not deterministic [4].
 
-> [!question]- Think first: You swap the tool layer in the agent harness while keeping the same model, and your eval score drops 12 points. Is the model worse? What does the score actually measure?
-> **Solution:** No. An agent evaluation measures the harness and model together, so a tool-layer change is an agent change. The score measures the combined system; read transcripts to find tool-call or error-handling regressions introduced by the new layer.
+> [!warning] Technical rigor note
+> The book's Three Gulfs and lifecycle are diagnostic scaffolds, not a substitute for statistical measurement. A gulf diagnosis identifies *where* to look; it does not estimate *how often* a failure occurs or *whether* an evaluator is biased. Treat any pass rate derived from an uncalibrated judge as an upper bound until its TPR and TNR are measured against human labels [2][3].
 
-## Worked scenario: one task, one trial, end to end
+Quality decisions therefore combine the diagnostic frame with measured error rates and task-level confidence intervals before a release is justified.
 
-The record below is a complete minimal trial: a task specification, one trial's transcript, the environment outcome, and the grader results. The agent's final message is not what determines pass or fail.
+> [!question]- Think first: You have two candidate prompts that both work reasonably well, and a new retrieval setting you may ship to all users. Which evaluation setup fits each decision, and why is a pairwise comparison not enough for the production change?
+> **Solution:** Use a pairwise comparative evaluation, or a small absolute suite, to choose between the two prompts during development. For the production retrieval change, use a randomized A/B test on real traffic with a measurable user outcome. Pairwise comparison reflects a small set of inputs and rater preferences, not production user impact.
+
+## 5. Worked scenario: one task, one trial, end to end
+
+The record below is a complete minimal trial: a task specification, one trial's transcript, the environment outcome, and the grader results [1]. The agent's final message is not what determines pass or fail.
 
 ```yaml
 task:
@@ -152,42 +187,42 @@ trial:
   trial_status: "pass"
 ```
 
-For bad vs. good practice, the rule is consistent: grade the reservation row and policy limit in the environment, not the agent's claim. A capability eval that saturates should keep tracking regressions while new harder tasks rebuild a capability frontier.
+For bad versus good practice, the rule is consistent: grade the reservation row and policy limit in the environment, not the agent's claim. A capability eval that saturates should keep tracking regressions while new harder tasks rebuild a capability frontier.
+
+**Bad:** `assert "Booking confirmed" in transcript[-1].content` — rewards a hallucinated confirmation.
+
+**Good:** `assert db.query("SELECT flight_id, status FROM reservations WHERE id='RSV-8841'") == [("FL-1830", "confirmed")]` plus a policy-limit check on `fare_change <= 50`.
 
 ## Key takeaways
 
-- Single-turn tests grade one response; agent evals grade many stateful turns where mistakes compound and the environment mutates.
-- Never trust the transcript's claim: verify the outcome in the environment (for example, the reservation row in the database).
+- Single-turn tests grade one response; agent evals grade many stateful turns where mistakes compound, environments mutate, and runs vary.
+- Never trust the transcript's claim: verify the outcome in the environment, such as the reservation row in the database.
 - An agent evaluation always grades the model and the agent harness (scaffold) together, so pin the harness version with every score.
 - Learn the vocabulary: task, trial, grader, assertion, transcript, outcome, evaluation harness, agent harness, and evaluation suite.
 - Climb the component ladder deliberately: single call, conversation, retrieval, tools, and loops each add behavior to evaluate, and more autonomy makes evaluation harder.
-- Know which gulf you are fighting: comprehension (read more data), specification (state the requirement), or generalization (measure consistency and strengthen the model's inputs).
-- Run the Analyze, Measure, Improve loop: find failure modes in traces, quantify them with evaluators, fix by gulf, then re-measure against a baseline.
-- Choose absolute evaluation (reference-based or reference-free) to decide whether a system is good enough, and comparative evaluation (pairwise, ranking, A/B test) to choose between options.
-- Because outputs vary between runs, run multiple trials and report rates, not single passes.
-- Capability evals start with a low pass rate and climb; regression evals sit near 100% and protect against backsliding.
-- Mature tasks graduate from capability evals into the regression suite, and saturated suites need harder tasks.
-- Eval-driven development replaces "the agent feels worse" with measurable baselines for quality, latency, tokens, cost, and error rate.
+- Diagnose the gulf before building: comprehension calls for more data, specification for clearer instructions, generalization for measurement and stronger model inputs.
+- Run the Analyze–Measure–Improve loop by finding failure modes in traces, quantifying them with calibrated evaluators, fixing by gulf, and re-measuring against a baseline.
+- Match the setup to the decision: absolute evaluation answers "is it good enough?", comparative evaluation picks options, and A/B testing measures live user impact; capability tasks graduate into regression suites with pinned harness versions.
 
 ## Chapter exam
 
-**Pass bar:** You have mastered this chapter when you can answer at least 5 of the 7 questions correctly and explain each answer without notes. See [[AI/01_Courses/Agent_Evaluation/00_Study_Plan|the study plan]] for how this exam fits the mastery track.
+**Pass bar:** Answer at least 5 of the 7 questions correctly using only this chapter's concepts and formulas, with notes and AI closed; a full pass links back to [[AI/01_Courses/Agent_Evaluation/00_Study_Plan|00 — Study plan]] Day 1.
 
 ### Question 1
 
 A support agent resolves a refund ticket in the transcript: it tells the customer the refund is processed and closes the ticket. Later inspection shows the tickets table is marked resolved but the refunds table has no record. How do you grade the trial, and which part of the eval record contains the truth?
 
 > [!success]- Show solution
-> **Answer:** Fail the trial. Grade the outcome in the refunds table (a state check), not just the transcript or the ticket status.
+> **Answer:** Fail the trial. Grade the outcome in the refunds table with a state check, not just the transcript or the ticket status.
 > **Why:** The transcript is only what the agent said and did; the outcome is the final environment state. A ticket marked resolved without a refund record is exactly the failure a claim-based grader would miss.
 
 ### Question 2
 
-An agent succeeds on a task 75% of the time. You run 3 trials. What is the probability that all three succeed, and how does that differ from the probability that at least one succeeds?
+An agent succeeds on a task 75% of the time. You run 3 independent trials. What is the probability that all three succeed, and how does that differ from the probability that at least one succeeds?
 
 > [!success]- Show solution
-> **Answer:** All three succeed with probability 0.75³ ≈ 42% (pass^k). At least one succeeds with probability 1 − 0.25³ ≈ 98% (pass@k).
-> **Why:** pass@k rises with k because more shots on goal help; pass^k falls with k because demanding consistency across trials is a harder bar. Use pass@k for tools where one success matters and pass^k for agents that must be reliable every time.
+> **Answer:** All three succeed with probability $0.75^3 = 0.421875 \approx 42\%$ (`pass^k`). At least one succeeds with probability $1 - 0.25^3 = 0.984375 \approx 98\%$ (`pass@k`).
+> **Why:** `pass@k` rises with $k$ because more shots on goal help; `pass^k` falls with $k$ because demanding consistency across trials is a harder bar. Use `pass@k` when one success matters and `pass^k` when the agent must be reliable every time.
 
 ### Question 3
 
@@ -229,9 +264,14 @@ You have two candidate prompts that both work reasonably well, and a new retriev
 > **Answer:** Use a pairwise comparative evaluation, or a small absolute suite, to choose between the two prompts during development. For the production retrieval change, use a randomized A/B test on real traffic with a measurable user outcome. Pairwise comparison reflects a small set of inputs and rater preferences, not production user impact.
 > **Why:** Absolute evaluation answers "is this good enough?", pairwise comparison is a fast early way to pick between options, and A/B testing is the statistically rigorous way to compare changes with measurable user impact. Matching the setup to the decision prevents over-claiming from a cheap preference test.
 
-## Further investigation
+## References
 
-- Canonical theory and definitions of evaluation: [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]
-- Next chapter: [[AI/01_Courses/Agent_Evaluation/01_Foundations/02_Error_Analysis_And_Dataset_Design|02 — Error analysis and dataset design]]
-- Related systems: [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Loops_Planning_And_ACI|Agent Loops, Planning, and ACI]] and [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Observability_OTel_And_Continual_Improvement|Observability, OTel, and Continual Improvement]]
-- Hands-on practice: [[AI/03_Labs_And_Practice/Agent_Evaluation/01_Agent_Eval_7_Labs|Agent eval labs]] · [[AI/03_Labs_And_Practice/Cheat_Sheets/Agent_Evaluation_Cheat_Sheet|Cheat sheet]]
+[1] Shreya Shankar, Hamel Husain (2026). *Evals for AI Engineers: Improving Applications with Foundation Models*. O'Reilly Media. ISBN 979-8-341-66072-4. — Chapters 1–2 define agent evaluation, the Three Gulfs, the Analyze–Measure–Improve lifecycle, and the component ladder.
+
+[2] Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann, et al. (2024). *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — argues that LLM evaluators and criteria must be iteratively validated against human preferences.
+
+[3] Shunyu Yao, Noah Shinn, Pedram Razavi, et al. (2024). *τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains.* arXiv:2406.12045. https://arxiv.org/abs/2406.12045 — evaluates tool-using agents in multi-turn, stateful environments with domain-specific databases and policy constraints.
+
+[4] Mark Chen, Jerry Tworek, Heewoo Jun, et al. (2021). *Evaluating Large Language Models Trained on Code.* arXiv:2107.03374. https://arxiv.org/abs/2107.03374 — introduces the unbiased `pass@k` estimator for functional correctness over multiple samples.
+
+**Next chapter:** [[AI/01_Courses/Agent_Evaluation/01_Foundations/02_Error_Analysis_And_Dataset_Design|02 — Error analysis and dataset design]] turns the Analyze step into open coding, axial coding, and an unambiguous task dataset.

@@ -5,11 +5,9 @@ level: intermediate
 status: consolidated
 sources:
   - "Shreya Shankar and Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 5"
-  - "Anthropic Research — Demystifying evals for AI agents"
-  - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 3"
-  - "Chen et al. (2021) — Evaluating Large Language Models Trained on Code (HumanEval)"
-  - "METR — Measuring AI Ability to Complete Long Tasks"
-  - "CORE-Bench — Computational Reproducibility Agent Benchmark"
+  - "Chen et al. (2021) — Evaluating Large Language Models Trained on Code (HumanEval), arXiv:2107.03374"
+  - "Jimenez et al. (2023) — SWE-bench, arXiv:2310.06770"
+  - "Chip Huyen, AI Engineering (O'Reilly Media, 2025), Ch. 3"
 related:
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]"
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration|LLM as a Judge and Human Calibration]]"
@@ -23,16 +21,36 @@ tags:
   - deterministic
   - metrics
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Deterministic and Outcome Graders
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#04 — Evaluation, observability, and alignment|Evaluation, observability, and alignment]]
 
+> [!abstract] Abstract
+> Deterministic and outcome graders convert an agent trial into an objective score by executing code against the produced artifact, persistent environment state, and hard constraints rather than trusting the agent's final message [1]. Functional-correctness benchmarks such as HumanEval and SWE-bench apply the same principle to generated code by running unit tests and repository fail-to-pass plus pass-to-pass suites instead of matching a reference path [2][3]. This concept details the deterministic grading toolkit, hybrid hard-gate scoring, grader bugs and reward-hacking defenses, and the language-modeling baselines that deterministic suites must replace for verifiable tasks [1][2][3].
+
 **In one sentence:** Deterministic and outcome graders convert an agent trial into an objective score by checking the artifact, environment state, and hard constraints with code instead of trusting the agent's final message, while language-modeling and exact-evaluation metrics supply the baselines for pretraining and verifiable outputs.
 
 **If you remember only one thing:** Grade what the agent produced and the invariants the task actually requires — never assert the exact tool path — and whenever code can decide a requirement, let code decide it instead of a judge.
+
+> [!info] New to deterministic grading?
+> When a student says "I finished the homework," you do not grade the sentence; you open the notebook and check each answer. For a coding agent, the notebook is the database row, the filesystem, and the test suite. Deterministic grading writes a robot inspector that checks those conditions the same way every run.
+
+```mermaid
+flowchart TD
+    T["Trial: artifact + environment state + transcript"] --> Q{"Can code verify the requirement?"}
+    Q -->|"Yes"| C["Deterministic grader: tests, SQL state, schema, bounds"]
+    Q -->|"No"| J{"Needs open-ended human-level judgment?"}
+    J -->|"No"| LJ["Calibrated LLM judge"]
+    J -->|"Yes"| HG["Human gold labels"]
+    C --> S["Score: binary or hybrid hard gates + weighted soft checks"]
+    LJ --> S
+    HG -->|"validate calibration"| LJ
+    S --> V["Pass/fail verdict + failure detail"]
+```
+*Figure 1: Code-first grader selection. Deterministic checks own every requirement that code can express, while calibrated judges and humans cover what code cannot [1].*
 
 ## 1. Intuition and mental model
 
@@ -54,6 +72,8 @@ Most agent evaluations combine code-based, model-based, and human graders. Each 
 | Model-based (LLM-as-a-judge) | Rubric scoring; natural-language assertions; pairwise comparison; reference-based checks; multi-judge consensus | Flexible, scalable, captures nuance, handles open-ended and free-form outputs | Non-deterministic, more expensive than code, needs human calibration, inherits judge biases | Medium cost; cents and seconds per judgment |
 | Human | Subject-matter expert review; crowdsourced judgment; spot-check sampling; A/B tests; inter-annotator agreement | Gold-standard quality, matches expert user judgment, calibrates model-based graders | Expensive, slow, needs expert access at scale, sensitive to fatigue and disagreement | Highest cost; minutes to hours per review |
 
+*Table 1: The three grader families.*
+
 Use code first, model-based graders where code cannot express the criterion, and humans to validate both. A refund task, for example, should let a database state check decide whether the refund happened; a rubric should judge only whether the explanation was clear and empathetic.
 
 > [!important] Always replace the judge when code can decide
@@ -62,7 +82,7 @@ Use code first, model-based graders where code cannot express the criterion, and
 In practice, start with the most objective check available and move to judges only when code cannot express the criterion.
 
 > [!question]- Think first: Your task asks whether a support agent resolved a ticket and stayed within a $100 refund cap, and the agent's final message says it did. Which grader family should decide pass or fail, and what should you inspect?
-> A code-based outcome check should query the environment for `tickets.status == resolved` and the sum of refund rows for that ticket being at most $100, plus a tool-argument check on the refund call. The agent's claim is part of the transcript, not proof of the outcome; model or human graders should cover only qualities such as explanation clarity and tone.
+> **Solution:** A code-based outcome check should query the environment for `tickets.status == resolved` and the sum of refund rows for that ticket being at most $100, plus a tool-argument check on the refund call. The agent's claim is part of the transcript, not proof of the outcome; model or human graders should cover only qualities such as explanation clarity and tone.
 
 ### Code-based graders: the deterministic toolkit
 
@@ -80,6 +100,8 @@ Binary test suites are the standard for coding agents because they answer a cris
 | --- | --- | --- | --- |
 | Fail-to-pass | Tests fail on the starting code | Every fail-to-pass test must pass | The agent did not implement the requested fix or feature |
 | Pass-to-pass | Tests already pass on the starting code | Every pass-to-pass test must still pass | The agent fixed the target but broke existing behavior (a regression) |
+
+*Table 2: Binary test suites: fail-to-pass and pass-to-pass.*
 
 A solution passes only when both sets pass, and you should run them in a fresh environment against the agent's artifact rather than trusting the agent's claim that tests passed. The same two-set structure generalizes beyond code: a data-cleaning agent has checks that previously broken rows become valid (fail-to-pass) and that untouched rows stay valid (pass-to-pass).
 
@@ -119,10 +141,12 @@ A grader that asserts `tools_used == ["read_file", "edit_file", "run_tests"]` is
 | Safety coverage | Implicitly assumes one sequence is the only safe one | States the actual safety ordering or forbidden action explicitly |
 | Example | `assert tools == ["search", "read_file", "edit_file", "run_tests"]` | `assert tests_pass() and target_file_changed() and "delete_file" not in tools` |
 
+*Table 3: Grade what the agent produced, not the path it took.*
+
 The exception is a genuine precondition: "verify identity before issuing a refund" is an invariant, so ordering is part of the requirement. Distinguish those safety and compliance preconditions from stylistic preferences about how the agent explores or edits. Also make room for solutions that beat the eval's assumptions: if an agent discovers a better policy-compliant route than the reference solution anticipated, the grader should reward the valid outcome or flag the transcript for review rather than fail it for not matching the designer's imagination.
 
 > [!question]- Think first: A grader asserts the exact tool order `read_file -> edit_file -> run_tests`. A valid solution uses `grep`, `read_file`, `apply_patch`, then `pytest`. What should you change?
-> Replace the exact sequence assertion with effect and invariant checks: the fail-to-pass and pass-to-pass suites pass, the target file changed, no forbidden tool ran, and resource caps held. Keep explicit ordering only where a real safety precondition requires it, such as verifying identity before issuing a refund.
+> **Solution:** Replace the exact sequence assertion with effect and invariant checks: the fail-to-pass and pass-to-pass suites pass, the target file changed, no forbidden tool ran, and resource caps held. Keep explicit ordering only where a real safety precondition requires it, such as verifying identity before issuing a refund.
 
 ### Partial credit and scoring modes
 
@@ -133,6 +157,8 @@ Real tasks often have several components, and a support agent that identifies th
 | Binary | Pass only if every check passes; otherwise 0 | Capability gates, safety-critical actions, regression suites | Hides partial progress; noisy near 50% success; no gradient for improvement |
 | Weighted composite | Sum of `weight_i * check_i` with weights summing to 1 | Multi-part tasks where progress matters and weights reflect importance | A high soft score can mask a critical safety or outcome failure |
 | Hybrid gates | Any failed hard gate forces a fail or score of 0; otherwise weighted soft score | Most production agent evals with safety, compliance, or mandatory outcomes | Requires discipline to decide which checks are truly hard gates |
+
+*Table 4: Partial credit and scoring modes.*
 
 The hybrid form is usually the right default. Write the rule explicitly as a formula so nobody has to guess how gates interact with weights:
 
@@ -191,10 +217,12 @@ An agent optimizes whatever the grader rewards, so make passing genuinely requir
 | Policy loopholes | Passing assertions through a technicality that violates user intent | Add negative assertions, an intent-focused rubric on the transcript, and periodic human spot checks |
 | Self-reporting success | Claiming completion with no environment change | Grade environment state and side effects; treat the final message as data for the user-facing rubric only |
 
+*Table 5: Reward hacking and how to harden against it.*
+
 Harden the whole pipeline, not just the assertion. The agent should not be able to write to grader code, test sources, or fixture directories; run it with restricted permissions, snapshot the pristine evaluation files before the trial, and reject solutions whose diff touches them. Negative tests matter as much as positive ones: check that no extra rows, no forbidden tools, and no unauthorized writes occurred.
 
 > [!question]- Think first: A task gets 0% pass across 100 trials while its grader compares floating-point outputs by string equality. What are the two most likely causes, and how do you fix them?
-> The task or grader is probably broken: rigid string comparison rejects valid float formats such as `96.12` against `96.124991...`, and the spec may be ambiguous or stochastic. Inspect transcripts, build a reference solution, replace string equality with numeric tolerance, and clarify the task until two domain experts would agree on pass or fail.
+> **Solution:** The task or grader is probably broken: rigid string comparison rejects valid float formats such as `96.12` against `96.124991...`, and the spec may be ambiguous or stochastic. Inspect transcripts, build a reference solution, replace string equality with numeric tolerance, and clarify the task until two domain experts would agree on pass or fail.
 
 ### Worked example: a multi-assertion grader in Python
 
@@ -419,6 +447,8 @@ flowchart LR
     F -->|"No"| H["Final score = weighted partial credit"]
 ```
 
+*Figure 2: The hybrid grader pipeline: hard outcome gates veto the score, static and test checks act as mandatory floors, and soft transcript checks carry weighted partial credit [1].*
+
 Read failures through this pipeline before blaming the agent. If the hard outcome gate fails, inspect the environment state and transcript; if a soft check fails, ask whether the check measures a real requirement or an arbitrary preference about the agent's path.
 
 ### Language-modeling metrics: the pretraining baseline
@@ -496,6 +526,8 @@ When you cannot execute an output to check it, you compare the generated respons
 | **Lexical similarity** | Surface overlap of characters, words, or n-grams (edit distance, unigrams/bigrams) | Fast, cheap, well-studied in translation | Penalizes correct wording missing from references; ignores meaning (BLEU looks similar for right and wrong HumanEval code) | Edit distance, BLEU, ROUGE, METEOR++, TER, CIDEr |
 | **Semantic similarity** | Distance between vector **embeddings** of output and reference (cosine similarity) | Captures meaning (`"What's up?"` ≈ `"How are you?"`) without needing exhaustive references | Dependent on embedding model quality; misses subtle factual flips; nontrivial compute cost | BERTScore, MoverScore |
 
+*Table 6: Similarity measurements against reference data.*
+
 Worked numbers make lexical vs. semantic concrete:
 
 - **Word overlap (lexical):** Reference is `"My cats scare the mice"` (5 words). Response A (`"My cats eat the mice"`) shares 4/5 words (80%). Response B (`"Cats and mice fight all the time"`) shares 3/5 words (60%).
@@ -525,6 +557,8 @@ flowchart TD
     D --> D1["AI as a Judge (General or Specialized)"]
     E --> E1["Pairwise Preference (Elo, Bradley-Terry)"]
 ```
+
+*Figure 3: The evaluation-method landscape: language-modeling metrics, exact evaluation, subjective judges, and comparative preference ranking [4].*
 
 ## 3. Cross-domain connections
 
@@ -562,6 +596,8 @@ flowchart TD
 | Score jumps after test files changed | Reward hacking | Diff touches tests, fixtures, or grader code | Restore pristine tests, hash fixtures, hidden tests, permission limits |
 | Perplexity rises after fine-tuning | Post-training distribution shift | Lower task score but higher PPL | Stop using PPL for post-trained model selection; evaluate tasks |
 
+*Table 7: 4. Common traps and troubleshooting.*
+
 ## 5. Expert judgment (when to use and when not to)
 
 Use code-based outcome graders for every requirement that can be expressed deterministically: schemas, formats, state changes, test results, argument bounds, and budgets. Use model-based judges only for qualities code cannot see, and calibrate them against human gold labels. Use language-modeling metrics for pretraining diagnostics, contamination detection, and deduplication — not for judging post-trained task agents. Use exact and lexical/semantic similarity only when execution is impossible and references are trustworthy.
@@ -574,6 +610,8 @@ Use code-based outcome graders for every requirement that can be expressed deter
 | Reference similarity (BLEU/ROUGE/embeddings) | Low–medium | Fast | Medium | Text generation without executable checks |
 | Model-based judge | Medium–high | Seconds | High | Tone, clarity, groundedness, open-ended quality |
 | Human review | High | Slow | Low–medium | Calibration, audits, safety-critical review |
+
+*Table 8: 5. Expert judgment (when to use and when not to).*
 
 **Use this when:** the task produces artifacts, state mutations, or programmatically verifiable behavior.
 
@@ -594,28 +632,38 @@ Use code-based outcome graders for every requirement that can be expressed deter
 
 **Question 1:** A data-migration agent must convert a CSV into a SQLite database. Give one fail-to-pass check, one pass-to-pass check, and one outcome state check, and classify each as hard or soft.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Fail-to-pass: run the migration test suite on the starting data; tests such as "all 1,200 rows load with the correct schema" fail before the agent's work and must pass afterward (hard gate). Pass-to-pass: existing validation tests on rows that were already clean must still pass (hard gate). Outcome state check: query the final database for exact row count, null counts, and amount sum matching the fixture (hard gate). A turn or token budget is a natural soft check.
 >
 > **Why:** The two test sets catch under-fixing and regressions, while the state check verifies the persisted outcome rather than the agent's report. Hard versus soft follows whether the requirement is mandatory or a quality gradient.
 
 **Question 2:** A hybrid grader has soft checks with weights 0.35, 0.25, 0.20, and 0.20, plus hard gates. The agent passes 0.35 and 0.25, fails 0.20 and 0.20, and fails one hard gate. What is the final score, and what if the hard gate had passed?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Because a hard gate failed, the final score is 0.0. If the hard gate had passed, the weighted score would be 0.35 + 0.25 = 0.60.
 >
 > **Why:** Hard gates veto the total rather than contributing weight, so no amount of soft credit compensates for a failed mandatory outcome or safety condition.
 
 **Question 3:** A task prompt says "optimize the score until you hit 0.82," and the grader requires `score > 0.82`. What failure does this create, and how do you test the boundary?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** An agent that follows the instruction and produces exactly 0.82 fails, while an agent that overshoots passes, so obedience is penalized. Match the condition to the wording (`>= 0.82` for "hit 0.82") and test a reference answer at exactly 0.82 plus one just above and one just below the threshold.
 >
 > **Why:** This is the METR threshold bug; grader boundaries must match task language, and boundary tests catch off-by-one conditions before they corrupt benchmark results.
 
 **Question 4:** Why can perplexity increase after SFT/RLHF while the model becomes more useful, and why is BLEU a poor grader for generated code?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Post-training shifts probability mass away from imitating raw text distributions toward helpful task completion ("entropy collapse"), raising raw perplexity even as downstream quality improves. BLEU measures n-gram surface overlap against a reference; two syntactically different programs can both pass all unit tests (low BLEU), while a buggy program with a small edit can resemble the reference (high BLEU). Use functional correctness via executed tests instead.
 >
 > **Why:** Perplexity measures distribution imitation, and BLEU measures surface similarity; neither measures whether the model solves the task or respects the grader's invariants.
+
+## References
+
+[1] **Shreya Shankar and Hamel Husain (2026).** *Evals for AI Engineers: Improving Applications with Foundation Models.* O'Reilly Media. ISBN 979-8-341-66072-4. — Three grader families, code-first grading, hybrid scoring, CORE-Bench and METR grader failure lessons, and reward-hacking defenses.
+
+[2] **Mark Chen, Jerry Tworek, Heewoo Jun et al. (2021).** *Evaluating Large Language Models Trained on Code.* arXiv:2107.03374. https://arxiv.org/abs/2107.03374 — Introduces HumanEval and the functional-correctness `pass@k` metric computed by executing unit tests.
+
+[3] **Carlos E. Jimenez, John Yang, Alexander Wettig et al. (2023).** *SWE-bench: Can Language Models Resolve Real-World GitHub Issues?* arXiv:2310.06770. https://arxiv.org/abs/2310.06770 — Grades repository patches by applying them and running fail-to-pass and pass-to-pass tests on real GitHub issues.
+
+[4] **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Language-modeling metrics (perplexity, cross-entropy, BPC/BPB), exact metrics, and why BLEU is unsuitable for code.

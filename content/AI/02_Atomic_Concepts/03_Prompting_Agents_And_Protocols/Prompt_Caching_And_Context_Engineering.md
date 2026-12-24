@@ -4,14 +4,14 @@ domain: AI
 level: intermediate
 status: consolidated
 sources:
+  - "Maarten Grootendorst & Jay Alammar, An Illustrated Guide to AI Agents (O'Reilly, 2025/2026 Early Release), Ch. 4 Memory"
+  - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapters 5 and 9"
   - "Anthropic Engineering — Effective Context Engineering for AI Agents"
   - "Anthropic Engineering — Building Effective Agents"
   - "Anthropic — Prompt Caching documentation"
   - "OpenAI — Prompt Caching guide"
   - "Model Context Protocol Specification"
-  - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapters 5 and 9"
   - "AI Engineering from Scratch — Phase 11 (LLM Engineering), lessons 05, 11, 15"
-  - "Platform notes — LLM API, System Prompt Architecture, and Caching and Routing"
 related:
   - "[[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, Attention, and KV Cache]]"
   - "[[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Engineering_And_Defense|Prompt Engineering and Defense]]"
@@ -26,12 +26,15 @@ tags:
   - attention
   - mcp
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Prompt Caching and Context Engineering
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#03 — Prompting, agents, and protocols|03 — Prompting, agents, and protocols]]
+
+> [!abstract] Abstract
+> Context engineering decides what enters the model's finite context window, what stays out, and what is retrieved on demand, because the transformer treats every turn as a stateless resend of the full snapshot [1][2]. Two distinct costs dominate: cumulative input billing grows quadratically as $k \cdot N(N-1)/2$ when a session resends history, and accuracy degrades when relevant evidence is buried among irrelevant text — the lost-in-the-middle effect, where recall follows a U-shaped curve over prompt position [3]. Prefix KV-caching reduces recomputation and billing for byte-identical prefixes, while selective retrieval, compaction with structured state, and memory paging (MemGPT-style virtual context) address the window's physical occupancy and attention dilution [4][5]. This concept preserves the full caching economics, attention-dilution diagnostics, MCP schema-tax math, and retrieval decision framework, and connects them to Grootendorst and Alammar's memory-tier model [1].
 
 **In one sentence:** Context engineering is the discipline of deciding what enters the model's context window, what stays out, and what gets retrieved on demand so every turn is cheaper, sharper, and focused on the task.
 
@@ -43,9 +46,19 @@ A language model is a stateless function: `tokens_in -> tokens_out`. It does not
 
 Every turn, the agent runtime rebuilds and resends the full conversation snapshot: the system prompt, every registered tool schema, static memory files, all prior user messages, every assistant reply, and every tool result — including full files, search hits, stack traces, and command output. From the model's point of view, each turn is a brand-new, complete request.
 
-Two consequences follow immediately. First, **cost compounds across turns** because each turn pays for all earlier tokens again. Second, **more context is not automatically better**: attention is a finite, learned weighting mechanism, so irrelevant or stale text dilutes the evidence that actually matters.
+Two consequences follow immediately. First, **cost compounds across turns** because each turn pays for all earlier tokens again. Second, **more context is not automatically better**: attention is a finite, learned weighting mechanism, so irrelevant or stale text dilutes the evidence that actually matters [3].
 
 Think of the context window as a **RAM budget** in a memory-constrained system. Every file you read and leave in the transcript is a memory allocation that stays resident until the session ends or compaction removes it. Before adding a 10,000-token dump, ask whether a 400-token summary, a symbol map, or a targeted line range would answer the next decision.
+
+Grootendorst and Alammar frame this as the **memory hierarchy of an agent** [1]: internal knowledge lives in model weights, the working context is short-term memory, and external stores are long-term memory retrieved on demand. Prompt caching and context engineering are the mechanisms that keep short-term memory small while giving the model fast access to the other two tiers.
+
+> [!note] Formal definition — context assembly and attention budget
+> Let the context window have capacity $W$ tokens. A runtime assembles a prompt $C_t = [S \,\|\, \Theta \,\|\, D \,\|\, H_{<t} \,\|\, U_t]$, where $S$ is the static system prefix, $\Theta$ tool schemas, $D$ static documents, $H_{<t}$ prior turns, and $U_t$ the current user turn, subject to $|C_t| + R \le W$ with generation reserve $R$. The per-turn cost and attention salience are both functions of how many tokens are placed in each segment and where.
+
+Symbol legend: $W$ context window size in tokens; $C_t$ assembled prompt at turn $t$; $S$ system prefix; $\Theta$ tool schema block; $D$ static reference docs; $H_{<t}$ historical turns; $U_t$ current user message; $R$ reserved tokens for the answer.
+
+> [!info] New to context engineering?
+> Think of the context window as the desk of a busy analyst. Every folder you place on the desk takes space and competes for attention; the desk does not have a back room, and anything you leave on it gets re-read (and re-paid for) on every visit. Smart work is not carrying the whole filing room to the desk — it is keeping a small index, fetching the one folder that answers the current question, and returning it when the task moves on.
 
 ## 2. Internal mechanics (deep dive)
 
@@ -74,6 +87,8 @@ This design has a direct economic consequence: **cumulative input-token cost gro
 
 $$\sum_{t=1}^{N} k \cdot t = \frac{k \cdot N (N - 1)}{2}$$
 
+Symbol legend: $k$ tokens added to history per turn; $N$ total turns in the session; $t$ turn index; the sum counts every historical token re-billed on every subsequent turn.
+
 Walk through a concrete example. On turn 2, the agent reads one 4,000-token source file. If the session continues for 20 more turns, that single read is resent on each of those turns: `4,000 × 20 = 80,000` input tokens. Read three files of that size early in a 22-turn session, and those three reads alone account for `240,000` input tokens — before counting tool schemas, search output, or the agent's own commentary. A 300-file web application explored with ten full-file reads can burn hundreds of thousands of tokens in minutes while answering a question that needed 200 lines.
 
 | What happens | Tokens added to history | Turns resent | Total input tokens |
@@ -81,6 +96,8 @@ Walk through a concrete example. On turn 2, the agent reads one 4,000-token sour
 | Agent reads one 4,000-token file on turn 2 | 4,000 | 20 | 80,000 |
 | Agent reads three such files early in the session | 12,000 | 20 | 240,000 |
 | Agent keeps a verbose 10,000-token tool log open | 10,000 | 15 | 150,000 |
+
+*Table 1: Cumulative input-token cost of retaining early context across a session. Every early read is billed again on every later turn.*
 
 Prompt caching softens the price but does not erase the problem. Even when cached tokens cost a fraction of fresh ones, they still occupy the context window, still count toward rate limits, and can still dilute attention.
 
@@ -93,7 +110,7 @@ During autoregressive generation, every new token needs the key (`K`) and value 
 
 $$\text{KV Cache Bytes} = 2 \times B \times S \times L \times H \times M$$
 
-where `B` is batch size, `S` is sequence length, `L` is layers, `H` is hidden/model dimension, `M` is bytes per value, and the `2` covers K and V. For a 13B-class model with `L = 40`, `H = 5,120`, FP16 (`M = 2`), serving `B = 32` users at `S = 2,048` tokens requires `2 × 32 × 2,048 × 40 × 5,120 × 2 ≈ 53.7 GB` for the cache alone, before model weights.
+Symbol legend: $B$ batch size (concurrent sequences); $S$ sequence length; $L$ transformer layers; $H$ hidden/model dimension; $M$ bytes per value (e.g., 2 for FP16); the factor $2$ covers both key and value tensors. For a 13B-class model with `L = 40`, `H = 5,120`, FP16 (`M = 2`), serving `B = 32` users at `S = 2,048` tokens requires `2 × 32 × 2,048 × 40 × 5,120 × 2 ≈ 53.7 GB` for the cache alone, before model weights.
 
 Commercial providers turn this server-side mechanism into **prompt caching** (also called prefix caching): the KV states of an identical prompt prefix are stored and reused across requests. Matching is strictly from the start of the prompt. One changed token — including a whitespace difference or a timestamp at line 1 — invalidates the cache from that point onward.
 
@@ -112,6 +129,8 @@ flowchart TB
     CHECK["Verify cached_tokens / prompt_tokens at 60-80%+"] -.-> CACHED
 ```
 
+*Figure 1: Cache-friendly prompt ordering. Byte-identical static material occupies the cached prefix; volatile timestamps, retrieved chunks, history, and the user turn stay in the dynamic suffix.*
+
 Provider caching regimes differ in mechanics and economics:
 
 | Provider model | Mechanism | Approximate economics |
@@ -120,6 +139,8 @@ Provider caching regimes differ in mechanics and economics:
 | **Automatic prefix caching** (OpenAI/Azure-style) | Enabled automatically above roughly 1,024 prefix tokens; no code marker required | Cached input tokens billed at a discount off normal input price |
 | **Explicit cached content with storage** (Gemini-style) | Named cached content with separate TTL and storage charge | Per-token storage cost per hour plus discounted reads; break-even needs enough reuse inside TTL |
 | **Self-hosted** (vLLM/TGI-style) | Prefix caching in the inference server | No API charge but bounded by GPU memory |
+
+*Table 2: Prompt-caching regimes across providers. The durable economics are a write premium plus discounted reads inside a TTL; exact multipliers are snapshots.*
 
 The caching lesson models these regimes with `PRICES`, `Request(prefix_tokens, suffix_tokens, prefix_key)`, `CacheEntry(tokens, write_time, TTL)`, and `ProviderStats(writes, reads, misses, input_cost, storage_cost)`, plus `simulate_anthropic`, `simulate_openai`, `simulate_gemini`, `baseline_cost`, and `print_report`. The common pitfalls it exposes: a timestamp or request ID at the top of the prefix invalidates everything; cache markers placed after variable content never match; short TTLs on low-traffic endpoints never reach break-even; and a prefix that changes every call earns a write premium with zero hits, making total cost worse than no cache.
 
@@ -130,6 +151,8 @@ Benchmarks reported by Anthropic (Table 9-3 in Chip Huyen, *AI Engineering*) sho
 | **Chat with a book (100K-token prompt)** | 11.5 s | 2.4 s (−79%) | −90% |
 | **Many-shot prompting (10K-token prompt)** | 1.6 s | 1.1 s (−31%) | −86% |
 | **Multi-turn chat (10 turns, long system prompt)** | ~10 s | ~2.5 s (−75%) | −53% |
+
+*Table 3: Anthropic prompt-caching benchmarks reported in Huyen's AI Engineering. Latency is dominated by prefill over the cached prefix; the discount applies only to cached tokens.*
 
 Scale arithmetic: if a 1,000-token system prompt runs across 1 million daily API calls, prompt caching avoids recomputing and re-billing **1 billion redundant input tokens per day**. Measure `usage.prompt_tokens_details.cached_tokens` (or the provider equivalent) on every call; target 60–80% or more of the static prefix. If the number stays near zero, something in the prefix is changing.
 
@@ -150,7 +173,7 @@ The ordering rule is simple to state and easy to break in a wrapper layer that i
 
 ### 2.3 Attention dilution, context rot, and lost-in-the-middle
 
-Context windows of 200K to 1M tokens create a tempting illusion: if the window is large, just keep filling it. In practice, adding irrelevant text degrades accuracy. Practitioners call this **context rot**, overlapping with the **lost-in-the-middle** effect: models recall facts near the beginning and end of a long prompt more reliably than facts buried in the middle.
+Context windows of 200K to 1M tokens create a tempting illusion: if the window is large, just keep filling it. In practice, adding irrelevant text degrades accuracy. Practitioners call this **context rot**, overlapping with the **lost-in-the-middle** effect: models recall facts near the beginning and end of a long prompt more reliably than facts buried in the middle [3].
 
 The classic diagnostic is **Needle-in-a-Haystack (NIAH)**: insert a random private fact — the needle — at different positions inside a long prompt — the haystack — and measure whether the model retrieves it. Across tested models, recall follows a **U-shaped curve**: strong at the beginning and end, weaker in the middle. Maximum context length expanded roughly 2,000× in five years, from 1K tokens in GPT-2 (2019) to millions of tokens in 2024-era models; for scale, a 120,000-word book is roughly 160,000 tokens and a 2M-token window holds about 2,000 Wikipedia pages. The U-shaped recall curve persists even on models that officially support the full window.
 
@@ -165,6 +188,8 @@ Attention is a finite, learned weighting mechanism, not a database lookup. When 
 | Agent runs `grep` for a term already in context | Low salience of old tool output | 30% or more wasted tool calls |
 | Agent follows an outdated plan after a correction | Contradictory stale instructions compete for attention | Looping, incorrect assumptions |
 | Answer cites a line that changed two turns ago | No version discipline in context | Confident but stale answer |
+
+*Table 4: Context-rot symptoms in agent transcripts and their causes. Attention dilution often looks like inefficiency before it looks like a wrong answer.*
 
 The engineering response is not a bigger window. It is **relevance shaping**: keep a compact, current picture of the task, retrieve exact slices when needed, and prune or compress material that no longer influences decisions. A 40-line read of the right function beats an 800-line full-file dump even when both fit comfortably inside the window. A 1M-token window lets you make larger mistakes; it does not guarantee the model attends to the one line that matters, and every later turn pays for the noise you left behind.
 
@@ -184,7 +209,11 @@ A static 200-line project-rules or memory file has a different failure mode: it 
 | **Static memory file** | Stable project rules and preferences | Session facts, fresh discoveries, per-task nuance | Fixed tax on every turn; goes stale |
 | **Live retrieval plus compact state** | Exact slices, fresh ground truth, current task state | Requires an index or search tool to maintain | Pay only for the slice you retrieve |
 
+*Table 5: Compaction, static memory, and retrieval trade-offs. None alone preserves both precision and freshness.*
+
 The missing piece is **selective, current, structured retrieval**: a compact index that tells the model where things live, a retrieval tool that returns only the relevant slice, and a small durable record of decisions that survives resets. A compact structured handoff or task state recording decisions, open items, and touched files fixes compaction's precision loss; retrieval tools returning fresh exact lines fix stale summaries.
+
+Grootendorst and Alammar's memory chapter adds the operating-system view [1]: short-term memory is a small, fast working set, while long-term memory is paged in through explicit tools. MemoryBank [6] and MemGPT [4] formalize this as paging and memory-update policies — MemGPT treats the context window as "main memory" and an external archival store as "disk," pausing generation when the agent must page memory in or out. The design lesson is the same: the context window should hold only the minimal working set, with everything else retrieved through explicit, auditable calls.
 
 ### 2.5 The hidden tool-schema tax in MCP
 
@@ -225,6 +254,8 @@ The point is not that MCP is bad — MCP is the right connection standard. The p
 | Code mode or search-and-execute | 300–1,200 | Large APIs, batch workflows | More sandbox setup complexity |
 | Task-aware tool loading | 600–1,500 | Task-specific pipelines | Misconfigured task-to-tool routing |
 
+*Table 6: Tool-exposure strategies and their per-turn schema cost. Discovery trades one extra turn for a large reduction in always-on schema tokens.*
+
 ### 2.6 Context assembly: budget, tool choice, and structural maps
 
 `ContextEngine` composes budget allocation, lost-in-the-middle reordering, history compression (`ConversationManager`), and tool selection into one assembly pipeline. Practical defaults from the lesson: a coding assistant may spend 8,000 tokens on tool definitions and 6,000 on history before any retrieved document, so explicit `generation_reserve` and per-component allocation matter more than a bigger window.
@@ -247,6 +278,8 @@ Because the model only chooses from what it can see, the quality of its first mo
 | Wasted searches | ~30% of calls | Under 10% |
 | Token cost of discovery | 30k–50k | 2k map + 1k–3k reads |
 | First-try patch accuracy | Lower and highly variable | Higher because exact context is present |
+
+*Table 7: Blind discovery versus indexed discovery on a 300-file web application. A compact, current structural map changes the first action from broad search to targeted reading.*
 
 The numbers are representative of a 300-file web application. Blind discovery spends six or more tool calls and roughly 30,000–50,000 tokens before writing a line; indexed discovery spends two targeted reads and under 2,000 tokens of tool output. A structural map works best when **compact, current, and machine-checked**: a generated map listing file paths, exported symbols, and one-sentence module summaries stays accurate and can be regenerated when the tree changes. A hand-written map drifts.
 
@@ -282,6 +315,8 @@ flowchart TD
     INJECT --> DONE
 ```
 
+*Figure 2: Retrieval mechanism decision flow. Start from corpus fit and query shape, budget RAM honestly, verify retrieved facts with targeted reads, and inject compact slices when spawning isolated subagents.*
+
 | Mechanism | Best query shape | Token cost per query | Typical RAM footprint | Update cost | Main weakness |
 |---|---|---|---|---|---|
 | **Static structural map** | Navigation, module lookup | 1k–3k once per task | Negligible to ~20 MB | Regenerate on tree change | Goes stale if not generated |
@@ -291,6 +326,8 @@ flowchart TD
 | **AST or call-graph map** | "Who calls what" | 200–1,500 | ~10–50 MB | Per-file incremental | Language-specific parsers required |
 | **Episodic memory log** | Cross-session decisions | 300–1,500 | ~0 MB | Append-only writes | Summary quality and pruning needed |
 | **MCP tool schemas** | Action selection | 800–12,000 per turn | None on client | Server restart | Paid every turn, not per query |
+
+*Table 8: Retrieval and memory mechanisms compared by query shape, token cost, RAM, update cost, and weakness. The runtime's memory tier should be chosen from the question class, not fashion.*
 
 Default engineering rule: start with the cheapest mechanism that passes your evals — a generated structural map plus live grep and FTS5 covers most coding-agent tasks on small-to-medium repositories. Add embeddings or rerankers only when measured retrieval misses show keyword and structural search fail, and only when the host has RAM to spare. Measure two numbers before and after any change: **hit rate on a fixed set of real tasks** and **tokens spent per solved task**. If a fancier index lifts hit rate by 2% while doubling tokens per task and consuming 1.5 GB of RAM, it is a regression unless the remaining misses are high-value failures.
 
@@ -313,6 +350,7 @@ Compaction and parallel work raise the same design question from different angle
 - **Indexing and search architecture:** the retrieval comparison maps onto log indexing and query-shape trade-offs from [[Monitoring/Splunk/02_Architecture_Indexing_And_SPL_Essentials|Splunk Architecture, Indexing, and SPL Essentials]].
 - **Capacity and headroom planning:** the RAM-budget decision flow mirrors capacity planning in [[Core Knowledge/High Availability/01_HA_Fundamentals|High Availability Fundamentals]].
 - **State synchronization and compaction risks:** summary drift and resync behavior resemble durability and sync trade-offs in [[Self-Hosting/05_Data_Durability_Backups_and_CouchDB_Sync|Data Durability, Backups, and CouchDB Sync]].
+- **Persistent agent memory:** paging memory in and out of the window parallels the external-memory architecture in [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Memory_And_Repo_Maps|Agent Memory and Repo Maps]].
 
 ## 4. Common traps and troubleshooting
 
@@ -327,6 +365,8 @@ Compaction and parallel work raise the same design question from different angle
 | **27 always-on MCP tools** | ~150k schema tokens over 30 turns plus selection confusion | Lean six-tool core plus discovery or code mode |
 | **Blind full-file reads** | 30k–50k tokens of discovery and low first-try accuracy | Provide a generated 2,000-token structural map and targeted line ranges |
 | **Choosing embeddings by benchmark alone** | RAM pressure and token regressions with tiny accuracy gains | Measure hit rate and tokens per solved task; add embeddings only on proven misses |
+
+*Table 9: Context-engineering failure patterns and fixes.*
 
 Diagnostic signals and fixes:
 
@@ -347,6 +387,8 @@ Diagnostic signals and fixes:
 | Conceptual search where keyword misses dominate | Hybrid embeddings plus reranker, measured on real tasks | Heavier vector-only stack | Add semantic recall only after measuring misses and RAM headroom |
 | Four parallel module investigations | Isolated subagents with map slices and shared retrieval | One long parent session | Parallelism without multiplying full transcripts |
 
+*Table 10: Situational guidance for context caching and retrieval choices.*
+
 Trade-offs to weigh:
 
 - **Cache hit rate vs. prompt structure discipline:** caching rewards rigid stable-first layouts, which pushes dynamic personalization, timestamps, and retrieved chunks toward the end. That is usually good for security and attention too.
@@ -355,17 +397,16 @@ Trade-offs to weigh:
 - **Dynamic tool loading vs. latency:** discovery adds an extra turn but removes thousands of per-turn schema tokens; keep the most common verbs always loaded and discover the long tail.
 - **Anti-patterns:** "bigger window means no retrieval", "caching means I can hoard context", "summaries replace state", and "always enable every MCP server just in case".
 
-## 6. Sources and evolution
+## 6. Key takeaways
 
-- **Anthropic Engineering — Effective Context Engineering for AI Agents and Building Effective Agents** — finite attention budget, context rot, compaction trade-offs, selective retrieval, tool design, subagent isolation.
-- **Anthropic — Prompt Caching documentation** — explicit breakpoints, TTLs, write/read pricing model, benchmark figures (Chat with a book, many-shot prompting, multi-turn chat), and prefix-exact matching rules.
-- **OpenAI — Prompt Caching guide** — automatic prefix caching above a token threshold and cached-token usage accounting.
-- **Model Context Protocol Specification** — per-turn tool-schema exposure, deterministic tool ordering, progressive discovery.
-- **Chip Huyen, AI Engineering, Chapters 5 and 9** — Table 9-3 prompt-caching benchmarks, prefill/decode economics, KV-cache sizing formula, context-window vs. recall effects, lost-in-the-middle and NIAH reasoning, prefix caching in inference serving.
-- **AI Engineering from Scratch, Phase 11 (lessons 05, 11, 15)** — `ContextBudget` with `generation_reserve`, `reorder_lost_in_the_middle`, `ConversationManager`, `select_tools`, `ContextEngine`, provider cache simulators (`simulate_anthropic`, `simulate_openai`, `simulate_gemini`), TTL/storage economics, cache-marker pitfalls.
-- **Platform notes (LLM API, System Prompt Architecture, Caching and Routing)** — message prefix ordering, cache-layer economics, `cached_tokens` verification, exact/semantic/tool cache layers and ACL-scoped keys.
-- **Context Engineering and Token Economics (Agents track)** — stateless loop, quadratic resend formula `k×N×(N-1)/2`, worked token table, attention-dilution failure table, MCP schema tax Bad/Good examples, structural-map discovery comparison, five retrieval axes, decision flowchart, subagent isolation.
-- **Evolution notes:** this concept reconciles the imprecise phrase "KV-cache quadratic token growth" by separating linear KV-cache memory from quadratic attention compute and quadratic cumulative token billing across stateless turns. Pricing examples, TTLs, and provider-specific thresholds are flagged as time-sensitive snapshots.
+- A model is stateless: every turn resends the full snapshot, so cumulative input cost grows as $k \cdot N(N-1)/2$.
+- The KV cache is linear $O(N)$ in memory; quadratic costs come from attention compute and cumulative resent-token billing, not from KV memory itself.
+- Prefix caching only reuses byte-identical prefixes; keep static instructions, sorted tool schemas, and shared docs first and volatile content last.
+- Measure `cached_tokens / prompt_tokens` on every call and target 60–80%+ of the static prefix; watch for write-premium traps on low-reuse traffic.
+- Long windows do not beat attention dilution: lost-in-the-middle recall is U-shaped, and irrelevant context degrades accuracy and wastes tokens.
+- Compaction is lossy and static memory goes stale; keep a compact structured task state plus live retrieval of exact slices.
+- Tool schemas are a per-turn tax; a lean core profile plus discovery or code mode saves hundreds of thousands of tokens per long session.
+- Match the retrieval mechanism to query shape and RAM budget, and optimize hit rate and tokens per solved task rather than index sophistication [1][3].
 
 ## Active recall
 
@@ -373,7 +414,7 @@ Trade-offs to weigh:
 
 A session runs for `N` turns, adding `k` tokens of history per turn and resending the full transcript every turn. What is the cumulative input-token formula, and what is the single biggest misconception behind the phrase "KV-cache quadratic token growth"?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Cumulative input tokens scale as `k × N × (N − 1) / 2`. The KV cache itself grows linearly `O(N)` in memory per sequence; quadratic cost comes from self-attention compute over sequence length and from cumulative uncached input-token billing when stateless calls resend the full history every turn.
 >
 > **Why:** Prefix caching reduces recompute and billing for an unchanged prefix but does not remove the historical tokens from the window or make the model stateful.
@@ -382,7 +423,7 @@ A session runs for `N` turns, adding `k` tokens of history per turn and resendin
 
 An agent reads a 5,000-token configuration file on turn 3 of a 25-turn session and never references it again. Roughly how many input tokens does that read cost across the rest of the session, and what should you have done instead?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** It is resent on the remaining 22 turns: `5,000 × 22 = 110,000` input tokens (less with cache hits, but it still fills window space and competes for attention). Retrieve only the needed keys or a 300-token summary, or keep the file out of context until a decision depends on it.
 >
 > **Why:** Early reads are billed repeatedly across later turns, and irrelevant retained text contributes to context rot and attention dilution.
@@ -391,7 +432,7 @@ An agent reads a 5,000-token configuration file on turn 3 of a 25-turn session a
 
 Your coding agent has 27 MCP tools enabled every session and often spends minutes exploring before editing, while only 6 tools are used on 80% of tasks. What is the highest-leverage change and the expected token saving over a 30-turn session?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Move to a six-tool core profile with a discovery meta-tool for the rest. Schema cost drops from roughly 5,000 tokens per turn to about 900–1,200, saving roughly `(5,000 − 1,000) × 30 ≈ 120,000` input tokens per session while reducing tool-selection confusion.
 >
 > **Why:** Tool schemas are resent on every turn and act as attention anchors; fewer, clearer tools cut both per-turn billing and overlap-induced selection errors.
@@ -400,7 +441,41 @@ Your coding agent has 27 MCP tools enabled every session and often spends minute
 
 A team marks a 4,000-token system prompt with an explicit cache marker but prepends a current timestamp to every request. What happens to cost, and how do you fix it?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Every request has a different prefix, so the provider records a miss and charges a cache write on every call; total cost can rise above the uncached baseline because of the write premium. Move the timestamp after the cached prefix or out of the prompt into user metadata, and place the marker at the end of the stable section.
 >
 > **Why:** Provider caches key on exact prefix bytes; any changing token before the marker invalidates the entire cached range, and low reuse never pays back the write surcharge.
+
+### Question 5
+
+Your agent's accuracy falls after a large log dump is appended to the middle of a long prompt. Name the effect, the diagnostic experiment, and two mitigations.
+
+> [!success]- Show solution
+> **Answer:** The lost-in-the-middle / context-rot effect. Run a Needle-in-a-Haystack style probe with a private synthetic fact at varying positions to observe the U-shaped recall curve. Mitigate by retrieving only the relevant log slice, aggregating/compressing input before injection, placing crucial instructions at the start and repeating key constraints at the end, and reserving generation tokens.
+>
+> **Why:** Attention is a learned weighting mechanism whose recall drops in the middle of long contexts, and every retained token also inflates future per-turn billing.
+
+### Question 6
+
+A 13B-class model has `L = 40`, `H = 5,120`, FP16 weights (2 bytes), batch size 32, and sequence length 2,048. Compute the KV-cache size and explain which term would shrink if you doubled sequence length.
+
+> [!success]- Show solution
+> **Answer:** $2 \times 32 \times 2,048 \times 40 \times 5,120 \times 2 \approx 53.7$ GB. Doubling $S$ to 4,096 doubles KV-cache memory to about 107.4 GB while attention compute grows approximately $4\times$ (quadratically), which is why prefix sharing and paged attention matter.
+>
+> **Why:** KV memory is linear in sequence length and layers/hidden size, whereas attention prefill compute is quadratic in sequence length; prefix caching avoids recomputing shared prefixes but does not reduce per-sequence KV occupancy.
+
+## References
+
+[1] Maarten Grootendorst & Jay Alammar (2025/2026 Early Release). *An Illustrated Guide to AI Agents.* O'Reilly Media. ISBN 979-8-341-66269-8. — Primary book: Ch. 4 Memory, used for the memory-tier model and context assembly framing.
+
+[2] Theodore R. Sumers, Shunyu Yao, Karthik Narasimhan et al. (2023). *Cognitive Architectures for Language Agents.* arXiv:2309.02427. https://arxiv.org/abs/2309.02427 — Frames language agents with explicit working, episodic, semantic, and procedural memory modules and a decision/action loop.
+
+[3] Nelson F. Liu, Kevin Lin, John Hewitt et al. (2023). *Lost in the Middle: How Language Models Use Long Contexts.* arXiv:2307.03172. https://arxiv.org/abs/2307.03172 — Demonstrates U-shaped position sensitivity and degraded long-context use.
+
+[4] Charles Packer, Sarah Wooders, Kevin Lin et al. (2023). *MemGPT: Towards LLMs as Operating Systems.* arXiv:2310.08560. https://arxiv.org/abs/2310.08560 — Virtual-context memory paging between main context and external archival store.
+
+[5] Shunyu Yao, Jeffrey Zhao, Dian Yu et al. (2022). *ReAct: Synergizing Reasoning and Acting in Language Models.* arXiv:2210.03629. https://arxiv.org/abs/2210.03629 — Interleaves reasoning with observations that must be re-read from context.
+
+[6] Wanjun Zhong, Lianghong Guo, Qiqi Gao et al. (2023). *MemoryBank: Enhancing Large Language Models with Long-Term Memory.* arXiv:2305.10250. https://arxiv.org/abs/2305.10250 — Long-term memory with forgetting/update curves and user-behavior adaptation.
+
+[7] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Chapters 5 and 9 source for prefill/decode economics, KV-cache sizing, and Anthropic prompt-caching benchmarks.

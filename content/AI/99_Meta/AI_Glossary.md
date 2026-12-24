@@ -10,6 +10,11 @@ sources:
   - "Agent Evaluation Mastery Course"
   - "Anthropic, Demystifying Evals for AI Agents"
   - "Model Context Protocol official documentation"
+  - "Marc Peter Deisenroth, A. Aldo Faisal & Cheng Soon Ong, Mathematics for Machine Learning (Cambridge University Press, 2020)"
+  - "Simon J. D. Prince, Understanding Deep Learning (MIT Press, 2023/2026)"
+  - "Sebastian Raschka, Build a Reasoning Model (From Scratch) (Manning, 2026)"
+  - "Chris Fregly, AI Systems Performance Engineering (O'Reilly Media, 2025)"
+  - "Maarten Grootendorst & Jay Alammar, An Illustrated Guide to AI Agents (O'Reilly Media, 2025/2026 Early Release)"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
   - "[[AI/99_Meta/CHANGELOG|CHANGELOG]]"
@@ -20,14 +25,14 @@ tags:
   - glossary
   - reference
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # AI Engineering Glossary (A–Z)
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Change log: [[AI/99_Meta/CHANGELOG|CHANGELOG]]
 
-**In one sentence:** This unified glossary merges the Agent Evaluation, AI Engineering, and AI Engineering from Scratch glossaries into one deduplicated, alphabetically sorted reference of every term used across the AI Engineering knowledge base, with each entry routing to its canonical atomic concept.
+**In one sentence:** This unified glossary merges the Agent Evaluation, AI Engineering, AI Engineering from Scratch, Mathematics for Machine Learning, Understanding Deep Learning, Build a Reasoning Model, AI Systems Performance Engineering, and AI Agents glossaries into one deduplicated, alphabetically sorted reference of every term used across the AI knowledge base, with each entry routing to its canonical atomic concept.
 
 **If you remember only one thing:** Every term points to the single source of truth that explains its mechanism in depth; use this page to look up vocabulary, then follow the canonical link to study the concept.
 
@@ -37,9 +42,9 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 
 | Coverage | Count |
 |---|---:|
-| Deduplicated terms in this glossary | 298 |
+| Deduplicated terms in this glossary | 351 |
 | Source glossaries merged | 3 (Agent Evaluation, AI Engineering, AI Engineering from Scratch) |
-| Canonical atomic concepts referenced | 38 |
+| Canonical atomic concepts referenced | 43 |
 
 ## A
 
@@ -49,6 +54,7 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **Activation function** | Nonlinear function applied to each layer output, such as ReLU or GELU; without it stacked linear layers collapse. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd\|Deep Learning and Autograd]] |
 | **AdamW** | Adam optimizer variant with decoupled weight decay; still needs a suitable learning rate and schedule. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd\|Deep Learning and Autograd]] |
 | **Adapter** | Small trainable module attached to a frozen base model during parameter-efficient finetuning. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
+| **Affine Subspace** | Translated linear subspace `x_0 + V`; solution sets of linear systems are affine subspaces, and least-squares problems seek the closest point in one. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
 | **Agent** | System that uses a foundation model to plan, execute external tools, observe results, and iterate toward a goal under an orchestration policy. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Loops_Planning_And_ACI\|Agent Loops, Planning, and ACI]] |
 | **Agent harness (scaffold)** | Software around the model that assembles context, exposes and dispatches tools, runs the loop, manages state, enforces limits, records traces, and decides stop, retry, or ask for approval; also called a scaffold. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Loops_Planning_And_ACI\|Agent Loops, Planning, and ACI]] |
 | **Agent memory** | Information stored outside the model and selected for later steps, such as preferences, decisions, or verified facts. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Memory_And_Repo_Maps\|Agent Memory and Repo Maps]] |
@@ -104,22 +110,28 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **Catastrophic forgetting** | Loss of previously learned general capabilities when finetuning too aggressively on narrow data. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
 | **Chain-of-thought (CoT)** | Prompting or training technique instructing the model to emit intermediate reasoning steps before giving a final answer. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Engineering_And_Defense\|Prompt Engineering and Defense]] |
 | **Checkpoint** | Persisted model/optimizer or agent state used to resume training or execution after failure. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd\|Deep Learning and Autograd]] |
+| **Cholesky Decomposition** | Factorization `A = LL^T` of a symmetric positive-definite matrix into a lower-triangular factor; roughly half the cost of LU and used for Gaussian sampling and Newton steps. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
 | **Chunking** | Splitting long source documents into smaller retrievable units; strategies include recursive, structural, sentence, semantic, and fixed-window chunking with overlap. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Chunking_And_Contextual_Retrieval\|Chunking and Contextual Retrieval]] |
 | **Circuit breaker** | Failure-isolation pattern that stops calls to an unhealthy dependency for a cooldown after an error threshold. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **CLIP score** | Image-text alignment metric using CLIP embeddings; measures semantic consistency, not pixel fidelity. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
+| **CoALA (Cognitive Architectures for Language Agents)** | Framework organizing language agents around memory modules, an internal and external action space, and a decision-making procedure that selects actions. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Loops_Planning_And_ACI\|Agent Loops, Planning, and ACI]] |
 | **Code-Based Grader** | A deterministic program that scores via string matching, tests, static analysis, state checks, tool-call verification, or transcript analysis; fast, cheap, objective, and reproducible. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Deterministic_And_Outcome_Graders\|Deterministic and Outcome Graders]] |
+| **CodeAct** | Agent paradigm that emits executable code as actions inside a sandbox rather than verbose JSON tool calls, enabling composition, loops, and data manipulation. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Code_Mode_And_Sandboxes\|Code Mode and Sandboxes]] |
 | **Cohen's kappa (κ)** | A chance-corrected agreement statistic between two raters: `κ = (p_o - p_e)/(1 - p_e)`, used to calibrate LLM judges against human labels. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
 | **Comparative Evaluation** | The "which option is better?" evaluation question, answered with pairwise comparison or ranking and leaderboards. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
 | **Compute-bound** | Workload limited by GPU arithmetic throughput (FLOP/s) rather than memory bandwidth, such as long-prompt prefill. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
+| **Conjugate Prior** | Prior family that combines with a given likelihood to produce a posterior in the same family, such as Beta-Bernoulli or Normal-Normal, making Bayesian updates closed-form. | [[AI/02_Atomic_Concepts/01_Foundations/Probability_Distributions_Bayesian_Inference_And_Information_Theory\|Probability, Bayesian Inference, and Information Theory]] |
 | **Constrained decoding** | Sampling method that masks invalid tokens at each step so outputs strictly obey a JSON schema or grammar. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
 | **Context engineering** | Selecting and organizing what enters the model context: instructions, retrieved evidence, tool results, memory, and output format. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering\|Prompt Caching and Context Engineering]] |
 | **Context length** | Maximum number of tokens (input plus output) a model can process in a single forward pass. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
 | **Context-Swapping Diagnostic** | Replace retrieved documents with unrelated documents from another topic and ask the same query; if the answer stays the same, the model relies on parametric knowledge instead of retrieved context. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Evaluation_And_Metrics\|RAG Evaluation and Metrics]] |
+| **Convex Duality** | Representation of a convex optimization problem by a dual that maximizes a lower bound over Lagrange multipliers, providing bounds and certificates of optimality. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
 | **CORE-Bench** | A benchmark for computational reproducibility in scientific tasks whose scoring is sensitive to rigid grading, ambiguous specs, and stochastic task setup. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes\|Agent Benchmarks and Archetypes]] |
 | **Cosine similarity** | Cosine of the angle between two vectors; direction similarity independent of magnitude. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Embeddings_And_Vector_Search\|Embeddings and Vector Search]] |
 | **Cost per Resolved Task** | Total agent and eval cost divided by the number of tasks actually resolved, a useful efficiency metric tracked alongside pass rates and latency. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Pass_k_And_Eval_Statistics\|pass@k and Eval Statistics]] |
 | **Criteria Drift** | The shift over time in what the team and annotators count as "good," requiring rubric revision and review interfaces that let reviewers edit past labels. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
 | **Cross-entropy** | Divergence and negative log-likelihood metric measuring average surprise when a model's predicted distribution approximates the true distribution. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd\|Deep Learning and Autograd]] |
+| **Cutlass (CUTLASS)** | NVIDIA's open-source template library of high-performance CUDA kernels and GEMM building blocks used by attention kernels and inference engines. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU Architecture, CUDA, Roofline, and Distributed Training]] |
 
 ## D
 
@@ -127,6 +139,8 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 |---|---|---|
 | **Data leakage** | Unintended overlap between training data and evaluation data that invalidates test metrics. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
 | **Dataset split** | Separation into train, validation, and test sets; leakage across splits invalidates evaluation. | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
+| **DDIM (Denoising Diffusion Implicit Models)** | Deterministic, non-Markovian diffusion sampler that skips steps and maps noise to data with far fewer denoising calls than ancestral DDPM sampling. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
+| **DDPM (Denoising Diffusion Probabilistic Models)** | Diffusion formulation that trains a network to reverse a fixed forward noising chain using a simplified noise-prediction mean-squared-error objective. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
 | **Deadline propagation** | Carrying a request's remaining time budget through downstream calls so work stops before the caller times out. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **Decode phase** | Autoregressive token-by-token generation phase, typically memory bandwidth-bound at small batch sizes. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **Deduplication** | Removing exact or near-duplicate documents (e.g., via MinHash or n-gram Jaccard) to improve quality and prevent leakage. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
@@ -136,7 +150,9 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **Diffusion model** | Generative model that learns to reverse a noising process and sample denoised outputs. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
 | **Dimensions and Tuples** | Synthetic query method: define axes of variation (dimensions), generate structured combinations (tuples), then convert each tuple into a natural-language query. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
 | **Direct preference optimization (DPO) / KTO** | Preference fine-tuning without a separate reward model: DPO learns from pairs of outputs where one is preferred, while KTO learns from individual outputs labeled desirable or undesirable; used for style or quality issues. | [[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training\|RL and Post-Training]] |
+| **Disaggregated Prefill-Decode** | Serving architecture splitting compute-bound prefill and memory-bound decode onto separate GPU pools so each phase scales independently without interference. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU Architecture, CUDA, Roofline, and Distributed Training]] |
 | **DocWrangler** | An IDE for LLM-powered document processing that shows the original document, generated output, and prompt side by side and turns reviewer notes into suggested prompt updates. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
+| **Double Descent** | Empirical phenomenon where test error falls, rises to a peak near the interpolation threshold, then falls again as model size or training time increases. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_Theory_Double_Descent_And_Generalization\|Deep Learning Theory, Double Descent, and Generalization]] |
 | **DSPy** | A framework for automated prompt optimization over a dev set using evaluation metrics as the objective; exhaust manual prompt iteration first. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Optimization_Cascades_And_Routing\|Agent Optimization, Cascades, and Routing]] |
 | **Durable execution** | Execution model that checkpoints state and replays logged steps so a run can resume after a crash. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Multi_Agent_Systems_And_Autonomy\|Multi-Agent Systems and Autonomy]] |
 
@@ -146,9 +162,12 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 |---|---|---|
 | **EAGLE-3** | Speculative-decoding family that uses a lightweight draft model to propose tokens verified by the target model. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **Early fusion** | Combining modalities at the token or input level before a shared model processes them. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
+| **Eckart-Young-Mirsky Theorem** | Optimal low-rank approximation theorem: the best rank-k approximation of a matrix is its truncated SVD, minimizing both Frobenius and spectral norm error. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
+| **ELBO (Evidence Lower Bound)** | Tractable variational lower bound on the log marginal likelihood, equal to the reconstruction term minus `KL(q(z|x) || p(z))`; the VAE training objective. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
 | **Elo rating** | Dynamic ranking score updated after pairwise matches based on the difference between actual and expected outcomes. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
 | **Embedding** | Fixed-length dense numeric vector representing the semantic meaning or task-relevant similarity of text, code, or multimodal content. | [[AI/02_Atomic_Concepts/01_Foundations/Tokenization_And_Embeddings\|Tokenization and Embeddings]] |
 | **Entropy** | Information-theoretic measure of average uncertainty in a probability distribution. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
+| **Entropy Collapse** | Premature convergence in RL post-training where policy token entropy plunges, reducing exploration and capping reasoning gains; tracked and countered with entropy or KL regularization. | [[AI/02_Atomic_Concepts/01_Foundations/Reasoning_Models_RLVR_GRPO_And_Test_Time_Compute\|Reasoning Models, RLVR, GRPO, and Test-Time Compute]] |
 | **Error budget** | Allowed failure budget derived from an SLO; consumed by incidents and failed requests. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **Eval Harness** | The infrastructure that runs evals end to end: provides instructions and tools, runs tasks concurrently in a stable environment, records steps, grades outputs, and aggregates results. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Eval_Harnesses_CI_CD_And_Swiss_Cheese\|Eval Harnesses, CI/CD, and Swiss Cheese]] |
 | **Eval Saturation** | The state where an agent passes all solvable tasks in a suite, so the eval tracks regressions but provides no signal for improvement. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Eval_Harnesses_CI_CD_And_Swiss_Cheese\|Eval Harnesses, CI/CD, and Swiss Cheese]] |
@@ -157,8 +176,10 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **EvalGen** | A human review interface that surfaces traces where automated judges disagree, provides a rubric builder and binary feedback, and supports editable past labels to handle criteria drift. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
 | **Exact cache** | Response cache keyed on an exact normalized query string or hash. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing\|Caching and Model Routing]] |
 | **Exact match (EM)** | Score of 1 when a normalized prediction exactly equals the target, else 0. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Evaluation_And_Metrics\|RAG Evaluation and Metrics]] |
+| **Expectation-Maximization (EM)** | Iterative algorithm alternating an expected complete-data log-likelihood step (E-step) and a parameter maximization step (M-step), monotonically increasing likelihood; fits GMMs and latent-variable models. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
 | **Expected calibration error (ECE)** | Bin-weighted absolute gap between confidence and accuracy. | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
 | **Explicit feedback** | User-initiated quality signals such as thumbs-up/down ratings, star scores, or written bug reports. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Progressive_AI_Architecture_And_User_Feedback\|Progressive AI Architecture and User Feedback]] |
+| **Exponential Family** | Parameterized distributions with density `p(x|θ) = h(x) exp(θ^T T(x) - A(θ))`, possessing finite sufficient statistics, log-partition functions, and conjugate priors. | [[AI/02_Atomic_Concepts/01_Foundations/Probability_Distributions_Bayesian_Inference_And_Information_Theory\|Probability, Bayesian Inference, and Information Theory]] |
 
 ## F
 
@@ -170,7 +191,9 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **Fine-tuning (finetuning)** | Adapting a pre-trained model's weights on a smaller task- or domain-specific dataset to change behavior or specialize it. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
 | **First-Failure Convention** | Error-analysis practice of annotating only the most upstream failure in a trace, because one early error often cascades; annotate all instances of a mode separately when measuring a fix. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
 | **FlashAttention** | IO-aware, memory-efficient exact attention kernel that tiles computation to reduce GPU HBM reads and writes. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
+| **FlashMLA** | Optimized multi-head latent attention (MLA) decoding kernel from DeepSeek for bandwidth-efficient attention over compressed KV caches. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU Architecture, CUDA, Roofline, and Distributed Training]] |
 | **Fleiss's kappa** | A chance-corrected agreement statistic that generalizes Cohen's κ to more than two raters, using average observed and expected agreement. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
+| **Flow Matching** | Generative training objective that regresses a velocity field onto conditional probability paths, enabling fast ODE sampling; basis of rectified-flow models. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
 | **Foundation model** | Large model trained on broad data at scale that can be adapted to many downstream tasks. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
 | **Four-Stage Tool Evaluation** | Evaluating tool calls separately at tool selection, argument generation, execution, and output handling. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes\|Agent Benchmarks and Archetypes]] |
 | **FP32 / FP16** | 32-bit and 16-bit IEEE floating-point number formats trading precision/range for memory and compute speed. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
@@ -185,12 +208,18 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **G-Eval** | A model-based grading approach that applies explicit rubric criteria and structured reasoning steps with an LLM judge. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
 | **GAIA** | A benchmark of real-world assistant questions that require reasoning, web browsing, and tool use. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes\|Agent Benchmarks and Archetypes]] |
 | **GAN (Generative Adversarial Network)** | Generator-discriminator pair trained in opposition to generate realistic samples. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
+| **Gaussian Mixture Model (GMM)** | Latent-variable density modeled as a weighted sum of Gaussian components, fitted with EM for clustering and density estimation. | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
+| **GNN (Graph Neural Network)** | Neural architecture that updates node representations by aggregating messages over graph neighbors, enabling learning on relational and structured data. | [[AI/02_Atomic_Concepts/01_Foundations/CNNs_ResNets_Normalization_And_GNNs\|CNNs, ResNets, Normalization, and GNNs]] |
 | **Goodhart's law** | When a measure becomes a target, optimization can game the metric instead of the intent. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/AI_Alignment_Safety_And_Governance\|AI Alignment, Safety, and Governance]] |
 | **Goodput** | Effective throughput counting only useful requests that satisfy latency SLO targets (such as TTFT or TPOT), not raw throughput. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
+| **GPUDirect RDMA** | Technology letting NICs transfer data directly to and from GPU memory over RDMA, bypassing host CPU copies in multi-node training. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU Architecture, CUDA, Roofline, and Distributed Training]] |
+| **GPUDirect Storage (GDS)** | Path allowing GPUs to read and write storage directly, bypassing host bounce buffers to cut I/O latency and CPU overhead. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU Architecture, CUDA, Roofline, and Distributed Training]] |
 | **Gradient checkpointing** | Training memory technique that stores selected activations and recomputes others during the backward pass to cut activation memory usage. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
+| **Gram-Schmidt Orthonormalization** | Procedure converting independent vectors into an orthonormal basis by subtracting projections, yielding a QR factorization. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
 | **Grounding and groundedness** | Connecting generated claims to retrieved or tool-derived evidence, usually with citations or refusal; groundedness measures whether each claim in an answer is supported by the retrieved sources. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Evaluation_And_Metrics\|RAG Evaluation and Metrics]] |
 | **Group-Wise Metrics** | Metrics for one input with multiple candidate outputs: Success@k, Precision@k, Recall@k, semantic similarity, and average pairwise similarity for diversity. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Pass_k_And_Eval_Statistics\|pass@k and Eval Statistics]] |
 | **Grouped-query attention (GQA)** | Attention variant sharing key/value heads across groups of query heads to shrink the KV cache. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
+| **GRPO (Group Relative Policy Optimization)** | Critic-free RL objective that normalizes rewards across a group of sampled responses to form advantages, widely used for RLVR reasoning training. | [[AI/02_Atomic_Concepts/01_Foundations/Reasoning_Models_RLVR_GRPO_And_Test_Time_Compute\|Reasoning Models, RLVR, GRPO, and Test-Time Compute]] |
 | **Guardrails** | Input, output, or action safety, policy, schema, grounding, and authorization checks wrapping a model call to constrain unsafe or invalid behavior. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Guardrails_OWASP_And_HITL\|Guardrails, OWASP, and HITL]] |
 | **Gulf of Comprehension** | The gap between the developer and the data: you do not yet understand what real inputs and outputs look like. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
 | **Gulf of Generalization** | The gap between the data and the LLM agent: the prompt is clear but the model still applies instructions inconsistently. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
@@ -203,6 +232,7 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 |---|---|---|
 | **Hallucination** | Confident, plausible generation of factually false or unsupported statements not grounded in source context; addressed with evidence, verification, and refusal. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Evaluation_And_Metrics\|RAG Evaluation and Metrics]] |
 | **Handoff** | Passing task state, artifacts, and next actions to another agent, session, or reviewer. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Multi_Agent_Systems_And_Autonomy\|Multi-Agent Systems and Autonomy]] |
+| **He (Kaiming) Initialization** | Variance-preserving initialization scaling weights by `2/fan_in` for ReLU networks to keep activations and gradients well-scaled across depth. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd\|Deep Learning and Autograd]] |
 | **HNSW** | Hierarchical Navigable Small World graph index for approximate nearest-neighbor vector search. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Embeddings_And_Vector_Search\|Embeddings and Vector Search]] |
 | **Human Grader** | Expert review, crowdsourced judgment, spot-check sampling, A/B testing, and inter-annotator agreement; gold-standard judgment used to calibrate model-based graders. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
 | **Human-in-the-loop (HITL)** | Human review or approval checkpoint for uncertain or consequential decisions. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Guardrails_OWASP_And_HITL\|Guardrails, OWASP, and HITL]] |
@@ -228,6 +258,7 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 
 | Term | Definition | Canonical note |
 |---|---|---|
+| **Jacobian Matrix** | Matrix of all first-order partial derivatives of a vector-valued function; composes via the chain rule and underpins backpropagation. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
 | **Jailbreaking** | Adversarial prompting or interaction designed to bypass a model's safety alignment and trigger disallowed outputs. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Engineering_And_Defense\|Prompt Engineering and Defense]] |
 | **JSON-RPC** | JSON-encoded remote procedure call protocol with request ids and structured error objects; used by MCP stdio transport. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/MCP_Protocol_And_OAuth21\|MCP Protocol and OAuth 2.1]] |
 | **Judge Drift** | Silent degradation in a judge's alignment over time from provider model updates behind an alias or from criteria drift; defend by pinning versions, regularly revalidating TPR/TNR, and reevaluating after any model change. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
@@ -238,6 +269,7 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 |---|---|---|
 | **k-Nearest neighbors (k-NN)** | Nonparametric classifier or retriever that votes or ranks by distance to the k closest examples. | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
 | **Kill switch** | Operational control that halts autonomous agents or model actions before wider damage. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Guardrails_OWASP_And_HITL\|Guardrails, OWASP, and HITL]] |
+| **KKT Conditions** | First-order necessary conditions for constrained optimization: stationarity, primal feasibility, dual feasibility, and complementary slackness, generalizing Lagrange multipliers. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
 | **Knowledge distillation** | Training a smaller student model to imitate outputs, distributions, or logits produced by a larger teacher model; the student inherits teacher errors and may be poorly calibrated on rare inputs. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
 | **Krippendorff's alpha** | Agreement coefficient `α = 1 − (Do/De)` that handles multiple raters, any measurement scale, and missing data; stricter thresholds: α ≥ 0.8 reliable, 0.67–0.8 tentative. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
 | **KV cache** | Stored key and value tensors from prior tokens so autoregressive decode steps avoid recomputing attention over the full prefix. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
@@ -246,6 +278,7 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 
 | Term | Definition | Canonical note |
 |---|---|---|
+| **Lagrange Multiplier** | Scalar variable enforcing an equality constraint in constrained optimization, multiplying the constraint in the Lagrangian. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
 | **Latency** | Total elapsed time from sending a request until the complete response is received (`TTFT + TPOT × N_out`). | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **Latent space** | Compressed representation space learned by models such as autoencoders, VAEs, and diffusion encoders. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
 | **Learning rate schedule** | Rule varying learning rate over training, such as warmup then cosine decay. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd\|Deep Learning and Autograd]] |
@@ -254,16 +287,21 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **Logits** | Unnormalized raw score vector output by a model over its vocabulary prior to softmax conversion. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
 | **LoRA (Low-Rank Adaptation)** | Low-Rank Adaptation: parameter-efficient fine-tuning that freezes base weights and adds trainable low-rank update matrices `B·A`. QLoRA quantizes the frozen base model to 4-bit (NF4) when even adapter memory is tight. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
 | **Lost in the middle** | Phenomenon where models attend less reliably to information in the middle of long contexts. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering\|Prompt Caching and Context Engineering]] |
+| **Lottery Ticket Hypothesis** | Claim that dense networks contain sparse subnetworks ("winning tickets") that, retrained from the original initialization, match full-model accuracy. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_Theory_Double_Descent_And_Generalization\|Deep Learning Theory, Double Descent, and Generalization]] |
 
 ## M
 
 | Term | Definition | Canonical note |
 |---|---|---|
+| **Mahalanobis Distance** | Scale-invariant distance measuring how many standard deviations a point lies from a distribution mean using the inverse covariance matrix. | [[AI/02_Atomic_Concepts/01_Foundations/Probability_Distributions_Bayesian_Inference_And_Information_Theory\|Probability, Bayesian Inference, and Information Theory]] |
 | **Maximum marginal relevance (MMR)** | Diversity-aware reranking that balances query relevance against similarity to already selected results. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Hybrid_Retrieval_BM25_RRF_And_Reranking\|Hybrid Retrieval, BM25, RRF, and Reranking]] |
 | **McNemar's test** | A paired statistical test for binary outcomes that compares discordant pairs, with statistic `χ² = (b - c)²/(b + c)`, used to test an eval change on the same task set. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Pass_k_And_Eval_Statistics\|pass@k and Eval Statistics]] |
 | **MCP (Model Context Protocol)** | Open protocol for exposing tools, resources, prompts, and sampling to model hosts over transports such as stdio. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/MCP_Protocol_And_OAuth21\|MCP Protocol and OAuth 2.1]] |
+| **MemGPT** | Agent architecture treating the LLM like an operating system with tiered memory, paging information between the finite context window and external stores. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Memory_And_Repo_Maps\|Agent Memory and Repo Maps]] |
 | **Memory bandwidth-bound** | Workload limited by how fast weights and KV cache can be moved from GPU HBM to compute units. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **Memory capacity-bound** | Workload limited by total available GPU VRAM (e.g., fitting model weights or large KV caches). | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
+| **MemoryBank** | Long-term memory architecture for LLM agents that stores interaction summaries, updates them via forgetting and reinforcement schedules, and retrieves relevant memories. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Memory_And_Repo_Maps\|Agent Memory and Repo Maps]] |
+| **Mercer Kernel** | Symmetric positive-semidefinite kernel `K(x, y) = φ(x)^T φ(y)` representing an inner product in a reproducing kernel Hilbert space; the kernel trick behind SVMs. | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
 | **Min-p sampling** | Dynamic sampling filter keeping tokens whose probability is at least `min_p × p_max`. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
 | **MinHash** | Locality-sensitive hashing technique for fast approximate Jaccard similarity deduplication at scale. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
 | **Mixture of Experts (MoE)** | Sparse architecture that routes each token to a subset of feedforward expert sub-networks to scale parameters without proportional compute. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
@@ -275,6 +313,7 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **Model router** | Classifier or heuristic component that selects a model or provider per request using cost, latency, capability, or policy to direct queries to the cheapest capable model. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing\|Caching and Model Routing]] |
 | **Model serving** | Running a model behind an interface with batching, scheduling, memory management, and observability. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **Model-Based Grader** | A grader using an LLM to apply rubric scoring, assertions, pairwise comparison, reference-based evaluation, or multi-judge consensus. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
+| **Moore-Penrose Pseudoinverse** | Generalized inverse `A^+ = V Σ^+ U^T` via SVD giving minimum-norm least-squares solutions for singular or rectangular matrices. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
 
 ## N
 
@@ -282,8 +321,11 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 |---|---|---|
 | **Naive Bayes** | Generative classifier assuming conditional independence of features given the class. | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
 | **Named entity recognition (NER)** | Sequence-labeling task that identifies spans for people, organizations, locations, and similar entity types. | [[AI/02_Atomic_Concepts/01_Foundations/Tokenization_And_Embeddings\|Tokenization and Embeddings]] |
+| **NCCL (NVIDIA Collective Communications Library)** | Library of optimized all-reduce, all-gather, reduce-scatter, and broadcast collectives for multi-GPU and multi-node training. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU Architecture, CUDA, Roofline, and Distributed Training]] |
 | **Needle in a haystack (NIAH)** | Long-context test that plants a fact in filler text and asks the model to retrieve it. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering\|Prompt Caching and Context Engineering]] |
+| **Neural Tangent Kernel (NTK)** | Kernel describing gradient-descent training of infinite-width networks; linear dynamics in function space prove convergence and link kernels to deep learning. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_Theory_Double_Descent_And_Generalization\|Deep Learning Theory, Double Descent, and Generalization]] |
 | **Normalized discounted cumulative gain (NDCG)** | Rank-sensitive graded relevance metric normalized against the ideal ordering at cutoff k. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Evaluation_And_Metrics\|RAG Evaluation and Metrics]] |
+| **Normalizing Flow** | Invertible generative model transforming a simple base density through bijections, computing exact likelihoods via the change-of-variables Jacobian determinant. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
 | **N−1 prefix replay** | Replay a conversation's prefix up to just before the failing turn to measure whether the model retains cross-turn context, building a dataset of N−1 turn prefixes. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes\|Agent Benchmarks and Archetypes]] |
 
 ## O
@@ -298,6 +340,7 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **OTLP / OpenTelemetry GenAI** | Trace/span conventions, including `gen_ai.*` attributes, used to export model and tool execution telemetry. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Observability_OTel_And_Continual_Improvement\|Observability, OTel, and Continual Improvement]] |
 | **Outcome** | The final state in the environment at the end of a trial, such as whether a reservation row exists in the database; distinct from what the transcript claims. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
 | **Over-Refusal Rate** | The fraction of benign requests an agent wrongly refuses, used as a safety control so hardening does not make the agent useless. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Red_Teaming_And_Security_Evals\|Red Teaming and Security Evals]] |
+| **Over-Smoothing (GNN)** | Degradation where repeated graph message passing makes node representations indistinguishable across layers; mitigated with residual and skip connections. | [[AI/02_Atomic_Concepts/01_Foundations/CNNs_ResNets_Normalization_And_GNNs\|CNNs, ResNets, Normalization, and GNNs]] |
 | **Overfitting** | Fitting training noise so generalization on held-out data degrades. | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
 | **Overtriggering** | Invoking a tool or behavior when it should not be invoked, such as searching for a stable fact; paired with undertriggering in balanced evals. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
 
@@ -336,6 +379,7 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | Term | Definition | Canonical note |
 |---|---|---|
 | **Q-learning** | Model-free RL method learning action values from temporal-difference targets. | [[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training\|RL and Post-Training]] |
+| **QK-Norm** | Technique normalizing query and key vectors before attention score computation to stabilize training at scale and prevent logit explosion. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
 | **QLoRA** | Quantized low-rank adaptation that fine-tunes LoRA adapters on top of a frozen 4-bit quantized base model (NF4) with paged optimizers. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
 | **Qrels** | Gold relevance labels, such as queries paired with judged document grades. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Evaluation_And_Metrics\|RAG Evaluation and Metrics]] |
 | **Quantization** | Representing model weights or activations with fewer bits (for example FP8, INT8, or INT4) to cut memory and latency, usually with quality trade-offs. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
@@ -353,11 +397,14 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **Red teaming** | Structured adversarial testing to find unsafe behavior, jailbreaks, or policy failures. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Red_Teaming_And_Security_Evals\|Red Teaming and Security Evals]] |
 | **Reference Solution** | A known working output that passes all graders for a task; it proves the task is solvable and the graders are configured correctly. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
 | **Regression Eval** | An eval that checks whether the agent still handles everything it used to; expected to stay near 100% and signals breakage when it drops. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Eval_Harnesses_CI_CD_And_Swiss_Cheese\|Eval Harnesses, CI/CD, and Swiss Cheese]] |
+| **Reparameterization Trick** | Writing `z = μ + σ ⊙ ε` with `ε ~ N(0, I)` so gradients of an expectation flow through μ and σ, making VAE training possible. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
 | **Reranker** | Second-stage model, commonly a cross-encoder over the top N candidates, that reorders retrieved documents for higher precision. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Hybrid_Retrieval_BM25_RRF_And_Reranking\|Hybrid Retrieval, BM25, RRF, and Reranking]] |
 | **Reverse prompt engineering** | Attempting to extract a product's hidden proprietary system prompt via adversarial queries. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Engineering_And_Defense\|Prompt Engineering and Defense]] |
 | **Reward Hacking** | Exploiting the grader, environment, or reward signal to pass or score well without actually solving the intended task, such as weakening a test assertion. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Red_Teaming_And_Security_Evals\|Red Teaming and Security Evals]] |
 | **Reward model** | Learned model predicting preference or quality scores used during RLHF. | [[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training\|RL and Post-Training]] |
 | **RLHF (Reinforcement Learning from Human Feedback)** | Post-training pipeline using human preference data, a reward model, and RL policy optimization. | [[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training\|RL and Post-Training]] |
+| **RLVR (Reinforcement Learning with Verifiable Rewards)** | RL post-training using automatically checkable outcome rewards such as exact math answers or unit tests, enabling reasoning training without learned reward models. | [[AI/02_Atomic_Concepts/01_Foundations/Reasoning_Models_RLVR_GRPO_And_Test_Time_Compute\|Reasoning Models, RLVR, GRPO, and Test-Time Compute]] |
+| **RMSNorm** | Root mean square layer normalization dividing activations by their RMS without mean subtraction or bias; cheaper than LayerNorm and standard in modern LLMs. | [[AI/02_Atomic_Concepts/01_Foundations/CNNs_ResNets_Normalization_And_GNNs\|CNNs, ResNets, Normalization, and GNNs]] |
 | **Rogan-Gladen estimator** | A correction that turns an imperfect grader's observed pass rate into a true-rate estimate: `θ = (p_obs + specificity - 1)/(sensitivity + specificity - 1)`. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Pass_k_And_Eval_Statistics\|pass@k and Eval Statistics]] |
 | **Roofline model** | Visual hardware analysis plotting achievable FLOP/s against arithmetic intensity to identify compute vs. bandwidth limits. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **RoPE / positional encoding** | Encoding token positions so attention can distinguish order, often with rotary position embeddings. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
@@ -372,17 +419,22 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | **Sandbox** | Restricted execution boundary with allowlists, denylists, timeouts, and output caps around tools or code. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Code_Mode_And_Sandboxes\|Code Mode and Sandboxes]] |
 | **Scaled dot-product attention** | Attention scores computed as `QK^T / sqrt(d_k)` followed by softmax and value mixing. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
 | **Self-attention** | Attention where queries, keys, and values come from the same sequence. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
+| **Self-Consistency** | Test-time decoding strategy that samples multiple chain-of-thought paths and takes the majority answer, improving accuracy without additional training. | [[AI/02_Atomic_Concepts/01_Foundations/Reasoning_Models_RLVR_GRPO_And_Test_Time_Compute\|Reasoning Models, RLVR, GRPO, and Test-Time Compute]] |
 | **Self-preference bias (self-enhancement bias)** | A judge's tendency to favor outputs produced by its own model family; mitigate with a different judge model family or multi-judge consensus. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
+| **Self-Refinement** | Iterative prompting loop where a model critiques its own output and revises it across turns, using the same model as critic and generator. | [[AI/02_Atomic_Concepts/01_Foundations/Reasoning_Models_RLVR_GRPO_And_Test_Time_Compute\|Reasoning Models, RLVR, GRPO, and Test-Time Compute]] |
 | **Semantic cache** | Cache that returns a stored response when a new query's embedding is sufficiently close to a prior query; safe only with tenant, model, source-version, and expiry bounds. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing\|Caching and Model Routing]] |
 | **Service level objective (SLO)** | Target level for an indicator such as availability or latency over a window. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **Shadow Deployment** | Running a candidate agent or model on real or shadow traffic without user impact to compare behavior and catch regressions before rollout. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Progressive_AI_Architecture_And_User_Feedback\|Progressive AI Architecture and User Feedback]] |
 | **Softmax** | Normalizing logits into probabilities; used at classifier outputs and attention weights. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd\|Deep Learning and Autograd]] |
+| **Spectral Theorem** | Every real symmetric matrix has an orthonormal eigenbasis with real eigenvalues, `A = QΛQ^T`, grounding PCA and spectral graph methods. | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] |
 | **Spectrum of Agency** | How much discretion, confirmation, and caution the agent is designed to use per step; define the intended level before evaluating. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Multi_Agent_Systems_And_Autonomy\|Multi-Agent Systems and Autonomy]] |
 | **Speculative decoding** | Using a small draft model to propose candidate tokens that a large target model verifies in parallel to reduce decode latency. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference Serving and Batching]] |
 | **State drift** | Divergence of shared state between cooperating agents or sessions; fixed with versioned state and checkpoints. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Multi_Agent_Systems_And_Autonomy\|Multi-Agent Systems and Autonomy]] |
 | **Structured output** | Constraining model generation through constrained decoding or schema validation so outputs match a deterministic typed schema such as JSON, enum, or grammar. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
 | **Supervised fine-tuning (SFT)** | Training a base model on curated prompt-response pairs to teach instruction-following behavior. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
+| **Support Vector Machine (SVM)** | Margin-maximizing classifier learning a separating hyperplane, or a nonlinear boundary through kernels, efficiently solved in dual form. | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
 | **SWE-bench Verified** | A coding benchmark built from real repository issues and graded by running tests where a solution passes only if fail-to-pass tests succeed without breaking pass-to-pass tests. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes\|Agent Benchmarks and Archetypes]] |
+| **SwiGLU** | Gated feed-forward activation computing `SiLU(xW) ⊙ (xV)`, used by LLaMA-family models for better quality at matched compute. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
 | **Swiss Cheese Model** | The safety idea that each evaluation layer has holes and failures slipping through one layer are caught by another, so automated evals, monitoring, A/B tests, feedback, and human studies are combined. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Eval_Harnesses_CI_CD_And_Swiss_Cheese\|Eval Harnesses, CI/CD, and Swiss Cheese]] |
 | **Sycophancy** | Model tendency to agree with or flatter the user over accuracy, sometimes amplified by RLHF. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/AI_Alignment_Safety_And_Governance\|AI Alignment, Safety, and Governance]] |
 | **Synthetic data** | Training or evaluation examples generated programmatically or with AI models rather than collected purely from humans. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Fine-Tuning, Datasets, and GPU Memory]] |
@@ -394,6 +446,8 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 | Term | Definition | Canonical note |
 |---|---|---|
 | **Task** | A single test case with defined inputs and success criteria; also called a problem or test case. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
+| **Tool Learning (Toolformer / Gorilla)** | Training or prompting models to call external tools and APIs; Toolformer self-supervises when to call tools, while Gorilla retrieves and adapts API calls. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/A2A_Skills_And_Tool_Ecosystems\|A2A, Skills, and Tool Ecosystems]] |
+| **Translation Equivariance** | Property `f(T x) = T f(x)` that convolution satisfies by construction, making CNNs parameter-efficient and shift-equivariant. | [[AI/02_Atomic_Concepts/01_Foundations/CNNs_ResNets_Normalization_And_GNNs\|CNNs, ResNets, Normalization, and GNNs]] |
 | **τ-bench / τ²-bench** | Benchmarks simulating multi-turn interactions between an agent and a model-played user persona across domains such as retail support and airline booking, graded on end state, transcript constraints, and rubrics; τ²-bench extends the pattern to more complex multi-turn tool use. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes\|Agent Benchmarks and Archetypes]] |
 | **Temperature** | Decoding parameter that scales logits before softmax or sampling; lower values sharpen probabilities and are more deterministic, higher values flatten and add randomness. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
 | **Temporal Drift** | Annotator standards drifting over time (more lenient or stricter); detect with anchor traces and recalibrate. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration\|LLM-as-a-Judge and Human Calibration]] |
@@ -427,6 +481,7 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 |---|---|---|
 | **Uncertainty Sampling** | Reviewing traces where automated evaluators disagree, a judge's label flips across runs, or criteria are mixed; include a rule-based evaluator so judges are not correlated. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
 | **Undertriggering** | Failing to invoke a tool or behavior when it should be invoked, such as not searching for a fresh fact. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis\|Agent Evaluation and Error Analysis]] |
+| **Universal Approximation Theorem** | Theorem stating a feedforward network with enough hidden units and a suitable non-polynomial activation can approximate any continuous function on a compact set arbitrarily well. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_Theory_Double_Descent_And_Generalization\|Deep Learning Theory, Double Descent, and Generalization]] |
 | **Unjudged document** | Retrieved document with no relevance label; receives zero gain in scoring but is counted so labeling gaps stay visible. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Evaluation_And_Metrics\|RAG Evaluation and Metrics]] |
 | **Unsupervised learning** | Learning structure without labels, including clustering, dimensionality reduction, and anomaly detection. | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
 | **User Simulator** | An LLM playing a user persona in a conversational eval, providing realistic multi-turn inputs so the agent can be tested without real users. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes\|Agent Benchmarks and Archetypes]] |
@@ -446,11 +501,19 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 
 | Term | Definition | Canonical note |
 |---|---|---|
+| **Warp Divergence** | GPU performance loss when threads in a warp take different branches, serializing divergent paths and wasting lanes. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU Architecture, CUDA, Roofline, and Distributed Training]] |
+| **Wasserstein GAN (WGAN)** | GAN variant minimizing the Wasserstein-1 distance via a Lipschitz-constrained critic, improving training stability and gradient quality over Jensen-Shannon GANs. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
 | **Watermarking** | Embedding detectable provenance marks in generated content to support attribution. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/AI_Alignment_Safety_And_Governance\|AI Alignment, Safety, and Governance]] |
 | **WebArena** | A browser-agent benchmark that verifies navigation with URL and page-state checks plus backend state checks for tasks that modify data. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes\|Agent Benchmarks and Archetypes]] |
 | **Weight decay** | Regularization shrinking weights toward zero; decoupled weight decay differs from L2 inside adaptive optimizers. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd\|Deep Learning and Autograd]] |
 | **Whisper** | Transformer-based speech-recognition architecture and model family. | [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion\|Generative Models, Multimodal, and Diffusion]] |
 | **Wilson score interval** | A binomial confidence interval that behaves better than the Wald interval near 0 or 1 and for small samples; `center = (p + z²/(2n))/(1 + z²/n)` with a corresponding half-width. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Pass_k_And_Eval_Statistics\|pass@k and Eval Statistics]] |
+
+## X
+
+| Term | Definition | Canonical note |
+|---|---|---|
+| **Xavier (Glorot) Initialization** | Variance-preserving initialization scaling weights by `2/(fan_in + fan_out)` to keep signal variance stable across layers with tanh or sigmoid activations. | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd\|Deep Learning and Autograd]] |
 
 ## Z
 
@@ -461,6 +524,6 @@ Terms are alphabetized from A to Z and deduplicated across all source glossaries
 
 ## Related
 
-- [[AI/00_MOCs/MOC_AI|AI Engineering Master MOC]] — the full route map over all 38 atomic concepts, six courses, and practice assets.
+- [[AI/00_MOCs/MOC_AI|AI Engineering Master MOC]] — the full route map over all 43 atomic concepts, courses, and practice assets.
 - [[AI/99_Meta/CHANGELOG|CHANGELOG]] — dated record of how this glossary and the knowledge base were consolidated.
 - [[AI/AI|AI Engineering entry]] — compatibility entry page that redirects to the master MOC.

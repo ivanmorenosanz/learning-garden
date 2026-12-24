@@ -5,6 +5,13 @@ level: intermediate
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 2"
+  - "Vaswani et al. (2017), Attention Is All You Need, arXiv:1706.03762"
+  - "Kaplan et al. (2020), Scaling Laws for Neural Language Models, arXiv:2001.08361"
+  - "Hoffmann et al. (2022), Training Compute-Optimal Large Language Models, arXiv:2203.15556"
+  - "Ouyang et al. (2022), Training language models to follow instructions with human feedback, arXiv:2203.02155"
+  - "Rafailov et al. (2023), Direct Preference Optimization, arXiv:2305.18290"
+  - "Holtzman et al. (2019), The Curious Case of Neural Text Degeneration, arXiv:1904.09751"
+  - "Snell et al. (2024), Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters, arXiv:2408.03314"
 related:
   - "[[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering (Chip Huyen)]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, Attention, and KV Cache]]"
@@ -19,16 +26,22 @@ tags:
   - post-training
   - course
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # 02 — Understanding foundation models
 
 > Up: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering index]] · Theme: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering#Theme 1 — Foundations and foundation models|Theme 1 — Foundations and foundation models]] · Prev: [[AI/01_Courses/AI_Engineering_Huyen/01_Foundations_And_Models/01_Intro_To_AI_Engineering_And_The_Stack|01 — Introduction to AI engineering and the stack]] · Next: [[AI/01_Courses/AI_Engineering_Huyen/02_Evaluation_And_Model_Selection/01_Evaluation_Methodology_And_Judges|01 — Evaluation methodology and AI judges]]
 
+> [!abstract] Abstract
+> A foundation model's capability, cost, and failure modes are determined by four linked design choices: training data distribution, transformer architecture and scale, post-training alignment, and decoding-time sampling [1]. This chapter reviews web-scale self-supervised pre-training and its documented multilingual imbalances, traces the transformer attention mechanism that split inference into compute-bound prefill and memory-bandwidth-bound decode [2], and presents scaling laws showing that compute-optimal training must balance parameters and tokens—Chinchilla's 70B model trained on 1.4T tokens outperformed much larger undertrained models [3][4]. It then explains how supervised finetuning and preference optimization—RLHF with PPO, DPO, and RLAIF—turn a raw completion model into an aligned assistant [5][6], and how temperature, top-k, and top-p/nucleus sampling shape logits into text [7], with test-time compute trading inference budget for accuracy [8] and constrained decoding enforcing syntactic structure. The chapter closes with the statistical origins of inconsistency and hallucination that motivate caching, grounding, and verification in production.
+
 **In one sentence:** Every foundation model's strengths, blind spots, cost, and quirks trace back to four design choices: its **training data**, its **architecture and scale**, its **post-training alignment**, and its **sampling strategy**.
 
 **If you remember only one thing:** Sampling is not just a minor API knob—it turns next-token probabilities into actual text, explains why AI is both creative and prone to inconsistency and hallucination, and is often the cheapest lever you have to improve production quality.
+
+> [!info] New to foundation models?
+> Think of a foundation model as a cook trained on every public recipe on the internet. The training data is the cook's life experience—if they never saw a recipe for your local dish, they will improvise it poorly. The architecture and scale are the size and layout of the kitchen. Post-training is the restaurant's house rules that turn a chaotic home cook into a polite line chef who follows customer requests. Sampling is how the chef chooses among several plausible next ingredients at each step: lower heat (temperature) makes choices predictable, higher heat makes them adventurous.
 
 ## Prerequisites
 
@@ -39,6 +52,17 @@ updated: 2026-12-22
 ## 1. Training data: models only know what they see
 
 A foundation model is shaped deeply by its training data distribution. If a language or specialized domain barely appears in pre-training data, a general-purpose model will perform poorly there regardless of how cleverly you prompt it.
+
+```mermaid
+flowchart LR
+    D["Training data<br/>Common Crawl, code, multilingual text"] --> A["Architecture<br/>Transformer blocks, attention, MLP"]
+    A --> P["Self-supervised pre-training<br/>98% of compute in InstructGPT"]
+    P --> PT["Post-training<br/>SFT + RLHF / DPO / RLAIF"]
+    PT --> S["Sampling<br/>temperature, top-k, top-p, min-p"]
+    S --> APP["Application behavior<br/>quality, latency, cost, hallucination"]
+```
+
+*Figure 1: The foundation-model lifecycle from data to deployed behavior. Each stage constrains the next: data creates capability and gaps, architecture determines scaling and inference cost, pre-training builds general prediction, post-training shapes assistant behavior, and sampling converts probabilities into individual outputs [1][2][5].*
 
 The most common public text source is **Common Crawl** (2–3 billion web pages crawled per month in 2022–2023) and filtered subsets such as Google's **C4** (Colossal Clean Crawled Corpus). Because the open web contains clickbait, misinformation, propaganda, and boilerplate, developers apply heuristics—for example, GPT-2 used only Reddit links with at least 3 upvotes. Still, curated smaller datasets can beat massive noisy ones: Gunasekar et al. (2023) trained a 1.3B-parameter model on 7B tokens of high-quality coding data that outperformed much larger general models on several coding benchmarks.
 
@@ -60,6 +84,15 @@ General-purpose models know public coding, news, and everyday science well, but 
 
 **Good:** Benchmarking both accuracy and **tokens per equivalent prompt** in your target language and domain before choosing a model.
 
+| Data factor | Mechanism | Observable symptom | Mitigation |
+| --- | --- | --- | --- |
+| Language imbalance | Low-resource languages hold tiny share of web text | Lower MMLU/math accuracy outside English; tokenization tax | Evaluate per language; budget extra tokens; consider multilingual-specific models |
+| Domain absence | Specialized formats (proteins, scans, CAD) absent from web | Poor accuracy on private or scientific inputs | Use domain-specific models or retrieval/finetuning on domain data |
+| Corpus noise | Clickbait, misinformation, boilerplate | Lower truthfulness; unsafe completions | Filtering heuristics, curation, and smaller high-quality datasets |
+| Restricted data growth | Publishers block crawlers; synthetic text floods web | Future scaling bottleneck | Deduplicate, license data, prioritize proprietary feedback data |
+
+*Table 1: Training-data imbalances and their downstream production consequences [1].*
+
 > [!question]- Think first: Why does translating a user's low-resource language query to English, answering in English, and translating back often fall short?
 > **Solution:** Two reasons: (1) the model still has to understand the low-resource language well enough to translate it accurately, and (2) translation loses nuance and cultural structure—for example, Vietnamese pronouns encode speaker relationships that collapse into generic `"I"` and `"you"` in English.
 
@@ -71,7 +104,7 @@ Once data is curated, model builders choose the **architecture** (how informatio
 
 Before 2017, **seq2seq** models used recurrent neural networks (RNNs) to read input tokens one by one, compressing the entire input into a single final hidden state before decoding output tokens one by one. Think of it as answering questions about a 400-page book while only looking at a one-paragraph summary—plus waiting for every word to be read sequentially before reading the next.
 
-The **transformer** architecture (*Attention Is All You Need*, Vaswani et al., 2017) removed RNNs entirely and relied on **attention**, which lets every token look back at *any* earlier token directly (like flipping to any page in the book). That split transformer inference into two distinct phases:
+The **transformer** architecture (*Attention Is All You Need*, Vaswani et al., 2017) removed RNNs entirely and relied on **attention**, which lets every token look back at *any* earlier token directly (like flipping to any page in the book) [2]. That split transformer inference into two distinct phases:
 
 - **Prefill (parallel, compute-bound):** Processes all input prompt tokens in parallel and caches their key (`K`) and value (`V`) vectors.
 - **Decode (sequential, memory-bandwidth-bound):** Generates output tokens one at a time, reusing the cached `K` and `V` vectors from earlier tokens.
@@ -90,6 +123,8 @@ Each **transformer block** pairs an attention module (`Q`, `K`, `V`, and output 
 | Llama 2-70B | 80 | 8,192 | 22,016 | 32K | 4K |
 | Llama 3-70B | 80 | 8,192 | 28,672 | 128K | 128K |
 | Llama 3-405B | 126 | 16,384 | 53,248 | 128K | 128K |
+
+*Table 2: Transformer scale configurations for representative Llama 2 and Llama 3 models [1]. Feedforward width and context length grow with scale, directly increasing KV-cache memory per token.*
 
 ### Alternatives to dense transformers
 
@@ -110,11 +145,17 @@ Three numbers summarize a model's scale:
 > [!important] FLOPs vs. FLOP/s
 > **FLOPs** (plural) measures total work required for a training run. **FLOP/s** (often written FLOPS) measures hardware speed. For example, GPT-3-175B required roughly `3.14 × 10^23` FLOPs. On 256 H100 NVL GPUs (60 TFLOP/s peak each, or `5.2 × 10^18` FLOPs/day), ideal 100%-utilized training would take ~236 days. At realistic **70% utilization** and **$2/H100/hour**, training costs roughly `$2 × 256 × 24 × 236 / 0.7 ≈ $4.14 million`.
 
+For a first-order estimate, the compute budget follows
+
+$$C_{\text{train}} \approx \frac{6 N D}{\text{MFU}},$$
+
+where $C_{\text{train}}$ is total FLOPs, $N$ is the number of active parameters, $D$ is the number of training tokens, the factor $6$ approximates forward plus backward passes per parameter-token pair, and $\text{MFU}$ is model FLOPs utilization (0 to 1). This scaling shows why minimizing wall-clock training time and minimizing total compute can favor different model sizes when inference cost is included [3][4].
+
 Memory back-of-the-envelope: a **7B-parameter** model stored in 16-bit precision (2 bytes per parameter) needs at least **14 GB** of GPU memory just for weights (actual inference memory is higher once KV cache and activations are added).
 
 However, raw parameter count can mislead you in **sparse** architectures like **Mixture of Experts (MoE)**. Mixtral 8x7B stores **46.7B** total parameters across 8 experts (some shared), but routes each token through only **2 active experts**—giving it the compute cost and speed of a **12.9B** dense model.
 
-Scaling laws (especially DeepMind's **Chinchilla** study, 2022) showed that earlier models like GPT-3 (175B params, 300B tokens) and Gopher (280B params, 300B tokens) were **undertrained** for their size. Compute-optimal training balances model size and data—Chinchilla trained a **70B** model on **1.4 trillion tokens** (~20 tokens per parameter) and outperformed much larger undertrained models. Newer families like Llama 3 push even further past Chinchilla-optimal training (15T tokens) to make *inference* cheaper with smaller weights.
+Scaling laws (especially DeepMind's **Chinchilla** study, 2022) showed that earlier models like GPT-3 (175B params, 300B tokens) and Gopher (280B params, 300B tokens) were **undertrained** for their size. Compute-optimal training balances model size and data—Chinchilla trained a **70B** model on **1.4 trillion tokens** (~20 tokens per parameter) and outperformed much larger undertrained models [3]. Newer families like Llama 3 push even further past Chinchilla-optimal training (15T tokens) to make *inference* cheaper with smaller weights.
 
 ### Scaling bottlenecks: data and electricity
 
@@ -128,7 +169,7 @@ Two physical bottlenecks constrain further orders-of-magnitude scaling:
 
 ## 3. Post-training: taming the completion machine
 
-A pre-trained base model is like an untamed library of internet text ("a web page, not a helpful assistant"). Post-training—which uses only a tiny fraction of compute (roughly **2%** for InstructGPT vs. **98%** for pre-training)—shapes that raw capability into a safe, instruction-following assistant in two stages.
+A pre-trained base model is like an untamed library of internet text ("a web page, not a helpful assistant"). Post-training—which uses only a tiny fraction of compute (roughly **2%** for InstructGPT vs. **98%** for pre-training [5])—shapes that raw capability into a safe, instruction-following assistant in two stages.
 
 ```mermaid
 flowchart LR
@@ -140,11 +181,13 @@ flowchart LR
     PT --> SFT --> PREF --> OUT
 ```
 
+*Figure 2: The three-stage post-training pipeline. Pre-training builds general next-token prediction; SFT clones demonstration behavior; preference finetuning optimizes which response humans prefer [1][5][6].*
+
 ### Supervised finetuning (SFT)
 
 If you feed `"How to make pizza"` to a raw base model, it might append `"for a family of six?"` or another question. **SFT** fixes this via *behavior cloning*: training on high-quality `(prompt, response)` **demonstration data** across Q&A, summarization, extraction, and coding.
 
-Because good demonstrations require reasoning and fact-checking, ~90% of InstructGPT's labelers held at least a college degree. Creating a single long `(prompt, response)` pair can take 30 minutes and cost ~$10–$25—so **13,000** InstructGPT pairs cost ~$130,000 before recruiting and quality control.
+Because good demonstrations require reasoning and fact-checking, ~90% of InstructGPT's labelers held at least a college degree [5]. Creating a single long `(prompt, response)` pair can take 30 minutes and cost ~$10–$25—so **13,000** InstructGPT pairs cost ~$130,000 before recruiting and quality control.
 
 ### Preference finetuning: RLHF, DPO, and RLAIF
 
@@ -152,10 +195,10 @@ Demonstration data teaches *how* to converse, not *which* response humans prefer
 
 **RLHF (Reinforcement Learning from Human Feedback)** works in two steps:
 
-1. **Train a reward model (RM):** Scoring a single response directly (**pointwise evaluation**) is noisy—one labeler gives 5/10, another 7/10. Instead, labelers compare pairs `(prompt, winning_response, losing_response)`. Even with pairwise ranking, InstructGPT's inter-labeler agreement was ~**73%** (and Llama 2 paid ~$3.50 per comparison vs. ~$25 per written response). The RM learns to assign a higher scalar score to the winning response than the losing response; the pairwise ranking loss and PPO loop are derived step by step in [[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training|RL and Post-Training]].
+1. **Train a reward model (RM):** Scoring a single response directly (**pointwise evaluation**) is noisy—one labeler gives 5/10, another 7/10. Instead, labelers compare pairs `(prompt, winning_response, losing_response)`. Even with pairwise ranking, InstructGPT's inter-labeler agreement was ~**73%** (and Llama 2 paid ~$3.50 per comparison vs. ~$25 per written response) [1][5]. The RM learns to assign a higher scalar score to the winning response than the losing response; the pairwise ranking loss and PPO loop are derived step by step in [[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training|RL and Post-Training]].
 2. **Optimize the SFT policy:** Using **PPO (Proximal Policy Optimization)**, the model generates responses to prompts and updates weights to maximize the reward model's score.
 
-To avoid the complexity of training a separate reward model and running PPO, newer pipelines often use **DPO (Direct Preference Optimization)** (used by Llama 3) or **RLAIF (RL from AI Feedback)** where a strong model replaces human preference rankers.
+To avoid the complexity of training a separate reward model and running PPO, newer pipelines often use **DPO (Direct Preference Optimization)** (used by Llama 3) [6] or **RLAIF (RL from AI Feedback)** where a strong model replaces human preference rankers.
 
 You do not always need PPO to benefit from a reward model. Teams like Stitch Fix and Grab use **best-of-N**: generate $N$ candidate outputs from the SFT model and let the reward model pick the highest-scoring one.
 
@@ -164,6 +207,8 @@ You do not always need PPO to benefit from a reward model. Teams like Stitch Fix
 At each decoding step, a language model does **not** directly output a word. It outputs a vector of raw, unnormalized scores called **logits** (one per token in the vocabulary). A **softmax** layer converts those logits into probabilities that are non-negative and sum to 1:
 
 $$p_i = \text{softmax}(x_i) = \frac{e^{x_i}}{\sum_j e^{x_j}}$$
+
+Here $x_i$ is the logit for token $i$ in the vocabulary, $j$ indexes all vocabulary tokens, $e^{x_i}$ exponentiates the logit to make it positive, and $p_i \in [0, 1]$ is the resulting probability with $\sum_i p_i = 1$.
 
 Because multiplying tiny probabilities across long sequences causes floating-point **underflow** (rounding down to 0), APIs and evaluators work with **logprobs** ($\log p_i$), which turn products into sums.
 
@@ -176,16 +221,33 @@ Because multiplying tiny probabilities across long sequences causes floating-poi
     - At $T = 0.5$: logits become `[2, 4]`, probabilities sharpen to `[0.12, 0.88]` (picks B 88% of the time).
     - As $T \to 0$: B approaches 100%.
 - **Top-k:** Keeps only the $k$ highest-logit tokens (e.g., 50–500) before running softmax, reducing compute while filtering out long-tail nonsense.
-- **Top-p (nucleus sampling):** Dynamically selects the smallest set of top tokens whose cumulative probability reaches $p$ (typically `0.9–0.95`). For yes/no questions it keeps ~2 tokens; for open brainstorming it keeps many more.
+- **Top-p (nucleus sampling):** Dynamically selects the smallest set of top tokens whose cumulative probability reaches $p$ (typically `0.9–0.95`). For yes/no questions it keeps ~2 tokens; for open brainstorming it keeps many more [7].
 - **Min-p:** Drops any token whose probability falls below a minimum threshold before sampling.
 - **Stopping conditions:** Maximum token limits or stop sequences (such as `<EOS>`). Too short truncates JSON mid-bracket; too long wastes latency and money.
 
+| Control | What it changes | Typical range | Production effect | Failure mode when misconfigured |
+| --- | --- | --- | --- | --- |
+| Greedy (`T = 0`) | Picks `argmax` logit | `T = 0` | Highest repeatability | Repetitive, bland text; still not bit-exact across servers |
+| Temperature $T$ | Scales all logits before softmax | `0–1.5` | Lower = focused; higher = diverse | Too high yields incoherence; too low yields loops |
+| Top-k | Fixed candidate count | `50–500` | Filters long tail; reduces compute | Too small on open tasks; too large on sharp prompts |
+| Top-p (nucleus) | Smallest cumulative-probability set | `0.9–0.95` | Adaptive to model confidence | Cuts valid rare tokens if combined carelessly with low $T$ |
+| Min-p | Probability floor | Model-specific | Removes unlikely tokens | Threshold must be tuned per model |
+| Stop conditions | Maximum tokens or stop strings | Task-dependent | Controls latency/cost and format | Truncated JSON or runaway token spend |
+
+*Table 3: Decoding controls and their trade-offs. Temperature, top-k, top-p, and min-p are applied together in the API's sampling pipeline, so tune them as a joint configuration rather than independently [1][7].*
+
 ### Test-time compute: spending inference to beat size
 
-Instead of sampling once, **test-time compute** generates $N$ candidate outputs (often varying temperature for diversity) and selects the best using:
+Instead of sampling once, **test-time compute** generates $N$ candidate outputs (often varying temperature for diversity) and selects the best using [8]:
 
 - **Average logprob** (dividing total logprob sum by sequence length so shorter answers are not unfairly favored), or
 - **A reward model / verifier** (OpenAI found math verifiers matched roughly a **30× parameter increase**, turning a 100M model with a verifier into the equivalent of a 3B model without one).
+
+Average logprob for a candidate of length $L$ is
+
+$$\overline{\log p} = \frac{1}{L} \sum_{t=1}^{L} \log p(x_t \mid x_{<t}),$$
+
+where $L$ is the number of generated tokens, $x_t$ is token $t$, and $x_{<t}$ is the preceding context. Because every $\log p$ term is negative, dividing by $L$ removes the length penalty that otherwise always favors short outputs.
 
 Scaling test-time compute improves quality dramatically, though cost multiplies with $N$ and over-optimizing against a verifier can eventually degrade quality (OpenAI saw gains peak around 400 samples in one experiment).
 
@@ -208,8 +270,23 @@ Sampling makes AI **probabilistic**, not deterministic. That randomness powers c
   1. **Self-delusion / snowballing (Ortega et al., 2021; Zhang et al., 2023):** Because the model cannot distinguish *user-given facts* from *tokens it just generated*, a single wrong early token snowballs into fabricated justifications.
   2. **Mismatched internal knowledge (Gao / Schulman):** During SFT, models imitate labeler answers that rely on knowledge the model lacks—effectively training the model to bluff. Asking for concise answers, explicit citations, or `"I don't know"` when unsure helps mitigate it, though InstructGPT actually showed RLHF slightly *increased* hallucinations compared to SFT alone even as humans preferred the RLHF model overall.
 
+> [!warning] Technical rigor note: constrained decoding and seeds do not guarantee correctness
+> Constrained sampling guarantees only **syntactic** validity: its logit mask enforces the grammar, not whether the facts or values inside the JSON are right. Likewise, `temperature = 0` plus a fixed `seed` does not guarantee bit-identical output across provider deployments—batched GPU kernels, mixed-precision arithmetic, and silent model updates can change logits. Production systems that need semantic reliability must add schema validation, post-generation checks, grounding, and output caching on top of syntactic constraints.
+
+That constrained-decoding warning sets up a related question about reproducibility under fixed sampling parameters.
+
 > [!question]- Think first: If you set `temperature = 0` and fix `seed = 42` on a hosted LLM API, will you always get byte-for-byte identical outputs forever?
 > **Solution:** No. Even with fixed sampling parameters and a seed, distributed hardware differences, floating-point non-determinism, batching changes, and silent provider updates can still cause occasional divergence. Cache outputs whenever exact repeatability is required.
+
+## Build and experiment task
+
+Run a quick **sampling and structured-output lab** using any local or API model you have access to:
+
+1. Send the same short creative prompt 5 times at `temperature = 0`, 5 times at `temperature = 0.7`, and 5 times at `temperature = 1.3`. Record how many unique outputs appear at each setting.
+2. Send an extraction prompt asking for strict JSON (`{"name": str, "priority": "low"|"medium"|"high"}`) 10 times: first with prompting only, then with JSON mode or constrained sampling (if supported). Measure valid-parse rate.
+3. Translate one 2-sentence English message into a non-Latin script language (such as Hindi, Arabic, or Japanese) and compare token counts using a tokenizer tool to observe the **tokenization tax** directly.
+
+**Verification criteria:** You have a small table comparing unique outputs across temperatures, JSON parse rate before vs. after constraints, and exact token-count ratio between English and your second language.
 
 ## Key takeaways
 
@@ -297,14 +374,22 @@ Give one concrete mitigation for **inconsistency** and one concrete hypothesis f
 >
 > **Why:** Low temperature reduces random sampling noise, but it cannot fix flawed beliefs learned during training or prevent the model from compounding an early mistaken assumption.
 
-## Build and experiment task
+## References
 
-Run a quick **sampling and structured-output lab** using any local or API model you have access to:
+[1] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models*. O'Reilly Media. ISBN 978-1-098-16630-4. https://www.oreilly.com/library/view/ai-engineering/9781098166298/ — primary textbook; Chapter 2 covers training data, transformer architecture, scaling laws, post-training, sampling, structured outputs, and hallucinations.
 
-1. Send the same short creative prompt 5 times at `temperature = 0`, 5 times at `temperature = 0.7`, and 5 times at `temperature = 1.3`. Record how many unique outputs appear at each setting.
-2. Send an extraction prompt asking for strict JSON (`{"name": str, "priority": "low"|"medium"|"high"}`) 10 times: first with prompting only, then with JSON mode or constrained sampling (if supported). Measure valid-parse rate.
-3. Translate one 2-sentence English message into a non-Latin script language (such as Hindi, Arabic, or Japanese) and compare token counts using a tokenizer tool to observe the **tokenization tax** directly.
+[2] Ashish Vaswani, Noam Shazeer, Niki Parmar et al. (2017). *Attention Is All You Need*. arXiv:1706.03762. https://arxiv.org/abs/1706.03762 — introduces scaled dot-product attention and the transformer architecture.
 
-**Verification criteria:** You have a small table comparing unique outputs across temperatures, JSON parse rate before vs. after constraints, and exact token-count ratio between English and your second language.
+[3] Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch et al. (2022). *Training Compute-Optimal Large Language Models*. arXiv:2203.15556. https://arxiv.org/abs/2203.15556 — the Chinchilla study showing compute-optimal parameter/token scaling (~20 tokens per parameter).
+
+[4] Jared Kaplan, Sam McCandlish, Tom Henighan et al. (2020). *Scaling Laws for Neural Language Models*. arXiv:2001.08361. https://arxiv.org/abs/2001.08361 — establishes power-law scaling of loss with parameters, data, and compute.
+
+[5] Long Ouyang, Jeff Wu, Xu Jiang et al. (2022). *Training language models to follow instructions with human feedback*. arXiv:2203.02155. https://arxiv.org/abs/2203.02155 — defines the InstructGPT SFT + pairwise reward modeling + PPO pipeline and its annotation costs.
+
+[6] Rafael Rafailov, Archit Sharma, Eric Mitchell et al. (2023). *Direct Preference Optimization: Your Language Model is Secretly a Reward Model*. arXiv:2305.18290. https://arxiv.org/abs/2305.18290 — introduces DPO as a simpler alternative to reward-model + PPO preference optimization.
+
+[7] Ari Holtzman, Jan Buys, Li Du et al. (2019). *The Curious Case of Neural Text Degeneration*. arXiv:1904.09751. https://arxiv.org/abs/1904.09751 — analyzes greedy/max-likelihood decoding degeneration and introduces nucleus (top-p) sampling.
+
+[8] Charlie Snell, Jaehoon Lee, Kelvin Xu et al. (2024). *Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters*. arXiv:2408.03314. https://arxiv.org/abs/2408.03314 — shows how allocating inference-time sampling and verifier compute can trade off against model size.
 
 **Next chapter:** Now that you understand how foundation models are built and sampled, move to [[AI/01_Courses/AI_Engineering_Huyen/02_Evaluation_And_Model_Selection/01_Evaluation_Methodology_And_Judges|01 — Evaluation methodology and AI judges]] to learn how to measure open-ended systems rigorously.

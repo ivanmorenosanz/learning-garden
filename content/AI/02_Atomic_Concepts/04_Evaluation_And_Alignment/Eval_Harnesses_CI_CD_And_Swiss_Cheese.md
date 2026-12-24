@@ -5,13 +5,9 @@ level: advanced
 status: consolidated
 sources:
   - "Shreya Shankar and Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 9"
-  - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 4"
-  - "Anthropic Research — Demystifying evals for AI agents"
-  - "Harbor Framework documentation"
-  - "Inspect AI documentation (UK AI Security Institute)"
-  - "Promptfoo expected outputs and red-team documentation"
-  - "Braintrust, LangSmith, Langfuse, Arize Phoenix, and DeepEval documentation"
-  - "GitHub Actions documentation"
+  - "Shankar et al. (2024) — Who Validates the Validators? arXiv:2404.12272"
+  - "Chip Huyen, AI Engineering (O'Reilly Media, 2025), Ch. 4"
+  - "Yao et al. (2024) — τ-bench, arXiv:2406.12045"
 related:
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes|Agent Benchmarks and Archetypes]]"
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]"
@@ -28,16 +24,39 @@ tags:
   - ci-cd
   - swiss-cheese
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Eval Harnesses, CI/CD, and Swiss Cheese
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#04 — Evaluation, observability, and alignment|Evaluation, observability, and alignment]]
 
+> [!abstract] Abstract
+> An evaluation harness runs the exact production agent inside a freshly isolated, reproducible sandbox that records complete traces and grades outcomes [1]. Shankar et al. show that trustworthy evaluation depends on aligning criteria, graders, and human review so the harness measures the right behavior rather than a stale proxy [2]. This concept covers production parity, git-history and shared-state leakage traps, tool-execution fidelity, OpenTelemetry trace capture, tiered CI/CD regression gates, and the multi-layer Swiss Cheese defense that combines evals, monitoring, A/B tests, feedback, and human review [1][3].
+
 **In one sentence:** An evaluation harness runs the production agent in isolated, reproducible sandboxes that record complete traces and grade outcomes, and it only protects quality when paired with tiered CI/CD gates, staged golden datasets, judge-drift defenses, and the multi-layer Swiss Cheese production defense.
 
 **If you remember only one thing:** Evaluate the exact agent harness that ships — same prompt, tools, compaction, and scaffolding — inside a freshly isolated environment per trial, and treat every production incident as a regression task before its fix ships.
+
+> [!info] New to eval harnesses?
+> A wind tunnel tests the exact aircraft that will fly, in controlled air, with sensors recording every force. An eval harness does the same for an agent: it runs the shipping prompt, tools, and scaffolding in a clean environment, records every span, and grades what actually happened.
+
+```mermaid
+flowchart LR
+    T["Versioned task registry"] --> O["Orchestrator: concurrency, retries, manifests"]
+    O --> S1["Ephemeral sandbox 1: production agent harness"]
+    O --> SN["Ephemeral sandbox N: egress policy"]
+    S1 --> ST["Trace + artifact store: JSONL, diffs, logs"]
+    SN --> ST
+    ST --> G["Grader workers: deterministic + calibrated judges"]
+    G --> R["Run report: pass metrics, CIs, cost, taxonomy"]
+    R --> CI{"CI/CD gate: regression + quality thresholds?"}
+    CI -->|"pass"| DEPLOY["Canary / shadow deploy"]
+    CI -->|"fail"| BLOCK["Block release and open regression task"]
+    DEPLOY --> MON["Production monitoring + Swiss Cheese layers"]
+    MON -->|"new incident"| T
+```
+*Figure 1: The end-to-end eval harness and quality-defense loop. Every trial is isolated, traced, graded, and gated before release, while production incidents feed back as new regression tasks [1][3].*
 
 ## 1. Intuition and mental model
 
@@ -61,6 +80,8 @@ A score from an evaluation scaffold is actionable only when a change in that sco
 | Model and sampling parameters | Model ID, temperature, top-p, max tokens, reasoning settings | Pin and record the exact values in the run manifest | Scores move when the provider silently updates a model snapshot |
 | Middleware and policies | Auth scope checks, retries, approval gates, content filters | Keep approval and guardrail logic active, or swap only the side-effect backend | Agent bypasses a confirmation gate that exists in production |
 | Runtime dependencies | SDK versions, container image, network policy, clock and locale | Pin the image digest and dependency lockfile | Regressions appear only in the environment where users run the agent |
+
+*Table 1: Production parity: evaluate the agent that actually ships.*
 
 Before trusting a suite, run a parity review with the production engineering owner: check system prompt bytes, tool schema hashes, compaction configuration, model parameters, and middleware chain. A parity assertion in code is better than a checklist in a wiki because schema changes otherwise drift silently.
 
@@ -95,6 +116,8 @@ Every tool the agent calls must run somewhere. Your harness picks a point on a f
 | Recorded HTTP or MCP fixtures (VCR/replay) | Replay real recorded responses keyed by request | Fast and cheap | High for identical traffic | Integration evals with realistic payloads, offline CI, external APIs without sandboxes | Recording order or state assumptions break when agent behavior changes |
 | Containerized mock services | Real local servers or Docker Compose stacks such as PostgreSQL, MailHog, MinIO, or mock OAuth | Moderate cost | High with seeded data | Outcome verification involving state, transactions, files, or multi-service flows | Setup complexity and service startup flakiness |
 | Live staging sandbox | Real staging APIs and services isolated from production | Highest cost and latency | Low to moderate | Release-candidate validation, exploration, tasks where mock fidelity is insufficient | Non-determinism, credential management, blast radius, rate limits |
+
+*Table 2: Tool execution fidelity spectrum.*
 
 A mature harness combines levels: in-memory mocks for fast PR checks, containerized services for outcome graders that inspect database state or files, and live staging only for higher-tier release evaluation with strict credentials and budgets. Treat mocks as production code — add contract tests that record a minimal set of real requests and assert the mock returns the same schema, status codes, and error shapes as the live tool. Refresh recorded fixtures when tool schemas or versioned APIs change, and record fixture versions in the run manifest so old results remain explainable.
 
@@ -332,6 +355,8 @@ Several open-source and commercial frameworks accelerate harness construction an
 | **W&B Weave** | Commercial/experimental tracing and evaluation toolkit | Decorator-based tracing, evaluation helpers, dataset and experiment tracking tied to Weights & Biases | Your team already uses W&B for experiment tracking and wants lightweight eval tracing | Hosted dependency; verify data-handling and self-hosting options |
 | **Tempo and Jaeger** | Open-source distributed tracing backends (OTLP-compatible) | Scalable trace storage, span search, service-graph and latency analysis for OpenTelemetry data | You already run an OpenTelemetry/Grafana stack and want vendor-neutral trace storage for `gen_ai.*` spans | They store traces only; evaluation logic, datasets, and graders remain separate |
 
+*Table 3: The unified eval and observability framework landscape.*
+
 Use this quick selection guide before comparing features line by line:
 
 - Containerized benchmark-grade tasks at scale: start with **Harbor**.
@@ -372,6 +397,8 @@ flowchart LR
     OR --> TS
 ```
 
+*Figure 2: Reference harness architecture: task registry, orchestrator, ephemeral sandboxes, trace store, grader workers, and run report [1].*
+
 The orchestrator owns scheduling, manifests, and failure handling; sandboxes own execution; the transcript store owns evidence; grader workers never talk to live tools directly; and the run report aggregates results without hiding infrastructure errors.
 
 ### Production CI/CD gating tiers
@@ -383,6 +410,8 @@ An eval suite is valuable only if it gates changes at the right cost and latency
 | **Tier 1** | Every pull request touching prompts, tools, harness, or model config | Under 5 minutes, low cost | Fast deterministic graders, smoke regression suite, cost and latency budget checks, parity assertions | Block merge on any regression, budget breach, or parity failure |
 | **Tier 2** | Nightly schedule and release-candidate build | 30–60 minutes | Full regression suite with `pass^k`, capability suite with `pass@k`, calibrated LLM judges, partial-credit rubrics | Block release on regression below baseline or judge-calibration drift |
 | **Tier 3** | Model upgrade or prompt-architecture change | Longer, budgeted separately | Head-to-head paired evaluation with Wilson confidence intervals, paired bootstrap, cost-per-resolved-task Pareto comparison | Choose candidate only if quality gain outweighs cost and latency trade-offs |
+
+*Table 4: Production CI/CD gating tiers.*
 
 **Tier 1: pull request merge gate.** Keep it cheap and deterministic. Run deterministic outcome checks and a small smoke regression suite where the agent must still pass the tasks it reliably handled before. Add a parity assertion that fails if the system prompt hash, tool schema hash, or compaction configuration differs from the production reference unless the PR intentionally updates it. Add cost and latency budgets to the gate: compute expected tokens, tool calls, and estimated cost per task from the smoke suite, and fail the PR when cost per resolved task or p95 latency crosses a configured ceiling.
 
@@ -456,6 +485,8 @@ Continuous integration and continuous deployment answer different questions. CI 
 | **CI: unit tests for known unknowns** | Guards against regressions on already-identified failure modes | Golden dataset inputs with automated and LLM-judge evaluators, all required to pass a deploy gate | Before every prompt edit, model swap, or tool change | After a prompt edit, CI confirms the "Location Ambiguity" bug fixed last month has not returned |
 | **CD: online monitoring for unknown unknowns** | Tracks live traffic behavior and surfaces new failure modes | Sampled production traces evaluated asynchronously after completion, plus alerts and dashboards | Continuously after deployment | A new neighborhood-targeting feature makes the model confuse "West Berkeley" with "Berkeley West"; monitoring catches the spike early |
 
+*Table 5: Production CI and CD for LLM agents.*
+
 Run golden-dataset checks and LLM-judge evaluations in parallel on each proposed change and require both to pass the deploy gate. Production monitors then feed newly discovered failures back into the golden set, closing the continuous improvement flywheel.
 
 #### Golden dataset sizing and the data leakage trap
@@ -502,6 +533,8 @@ Evaluators mostly run asynchronously after the fact. **Guardrails** run synchron
 | Implementation | Deterministic fast checks and lightweight classifiers: regex, JSON schema validation, blocklists, length checks, parsers such as `sqlparse` or `ast.parse` | Code-based evaluators plus calibrated LLM-as-judge calls |
 | When a check fires | Reject output and return a safe fallback, retry the LLM call, or fall back to a simpler model or logic path | Log, alert, route to a human review queue, and update the golden dataset |
 
+*Table 6: Guardrails versus evals: two architectural layers.*
+
 Guardrails must be fast and have a very low false-positive rate, which rules out slow LLM-as-judge calls for most guardrails because two or three seconds per output adds latency users feel. Guardrails cover two layers: inter-step checks on tool arguments and intermediate context, and output checks on the final response. Set nonnegotiable thresholds for safety and correctness first, then tune quality preferences such as tone or conciseness. Test new guardrails against a sample of passing production traces and keep the false-positive rate below 1% before deploying.
 
 > [!warning] Technical rigor note
@@ -538,6 +571,8 @@ Automated evaluations run programmatically against an agent without real users. 
 | **User feedback** | Collect explicit signals like thumbs-down or bug reports | Surfaces unanticipated problems, includes real examples, often correlates with product goals | Sparse and self-selected, skews toward severe issues, users rarely explain why, not automated, negative user impact if relied on alone | Ongoing post-launch | Silent failures nobody reports, moderate frustration, issues users do not recognize or bother to report |
 | **Manual transcript review** | Humans read agent conversations | Builds intuition for failure modes, catches subtle quality issues automated checks miss, calibrates what good looks like | Time-intensive, does not scale, inconsistent coverage, reviewer fatigue, qualitative rather than quantitative | Ongoing, sample transcripts weekly and dig deeper as needed | Patterns in unsampled slices, rare failures, slow feedback when coverage is thin |
 | **Systematic human studies** | Structured grading of outputs by trained raters | Gold-standard quality judgments, handles subjective or ambiguous tasks, calibrates model-based graders | Expensive and slow, hard to run frequently, inter-rater disagreement needs reconciliation, complex domains need expert raters | Periodic calibration and high-stakes subjective evaluation | Drift between studies, issues emerging between snapshots, coverage too narrow for every change |
+
+*Table 7: Swiss Cheese Model of agent quality.*
 
 These methods map to different stages. Automated evals are the first line of defense pre-launch and in CI/CD, while production monitoring detects distribution drift and unanticipated real-world failures after launch. A/B testing validates significant changes once traffic is sufficient. User feedback and transcript review are ongoing practices that fill gaps. Reserve systematic human studies for calibrating LLM graders or evaluating subjective outputs where human consensus is the reference standard.
 
@@ -629,6 +664,8 @@ flowchart TB
     end
 ```
 
+*Figure 3: The Swiss Cheese production defense with six independent quality layers, where a defect must slip through every layer's holes to reach the user [1].*
+
 ## 3. Cross-domain connections
 
 - [[DevOps/GitHub_Actions/01_Workflows_Runners_And_Reusable_Pipelines|GitHub Actions workflows and reusable pipelines]] — the PR regression gate, artifact uploads, and threshold enforcement map directly onto workflow jobs and reusable pipelines.
@@ -669,6 +706,8 @@ flowchart TB
 | Coverage suite passes but model quality looks unchanged | Saturated suite | Graduate solved tasks to regression; add harder multi-step tasks |
 | Valid outputs frequently blocked | Over-aggressive synchronous guardrail | Move judge to async sampling; keep inline checks deterministic with `<1%` false-positive target |
 
+*Table 8: 4. Common traps and troubleshooting.*
+
 ## 5. Expert judgment (when to use and when not to)
 
 Start with a simple script or one framework that fits the stack, build a 20–50 task suite, and spend engineering effort on task clarity, grader calibration, and transcript review rather than framework comparison. Choose tool-execution fidelity by lifecycle stage: mocks for fast PR checks, recorded fixtures for realistic offline integration, containerized services for stateful outcomes, and live staging only for release-candidate exploration with strict budgets. Treat model upgrades as code changes; pin snapshots, prune legacy prompt workarounds, and keep a version lifecycle policy.
@@ -682,6 +721,8 @@ Start with a simple script or one framework that fits the stack, build a 20–50
 | Online validation | Shadow first, then canary ramp with automatic rollback | Canary without rollback criteria or shadow when write side effects exist |
 | Guardrail vs eval | Synchronous deterministic checks inline; async judges sampled | LLM judge blocking every user reply |
 | Framework choice | One framework or a tracing platform + test runner | Spending weeks comparing tools before running a task |
+
+*Table 9: 5. Expert judgment (when to use and when not to).*
 
 Anti-patterns: optimizing framework features instead of task quality; storing scores without transcripts or manifests; treating a green CI run as proof of production quality; assuming a model upgrade is a drop-in improvement; relying on user complaints or a single automated score as the only quality layer.
 
@@ -698,35 +739,45 @@ Anti-patterns: optimizing framework features instead of task quality; storing sc
 
 **Question 1:** Your eval scaffold uses a shorter system prompt and a simplified tool schema and reports 85% pass@1 while production users report frequent tool-argument errors. What is the likely root cause, and what do you verify first?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Production parity drift: the evaluation scaffold differs from the production harness, so the score measures a different system. Verify the exact system prompt version, tool registry and schema hashes, compaction policy, model parameters, middleware, and runtime image; then rerun the suite through the production agent harness with only external side effects swapped for mocks.
 >
 > **Why:** Evaluating a simplified scaffold hides failures caused by real tool schemas and prompt constraints, which makes offline scores poor predictors of production behavior.
 
 **Question 2:** A coding eval reuses one workspace directory across all trials, and an agent starts reading commits from previous trials. Identify the leak and list three harness changes that eliminate it.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** The leak is inherited git history, reflogs, untracked files, and stashes from earlier trials. Eliminate it by giving each trial an ephemeral container, exporting only the initial working tree with a fresh single-commit repository (or no prior history), and destroying the workspace after each trial; also clear caches, shell history, credentials, and shared mounts.
 >
 > **Why:** Shared state both inflates performance through answer leakage and creates correlated failures that break the independence assumptions behind pass rates and `pass^k`.
 
 **Question 3:** Choose a tool execution approach for each case: (a) a fast PR gate checking prompt routing; (b) a nightly integration test verifying a refund row was written to PostgreSQL; (c) a release-candidate evaluation against a live staging API.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** (a) Deterministic in-memory mocks. (b) Containerized mock services with a seeded PostgreSQL instance and state-check graders. (c) Live staging sandbox with pinned credentials, egress allowlists, budgets, and explicit cost and latency tracking.
 >
 > **Why:** Match fidelity to the decision being made and the lifecycle stage; higher fidelity costs more and is less deterministic, so reserve it for decisions that need it.
 
 **Question 4:** A customer intent classifier loses about 10 percentage points on the exact same prompt after a model upgrade, and a floating model alias later breaks function calling. What caused each, and what lifecycle policy prevents recurrence?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** The classifier is a model-behavior change on the same prompt, fixed by rewriting prompt wording, adding one worked example, and leading with an importance sentence — caught only when tested against customer data. The alias swap silently changed function-call behavior because floating aliases can update without notice. Prevent recurrence by pinning exact model snapshots for agents and judges, treating every model upgrade as a CI-gated code change, pruning legacy prompt workarounds when models improve, rerunning error analysis on new-model outputs, and enforcing a maximum model version age.
 >
 > **Why:** Provider updates change behavior without warning; pinned snapshots and CI-gated upgrades convert an invisible production risk into a testable release decision.
 
 **Question 5:** You need both a safeguard that blocks PII in real time and a monitor that tracks tone quality across production traffic. Which is a guardrail, which is an eval, and what latency and false-positive requirements apply?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** PII blocking is a guardrail: it runs synchronously in the critical path before the user sees output, must execute in milliseconds, and must keep a false-positive rate below 1% so valid outputs are not blocked. Use deterministic fast checks such as regex or schema validation, with fallback, retry, or simpler-path responses when it fires. Tone tracking is an eval: it runs asynchronously on sampled production traffic, can afford slower calibrated LLM judges, and feeds alerts and diagnosis.
 >
 > **Why:** Guardrails protect users in real time and cannot absorb the latency or false-positive behavior of slow LLM judges, while evals diagnose quality after the response without blocking users.
+
+## References
+
+[1] **Shreya Shankar and Hamel Husain (2026).** *Evals for AI Engineers: Improving Applications with Foundation Models.* O'Reilly Media. ISBN 979-8-341-66072-4. — Production parity, trial isolation, harness engineering, OTel GenAI conventions, CI/CD gating tiers, golden-dataset leakage, guardrails vs evals, and the Swiss Cheese model.
+
+[2] **Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024).** *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Aligns evaluation criteria and graders with human judgment before automating them in an evaluation pipeline.
+
+[3] **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Evaluation-driven development, production failure drift, judge drift, and tiered evaluation thresholds.
+
+[4] **Shunyu Yao, Noah Shinn, Pedram Razavi et al. (2024).** *$\tau$-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains.* arXiv:2406.12045. https://arxiv.org/abs/2406.12045 — Demonstrates repeated-trial reliability (`pass^k`) and isolated tool environments needed for trustworthy harnesses.

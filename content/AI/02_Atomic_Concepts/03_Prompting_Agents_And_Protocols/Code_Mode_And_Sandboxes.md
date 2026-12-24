@@ -4,6 +4,7 @@ domain: AI
 level: advanced
 status: consolidated
 sources:
+  - "Maarten Grootendorst & Jay Alammar, An Illustrated Guide to AI Agents (O'Reilly, 2025/2026 Early Release), Ch. 5 Tooling"
   - "Cloudflare — Code Mode: the better way to use MCP (2025-09-26)"
   - "Cloudflare — Code Mode: give agents an entire API in 1,000 tokens (2026-02-20)"
   - "Cloudflare — Scaling MCP adoption: reference architecture (2026-04-14)"
@@ -26,12 +27,15 @@ tags:
   - tool-use
   - security
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Code Mode and Sandboxes
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#03 — Prompting, agents, and protocols|03 — Prompting, agents, and protocols]]
+
+> [!abstract] Abstract
+> Code Mode is a tool-use pattern where the model writes a small program against typed tools, a sandbox executes it, and only the final result returns to the model, instead of emitting one tool call per step and reading every intermediate result back into context [1][2]. The mechanism removes two independent token costs: schema tokens from loading thousands of tool definitions, and intermediate-result tokens from round-tripping every API response through the model; on the Cloudflare API, two core tools (~1,100 tokens) replace 2,594 schemas (~1.17M tokens), a ~99.9% reduction, while loops, pagination, filtering, and aggregation stay inside the sandbox [2]. Code-as-action agents are supported by evidence that executable code actions outperform JSON tool calls for complex multi-step tasks [3], and the approach echoes the broader tool-use loop in which the model selects and invokes external capabilities through formatted calls [4][5]. Security does not come from the code itself but from construction: fresh isolates with no filesystem, environment variables, or direct egress, authenticated bindings outside the sandbox, and request-bound approvals in the durable runtime. This concept preserves the full comparison matrices, token math, worker isolation model, durable replay semantics, and the Rust tool-call firewall pattern, enriched with Grootendorst and Alammar's tooling framing [6].
 
 **In one sentence:** Code Mode is a tool-use pattern where the model writes a small program against typed tools, a sandbox executes it, and only the final result returns to the model — instead of emitting one tool call per step and reading every intermediate result back into its context.
 
@@ -43,11 +47,25 @@ Before exploring the mechanics, understand the problem in plain terms. Every too
 
 Even after the schemas fit, direct tool use forces a chatty loop: the model calls tool A, reads the raw result, calls tool B, reads another raw result, and repeats. Every arrow back into the model costs input tokens and latency, and the model must remember data it may not need while copying the relevant fragment into the next call. With three dependent calls the model is effectively acting as a scheduler and a data pipeline.
 
-**Code Mode flips both costs.** Think of a direct tool user reading an API manual page by page over a walkie-talkie; a Code Mode user writes a short script that loops, filters, and paginates inside a workshop, then phones back only the final summary. LLMs have also seen enormous amounts of real code but only contrived, synthetic "tool call" formats, so writing a TypeScript/JavaScript function can be more reliable than choosing among hundreds of synthetic tool schemas — a strong argument, not a universal law.
+**Code Mode flips both costs.** Think of a direct tool user reading an API manual page by page over a walkie-talkie; a Code Mode user writes a short script that loops, filters, and paginates inside a workshop, then phones back only the final summary. LLMs have also seen enormous amounts of real code but only contrived, synthetic "tool call" formats, so writing a TypeScript/JavaScript function can be more reliable than choosing among hundreds of synthetic tool schemas — a strong argument, not a universal law [3].
 
 ***The layer distinction is the mental anchor:*** **MCP gives the agent a standardized capability graph; Code Mode gives it a programming language to traverse that graph.** MCP is the USB-C port; Code Mode is writing a script that uses the device. USB-C does not care whether you send one command or a thousand.
 
 Code Mode is also not a foundation model, not a general-purpose code interpreter or notebook, not a replacement for APIs, MCP, or authorization, and not automatically cheaper for every task — a single simple call can be cheaper with direct tool use. The pattern is portable; the Cloudflare-specific parts are the Worker Loader sandbox, the `@cloudflare/codemode` SDK/runtime, and the hosted Cloudflare API server.
+
+Grootendorst and Alammar describe tool use as the model emitting a formatted invocation and integrating its observation [6]. Code Mode changes *how many* invocations happen inside one model turn: instead of one schema per capability and one observation per call, the model writes one program against a small typed surface and receives one observation (the returned value).
+
+> [!note] Formal definition — tool-selection versus program-orchestration cost
+> For an API with $M$ operations and a task requiring $k$ dependent calls, the direct tool-use context cost over the task is approximately
+> $$C_{\text{direct}} = \sum_{i=1}^{M} s_i + \sum_{j=1}^{k} \bigl(c_{\text{call}}(j) + r_j\bigr)$$
+> whereas Code Mode exposes a fixed surface of $m \ll M$ tools with schema cost $S_{\text{code}}$ and returns only a final result $r_{\text{final}}$:
+> $$C_{\text{code}} = S_{\text{code}} + c_{\text{prog}} + r_{\text{final}}$$
+> Symbol legend: $M$ total operations or tools; $s_i$ schema tokens for operation $i$; $k$ number of dependent calls; $c_{\text{call}}(j)$ tokens for the model's $j$-th tool-call message; $r_j$ raw result tokens of call $j$; $m$ core tools exposed by Code Mode (e.g., `search`, `execute`); $S_{\text{code}}$ their schema tokens; $c_{\text{prog}}$ tokens of generated program; $r_{\text{final}}$ tokens of the returned summary.
+
+Both cost terms in the equations above — the schema term and the per-call result term — motivate the mechanics detailed next.
+
+> [!info] New to Code Mode?
+> Imagine asking a research assistant to check exchange rates for 50 countries. A **direct tool user** phones the bank 50 times, reads each answer aloud into a shared notebook, and pays for every reading. A **Code Mode user** writes a five-line script that calls the bank 50 times inside a back office and hands you one summary table. Same bank, same authority, same rules — just far fewer phone calls and far less notebook.
 
 ## 2. Internal mechanics (deep dive)
 
@@ -61,6 +79,8 @@ Cloudflare's own API is the extreme example. Every row below is taken from Cloud
 | Native MCP, full schemas | 2,594 | ~1,170,523 | ~585% |
 | Native MCP, minimal schemas | 2,594 | ~244,047 | ~122% |
 | **Code Mode** | **2 core tools (+ helpers)** | **~1,100** | **~0.5%** |
+
+*Table 1: Published context-window token comparison on the Cloudflare API. Code Mode cuts input schema tokens by roughly 99.9%, from ~1.17M tokens to ~1,100.*
 
 That is roughly a **99.9% reduction** in input tokens for the Cloudflare API. The exact numbers depend on the tokenizer and the schemas, but the shape of the problem is real: a large API cannot be exposed as one tool per endpoint.
 
@@ -105,6 +125,8 @@ flowchart TB
     end
 ```
 
+*Figure 1: Code Mode layered over MCP. The model chooses a tool-use pattern (direct call or generated program); the MCP client/server handles protocol and capability boundaries while the sandbox executes the program.*
+
 The layers are independent: MCP with direct tool calls (the common case today), Code Mode over MCP (Cloudflare's hosted server, Agents SDK), Code Mode without MCP (wrap OpenAPI or native SDK tools directly), and MCP without Code Mode (classic `tools/list` + `tools/call`).
 
 ### Two deployment shapes
@@ -120,6 +142,8 @@ Code Mode can run on either side of the MCP connection:
 | Discovery | SDK converts MCP schemas to TypeScript; can search/describe | Server keeps the OpenAPI spec; model searches it with code |
 | Best for | Your own agent, wrapping existing MCP servers | A public or shared MCP server, large APIs, zero client changes |
 | Examples | Cloudflare Agents SDK, Goose, Anthropic programmatic tool calling | Cloudflare API MCP server, MCP server portals |
+
+*Table 2: Client-side versus server-side Code Mode across sandbox location, visible tool surface, client requirements, discovery, and fit.*
 
 Cloudflare documents two **server-side patterns**:
 
@@ -232,6 +256,8 @@ sequenceDiagram
     L-->>U: summary
 ```
 
+*Figure 2: Server-side Code Mode sequence for a DNS audit. Generated code executes in a fresh isolate against either the sandboxed OpenAPI spec (`search`) or an authenticated request binding (`execute`); only the compact final value returns to the model.*
+
 What stays the same: the client still speaks **MCP** (`tools/call`), the server still enforces **authorization**, and the API still receives normal HTTP requests. Code Mode changes the *inside* of the tool call, not the protocol around it.
 
 **Real walkthrough — "protect my origin from DDoS":** (1) `search` over `spec.paths` narrows 2,500+ endpoints to about ten WAF and ruleset endpoints for a zone; (2) the model inspects the `phase` enum in the ruleset response schema and learns it needs `ddos_l7` and `http_request_firewall_managed`; (3) `execute` lists existing rulesets and shows the managed DDoS and WAF rulesets are already there; (4) it chains a GET for the DDoS entrypoint and a GET for the WAF entrypoint in one execution. The whole operation took **four tool calls**, and the full OpenAPI spec never entered the model's context.
@@ -314,6 +340,8 @@ The current `@cloudflare/codemode` package goes beyond a one-shot sandbox by add
 | **Executor** | Runs one block of generated code in an isolate. Stores no state. `DynamicWorkerExecutor` creates a fresh Worker per pass. |
 | **Connectors** | Bridge host-side services into the sandbox. A connector named `github` becomes a `github` global; an MCP connector wraps MCP tools; an OpenAPI connector wraps an API; custom connectors are possible. |
 | **Runtime** | Records executions, connector calls, approvals, and snippets in SQLite-backed Durable Object storage. Controls replay, rollback, and reuse. |
+
+*Table 3: Components of the Code Mode durable runtime — executor, connectors, and SQLite-backed runtime.*
 
 A typical setup:
 
@@ -402,6 +430,8 @@ MCP is an open protocol for connecting AI apps to tools, resources, and prompts;
 | **Main weakness** | Context bloat; chatty multi-step work; tool-selection errors. | Code-generation errors; sandbox/runtime complexity; less mature; harder to reason about for simple tasks. |
 | **Relationship** | The plumbing. | A programming model on top of the plumbing. |
 
+*Table 4: Full MCP-versus-Code-Mode comparison across layer, emitted artifact, discovery, context cost, control flow, security, audit, maturity, and best fit.*
+
 ### What each layer owns
 
 | Concern | MCP owns it? | Code Mode owns it? |
@@ -416,6 +446,8 @@ MCP is an open protocol for connecting AI apps to tools, resources, and prompts;
 | Sandboxing generated code | ❌ | ✅ |
 | Approvals for side effects | ❌ | ✅ (durable runtime) |
 | Human consent UI | Host's job | Host's job, with runtime hooks |
+
+*Table 5: Responsibility split between MCP and Code Mode. They operate at different layers and compose rather than compete.*
 
 This table is the cleanest way to avoid the "which one wins?" framing. They are not in the same competition.
 
@@ -435,6 +467,8 @@ This table is the cleanest way to avoid the "which one wins?" framing. They are 
 | Portal with 4 MCP servers | 52 tools, ~9,400 tokens | 2 tools, ~600 tokens (~94% less) |
 | Weather lookup (1 tool, 1 call) | 1 small schema, one call | Code generation + sandbox overhead; direct likely wins |
 | 20-page API report | 20 round trips; model sees every page | One program; model sees the final table |
+
+*Table 6: Cost examples comparing direct MCP and Code Mode. Code Mode wins as catalog size or task length grows; direct MCP wins for tiny tasks.*
 
 The lesson is not "Code Mode is always cheaper": Code Mode wins when the catalog is large or the workflow is multi-step; direct MCP wins when the task is small and the tool set is simple.
 
@@ -477,6 +511,8 @@ Code Mode changes the threat model; it does not eliminate it.
 | Prompt injection in a tool result steers the code | Treat tool output as untrusted; keep high-impact actions behind approval; log and review executions; bound result sizes. |
 | A broad query floods the context | Cap tool results (the hosted server uses ~6,000 tokens by default); filter/aggregate inside the sandbox. |
 | A saved snippet becomes a supply-chain risk | Review before saving; snippets are application-approved, not model-approved; re-check connector availability. |
+
+*Table 7: Code Mode threat model and controls.*
 
 The important nuance: **Code Mode reduces the blast radius of a bad model output, but it does not make the model trustworthy.** The generated program can still call every tool you exposed, in any order, with any arguments those tools accept. Authorization and approval are still the real controls. Also remember that **results still go to the model**: Code Mode keeps intermediate data in the sandbox, but the final value you return can contain sensitive data, so truncation, DLP, and result shaping matter.
 
@@ -552,6 +588,8 @@ Discovery keeps the catalog out of context, and the durable runtime handles the 
 | Prompt injection in tool output triggers a destructive call | Treating retrieved content as trusted instruction | Keep high-impact actions behind approval, log and review executions, bound result sizes, treat tool output as untrusted |
 | OAuth token grants more than the task needs | Broad authorization scope | Downscope at authorization; request only task permissions; keep credentials outside the sandbox |
 
+*Table 8: Code Mode operational failure modes and fixes.*
+
 Bad versus good:
 
 - **Bad:** "Let the model call a shell with an API key in an env var and hope the prompt is safe." **Good:** "Give it a fresh isolate with no filesystem, no env vars, no direct egress, and explicit authenticated bindings plus approvals for writes."
@@ -570,52 +608,87 @@ Bad versus good:
 | **Complexity** | Low | Medium | High (SQLite-backed runtime, replay semantics) |
 | **Best for** | Simple tasks, small tool sets, interoperability | Read-only or single-shot workflows over large APIs | Side-effecting workflows needing approvals and recovery |
 
+*Table 9: Direct MCP versus one-shot Code Mode versus durable Code Mode across catalog size, workflow, cost, latency, security, complexity, and fit.*
+
 Anti-patterns to avoid: forcing Code Mode for a single "send this message" action; disabling result truncation without bounding the query; saving model-generated snippets without application review; treating rollback as transactional isolation; relying on a sandbox alone for authorization instead of scoping tokens and gating writes.
 
-## 6. Sources and evolution
+## 6. Key takeaways
 
-- **Cloudflare blog — "Code Mode: the better way to use MCP" (2025-09-26):** original client-side design, TypeScript conversion, Dynamic Worker sandbox, code-as-the-plan intuition.
-- **Cloudflare blog — "Code Mode: give agents an entire API in 1,000 tokens" (2026-02-20):** server-side Cloudflare API MCP server, `search`/`execute`, the exact token math table, truncation behavior.
-- **Cloudflare blog — "Scaling MCP adoption" (2026-04-14):** MCP server portals, 52 tools/~9,400 tokens to 2 tools/~600 tokens (94% reduction).
-- **Cloudflare Agents docs — Code Mode, How it works, MCP integration, MCP server patterns:** `@cloudflare/codemode` SDK, connectors, durable runtime, approvals, replay, rollback, snippets, retention limits, threat table.
-- **Anthropic Engineering — "Code execution with MCP":** independent exploration of models writing code against tools.
-- **Cloudflare comparison note ("Code Mode vs MCP"):** 19-row comparison matrix, layer ownership table, composition patterns, cost table, decision flowchart, rules of thumb, misconceptions, hybrid architecture.
-- **AI Engineering from Scratch, Phase 19 — Tool Call Firewall (Rust):** envelope validation, deny-by-default RBAC and lexical paths, canonical containment, request- and payload-bound single-use approvals, bounded audit rows.
-- **See also:** [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/MCP_Protocol_And_OAuth21|MCP Protocol and OAuth 2.1]] for the transport, auth, and spec-era baseline; [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering|Prompt Caching and Context Engineering]] for the schema-tax problem in smaller catalogs.
+- Code Mode cuts two costs: tool-schema tokens (thousands of schemas → a small typed surface) and intermediate-result tokens (raw data stays in the sandbox).
+- On the Cloudflare API, two tools (~1,100 tokens) replace 2,594 schemas (~1.17M tokens), ~99.9% less; portals show ~94% reductions.
+- MCP and Code Mode are different layers: protocol/connection/authorization versus orchestration/execution/context management; they compose in either direction.
+- Server-side Code Mode works with any MCP client; client-side Code Mode wraps existing MCP tools in a generated TypeScript API.
+- Isolation is by construction: fresh V8 isolates with no filesystem, no env vars, no direct egress, and allowlisted authenticated bindings.
+- The durable runtime adds approvals (`requiresApproval`), deterministic replay (`codemode.step()`), compensation rollback, snippets, and bounded execution retention.
+- Approvals must bind the full typed request and payload, be single-use, and validate at dispatch time by canonicalizing paths to stop symlink escapes.
+- Code Mode reduces blast radius but does not make the model trustworthy; token scoping, approvals, result shaping, and audit remain essential [1][2][3].
 
 ## Active recall
 
-**Question 1:** Why is Code Mode described as a different way of *using* MCP rather than a replacement for it?
+### Question 1
 
-> [!info]- Solution
+Why is Code Mode described as a different way of *using* MCP rather than a replacement for it?
+
+> [!success]- Show solution
 > **Answer:** Server-side Code Mode *is* an MCP server exposing `search` and `execute`; client-side Code Mode *consumes* MCP servers and wraps their tools. MCP remains the connection, discovery, transport, and authorization layer; Code Mode changes what the model emits and where intermediate data lives.
 >
 > **Why:** The two operate at different layers — protocol versus tool-use pattern — so they compose in either direction and can also be used independently (Code Mode over native SDKs, MCP with direct tool calls).
 
-**Question 2:** In client-side Code Mode, why can the model not leak the MCP server's API key, and what capability boundary replaces network filtering?
+### Question 2
 
-> [!info]- Solution
+In client-side Code Mode, why can the model not leak the MCP server's API key, and what capability boundary replaces network filtering?
+
+> [!success]- Show solution
 > **Answer:** The Dynamic Worker has no filesystem, no environment variables, and no direct `fetch`/`connect` internet access. Its only path out is the generated TypeScript API, which is backed by RPC to the agent loop where credentials live. The boundary is the explicit set of bindings you expose.
 >
 > **Why:** Isolation is by construction rather than by prompt or network filtering; the generated code cannot use a token it never had, and it can call only the exposed tools and nothing else.
 
-**Question 3:** What happens during the durable runtime's approval flow, and why does the second pass return recorded results for already-applied calls?
+### Question 3
 
-> [!info]- Solution
+What happens during the durable runtime's approval flow, and why does the second pass return recorded results for already-applied calls?
+
+> [!success]- Show solution
 > **Answer:** The runtime records the pending action, aborts the sandbox pass, shows the method and arguments to the user, and after approval starts a new pass with the same source code and execution ID. Completed connector calls are matched to their recorded results instead of executing again; the approved call executes and the program continues.
 >
 > **Why:** Replay relies on deterministic ordering of connector calls and `codemode.step()` entries. Returning recorded results prevents duplicate side effects while keeping the generated code linear without manual pause/resume logic.
 
-**Question 4:** A user's firewall allows `reader` to read `notes.md`. An attacker replaces `notes.md` with a symlink to `/etc/passwd`. Which layer stops the read and which layer misses it?
+### Question 4
 
-> [!info]- Solution
+A user's firewall allows `reader` to read `notes.md`. An attacker replaces `notes.md` with a symlink to `/etc/passwd`. Which layer stops the read and which layer misses it?
+
+> [!success]- Show solution
 > **Answer:** The lexical `decide` layer misses it because `notes.md` is a normal relative path with no `..` or backslash. The `dispatch` layer stops it by canonicalizing the workspace root and the joined target, then requiring `target.starts_with(&base)` and `target.is_file()`.
 >
 > **Why:** `decide` answers a policy question about the proposed operation's text; `dispatch` answers the enforcement question against the actual filesystem, where symlinks can resolve outside the allowlisted root.
 
-**Question 5:** When should you choose direct MCP over Code Mode, and when does the durable runtime become necessary?
+### Question 5
 
-> [!info]- Solution
+When should you choose direct MCP over Code Mode, and when does the durable runtime become necessary?
+
+> [!success]- Show solution
 > **Answer:** Choose direct MCP for simple tasks with a small tool set (roughly fewer than 20 tools, one or two calls), maximum per-call transparency, or a single sensitive action where a discrete confirmation is clearer. The durable runtime matters when there are side effects requiring approval, plus replay, rollback, and audit across pauses.
 >
 > **Why:** Code Mode adds code-generation tokens, sandbox startup, and runtime complexity; its advantage grows with catalog size and dependent steps, while writes, payments, deletions, or external messages need request-bound approvals and recovery that a one-shot sandbox does not provide.
+
+### Question 6
+
+A tool returns a 1 MB JSON array and the model's context bloats. Name the two token terms in the direct-versus-Code-Mode cost equations and which one Code Mode addresses by keeping data in the sandbox.
+
+> [!success]- Show solution
+> **Answer:** Schema tokens ($\sum_{i=1}^M s_i$) and per-call result tokens ($\sum_{j=1}^k (c_{\text{call}}(j) + r_j)$). Code Mode reduces the schema term to $S_{\text{code}}$ and keeps intermediate results $r_j$ inside the sandbox, returning only $r_{\text{final}}$; the result-term saving grows with the number of dependent calls $k$.
+>
+> **Why:** Every raw intermediate result in direct tool use is resent to the model, whereas Code Mode runs loops, filters, and aggregation inside the sandbox and returns a compact summary.
+
+## References
+
+[1] Cloudflare blog — *Code Mode: the better way to use MCP* (2025-09-26) and *Code Mode: give agents an entire API in 1,000 tokens* (2026-02-20); Cloudflare Agents docs — Code Mode, how it works, MCP integration, MCP server patterns. — Pattern origin, token math, Dynamic Worker isolation, and durable runtime.
+
+[2] Cloudflare blog — *Scaling MCP adoption: reference architecture* (2026-04-14). — MCP server portals and Code Mode reduction figures (52 tools/~9,400 tokens to 2 tools/~600 tokens).
+
+[3] Xingyao Wang, Yangyi Chen, Lifan Yuan et al. (2024). *Executable Code Actions Elicit Better LLM Agents (CodeAct).* arXiv:2402.01030. https://arxiv.org/abs/2402.01030 — Shows executable code actions and a sandboxed interpreter outperform JSON tool calls for complex multi-step tasks.
+
+[4] Timo Schick, Jane Dwivedi-Yu, Roberto Dessì et al. (2023). *Toolformer: Language Models Can Teach Themselves to Use Tools.* arXiv:2302.04761. https://arxiv.org/abs/2302.04761 — Language models can learn structured external tool calls.
+
+[5] Shishir G. Patil, Tianjun Zhang, Xin Wang et al. (2023). *Gorilla: Large Language Model Connected with Massive APIs.* arXiv:2305.15334. https://arxiv.org/abs/2305.15334 — Large API catalogs and documentation-grounded tool calling.
+
+[6] Maarten Grootendorst & Jay Alammar (2025/2026 Early Release). *An Illustrated Guide to AI Agents.* O'Reilly Media. ISBN 979-8-341-66269-8. — Primary book: Ch. 5 Tooling, used for the tool-use loop and invocation framing.

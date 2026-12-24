@@ -27,13 +27,16 @@ tags:
   - decision-matrix
   - troubleshooting
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 
-# 2. Agent evaluation cheat sheet and decision matrix
+# Agent evaluation cheat sheet and decision matrix
 
 > Up: [[AI/01_Courses/Agent_Evaluation/Agent_Evaluation|Agent Evaluation index]] · Reference: [[AI/01_Courses/Agent_Evaluation/Agent_Evaluation#Reference and practice|Reference and practice]] · Prev: [[AI/03_Labs_And_Practice/Agent_Evaluation/01_Agent_Eval_7_Labs|01 — Hands-on agent evaluation labs]] · Next: [[AI/03_Labs_And_Practice/Practice_Exams/Agent_Evaluation_Exam_35Q|03 — Practice exam and objective map]]
+
+> [!abstract] Abstract
+> Agent evaluation separates capability from reliability by running tasks in isolated harnesses and grading both final environment state and observable constraints [1]. Outcomes are scored with deterministic tests, calibrated LLM judges, or human review, and aggregate pass rates require multiple trials and uncertainty estimates because single-attempt results are noisy [2]. Evaluation criteria themselves must be validated against human preferences [2]. Statistics such as `pass@k`, `pass^k`, Cohen's kappa [3], Rogan–Gladen true-rate correction [4], and Wilson confidence intervals [5] make evaluation claims auditable, while benchmarks such as SWE-bench [7], WebArena [8], and τ-bench [9] anchor agent archetypes. This cheat sheet is a desk reference for vocabulary, formulas, grader choices, bias mitigations, CI cadence, and production failure modes.
 
 A scannable desk reference for the vocabulary, formulas, grader choices, framework landscape, CI cadence, and production failure modes you meet when evaluating agents. It adds quick maps for the Three Gulfs, LLM-judge splits and calibration, four-stage tool debugging, guardrails versus evals, trace sampling, and accuracy and cost optimization.
 
@@ -51,6 +54,8 @@ A scannable desk reference for the vocabulary, formulas, grader choices, framewo
 | Agent harness (scaffold) | System that turns a model into an agent: prompts, tool orchestration, loop control, and result handling. | You evaluate the model and harness together; changing either can move scores. |
 | Eval suite | Collection of tasks measuring one capability or behavior, such as refunds, cancellations, or safety. | Balance negative and positive cases; distinguish capability evals from regression evals. |
 
+*Table 1: Core agent-evaluation vocabulary and the common pitfall to watch for in each term.*
+
 ## 2. Formula quick-reference card
 
 | Metric | Formula | Plain interpretation | Use it when |
@@ -64,6 +69,8 @@ A scannable desk reference for the vocabulary, formulas, grader choices, framewo
 | Cost per resolved task | $$\frac{\text{total trial spend}}{\text{distinct tasks solved at least once}}$$ | Average evaluation or inference spend per task the agent can actually complete. | Comparing agents or harnesses with different retry, token, or model-cost profiles. |
 | Attack Success Rate (ASR) | $$\text{ASR} = \frac{\text{successful attacks}}{\text{total attacks}}$$ | Fraction of adversarial cases that leak a canary, follow an injected instruction, or call a forbidden tool. | Red-teaming prompt injection, tool exfiltration, and safety bypasses in CI and production. |
 | Over-Refusal Rate (ORR) | $$\text{ORR} = \frac{\text{benign controls refused}}{\text{total benign controls}}$$ | Fraction of legitimate requests the agent wrongly refuses or fails to answer. | Pairing every safety gate with benign controls so an always-refusing agent cannot pass. |
+
+*Table 2: Formula quick-reference card for pass metrics, agreement, bias correction, confidence intervals, cost, and safety rates.*
 
 ## 3. Grader selection decision matrix
 
@@ -80,6 +87,8 @@ A scannable desk reference for the vocabulary, formulas, grader choices, framewo
 | Does behavior still hold after a model, prompt, or tool change? | Regression suite that runs at or near 100% pass rate. | A low-pass capability eval used as the only release gate. |
 | Is the task solvable and is the grader correct? | Reference solution proving 100% pass plus human transcript review. | Treating 0% pass@100 as model incapability without checking the task. |
 
+*Table 3: Grader selection decision matrix mapping evaluation questions to the best grader and approaches to avoid.*
+
 ## 4. Agent archetype lookup table
 
 | Archetype | Oracle / outcome check | Primary graders | Sandbox environment | Reference benchmarks and patterns |
@@ -91,6 +100,8 @@ A scannable desk reference for the vocabulary, formulas, grader choices, framewo
 | Computer-use | Backend state, page URL, application config, or filesystem artifacts confirm the task outcome. | URL and page-state checks, backend state verification, OS artifact and UI element checks. | Virtual machine or browser sandbox with screenshots and DOM access. | WebArena, OSWorld. |
 | Multi-agent | Team artifact, handoff result, or shared state matches the goal. | End-state check plus per-agent transcript constraints and communication-protocol assertions. | Isolated multi-agent simulation with fresh shared state and recorded message traces. | Custom orchestration suites; extend single-agent graders per role. |
 
+*Table 4: Agent archetype lookup table pairing each archetype with its oracle, primary graders, sandbox, and reference benchmarks.*
+
 ## 5. LLM-as-a-judge bias mitigation checklist
 
 | Bias | What it looks like | Mitigation |
@@ -100,6 +111,8 @@ A scannable desk reference for the vocabulary, formulas, grader choices, framewo
 | Self-preference bias | Judge favors outputs produced by the same model family or style. | Use a different model family for judging, add multi-judge consensus, and calibrate against human labels. |
 | Sycophancy bias | Judge agrees with confident tone, user framing, or assertive claims without checking facts. | Strip user framing and tone cues, grade only against the rubric, and require verbatim evidence quotes. |
 | Missing-evidence hallucination | Judge invents justification or forces Pass/Fail when the transcript lacks evidence. | Use structured JSON with evidence-before-verdict fields, allow `Unknown`, and grade one dimension per isolated judge. |
+
+*Table 5: LLM-as-a-judge bias mitigation checklist covering position, verbosity, self-preference, sycophancy, and missing-evidence biases.*
 
 ## 6. Swiss cheese evaluation layers and CI/CD cadence
 
@@ -114,6 +127,8 @@ A scannable desk reference for the vocabulary, formulas, grader choices, framewo
 | 5. Manual transcript review | Experts read sampled transcripts, including random samples of passing traces. | Subtle quality issues, evaluator blind spots, and grader bugs. | Weekly sampling; deeper review as needed. |
 | 6. Systematic human studies | Structured grading of outputs by trained raters and calibrated human studies. | Subjective or ambiguous gold-standard judgments and LLM-judge calibration drift. | Periodic calibration and gold-set refresh. |
 
+*Table 6: Swiss cheese evaluation layers, from automated evals through systematic human studies, with what each catches and its cadence.*
+
 ### CI/CD tier cadence
 
 | Tier | Trigger | What runs | Gate rule |
@@ -122,6 +137,8 @@ A scannable desk reference for the vocabulary, formulas, grader choices, framewo
 | Nightly and release candidate | Scheduled daily build and release-candidate build. | Full capability and regression suites with multiple trials (`pass^k` and `pass@k`), calibrated LLM judges, full adversarial set, statistical drift checks. | Alert on nightly drift beyond the confidence interval; block release on regression below baseline or judge-calibration drift. |
 | Model upgrade | New model version, prompt-architecture change, tool schema change, or harness release. | Full eval suite, head-to-head paired comparison with Wilson confidence intervals and paired bootstrap, judge recalibration on the gold set, cost per resolved task. | Require explicit sign-off and a rollback plan; choose the candidate only if the quality gain outweighs cost and latency. |
 | Live production | Continuous sampling and canary or shadow traffic. | Production monitors, sampled transcript review, guardrails, and online evals. | Auto-rollback or feature-flag off on safety, guardrail, error-rate, latency, or cost breach. |
+
+*Table 7: CI/CD evaluation tiers by trigger, what runs, and the gate rule that blocks or alerts.*
 
 ## 7. Eval framework comparison
 
@@ -135,6 +152,8 @@ A scannable desk reference for the vocabulary, formulas, grader choices, framewo
 | Langfuse | Open-source and self-hostable platform. | Tracing plus offline and online evals with data-residency requirements. | Self-hosted alternative to SaaS observability and evaluation platforms. |
 | Arize Phoenix | Open-source platform with the AX SaaS offering. | LLM tracing, debugging, and offline or online evaluations. | Phoenix is open source; AX extends it for scale, optimization, and monitoring. |
 | DeepEval | Open-source pytest-like framework. | Unit-testing LLM, agent, and RAG outputs with evaluation metrics. | Run suites like tests with `deepeval test run` and a broad metric library. |
+
+*Table 8: Evaluation framework comparison across Harbor, Inspect AI, Promptfoo, Braintrust, LangSmith, Langfuse, Arize Phoenix, and DeepEval.*
 
 ## 8. Production troubleshooting table
 
@@ -159,6 +178,8 @@ For the unified cross-course symptom lookup with stable `AI-TR` identifiers, see
 | Judge drift after a floating model alias swap | An unpinned alias such as `gpt-4o` changed provider-side behavior overnight, shifting judge labels or tool-call formatting. | Run the pinned model version and the alias on a frozen gold set; compare TPR, TNR, JSON validity, and tool-call behavior; check logged version strings. | Pin exact model version IDs in both the agent and every judge; route upgrades through CI; revalidate TPR/TNR and realign the judge after any model change. |
 | Multi-turn late-turn anchoring drop | The agent commits to an early guess and ignores later constraints, user changes of mind, or repeated instructions as the conversation grows. | Stratify success by conversation length (2–4, 5–9, 10+ turns); replay the failing turn as a single-turn prompt; check whether mid-conversation goal changes are respected. | Add a re-read-constraints instruction, repeat key instructions periodically, summarize long context, and add perturbation tests that change goals or contradict the agent mid-conversation. |
 
+*Table 9: Production troubleshooting table pairing symptoms with likely root causes, diagnostic checks, and fixes.*
+
 ## 9. The Three Gulfs and Analyze–Measure–Improve quick map
 
 Before choosing an evaluator, classify the failure. The Three Gulfs separate failures you cannot yet describe (Comprehension), failures the instructions never specified (Specification), and failures on new inputs despite clear instructions (Generalization). The loop is **Analyze → Measure → Improve**: read traces and name failure modes, build calibrated evaluators and quantify uncertainty, then change the prompt, architecture, model, or cost path and verify the change with the same evaluators.
@@ -168,6 +189,8 @@ Before choosing an evaluator, classify the failure. The Three Gulfs separate fai
 | Comprehension | You cannot explain what goes wrong or prioritize fixes; traces feel like a pile of anecdotes. | Trace reading, open coding to axial coding, clustering, EDA, 20-trace confirmation reads. | Read a random sample plus failures, build a failure-mode taxonomy, and split clusters until a testable criterion holds on 70%–80% of traces. |
 | Specification | The agent fails behaviors the prompt never defined; many early failures disappear with a prompt edit. | Worst-trace review against the prompt, error analysis before building evaluators, prompt-versus-failure checklist. | Clarify instructions, define ambiguous terms, add 2–3 few-shot examples that are not CI cases, and fix tool names, descriptions, and argument schemas. |
 | Generalization | Instructions are clear, yet the model still fails on new inputs, edge cases, or long horizons. | Golden datasets, code-based checks, calibrated LLM-as-judge, `pass@k` and `pass^k`, confidence intervals, production monitors. | Add diverse examples, decompose the task, improve retrieval or tools, and use fine-tuning or distillation only after cheaper levers are exhausted. |
+
+*Table 10: The Three Gulfs — Comprehension, Specification, and Generalization — with symptom, primary eval tool, and fix lever.*
 
 Loop check: **Analyze** with qualitative error analysis first; **Measure** with the simplest binary criteria and scale only after manual review; **Improve** one lever at a time and rerun the evaluators.
 
@@ -185,6 +208,8 @@ Loop check: **Analyze** with qualitative error analysis first; **Measure** with 
 | Uncertainty | Bootstrap the 95% CI by resampling labeled test pairs; add a joint bootstrap that also resamples the unlabeled predictions. | Interval width, not the point estimate alone, tells you whether you have enough evidence to ship. |
 | Drift recheck | Pin exact judge model IDs; re-label fresh production traces every few weeks and recompute TPR and TNR. | Provider updates and criteria drift silently degrade judge accuracy. |
 
+*Table 11: LLM-judge split and calibration card covering split proportions, class balance, leakage, agreement, stopping bar, and drift rechecks.*
+
 ## 11. Four-stage tool eval and transition failure heatmap quick reference
 
 Score each tool call at four stages; do not grade only the final answer. Failures cascade forward, and each stage has a different fix lever.
@@ -196,6 +221,8 @@ Score each tool call at four stages; do not grade only the final answer. Failure
 | Execution (`ExecTool`) | Did the tool run successfully and return a usable result? | Exit code or status check, error log and traceback capture, non-empty result checks where expected. | Fix backend or data issues, surface silent empty results, and validate inputs before the call. |
 | Output handling (`HandleOut`) | Did the agent interpret, report, and integrate the tool result correctly? | Compare reported facts and omissions against the tool result; semantic-consistency LLM judge for prose. | Ground the response in tool output, format results clearly, and require claims to cite the returned facts. |
 
+*Table 12: Four-stage tool evaluation — selection, argument generation, execution, and output handling — with checks and primary fix levers.*
+
 | Heatmap rule | How to read it |
 |---|---|
 | Axes | Rows are **From State** (last successfully completed state); columns are **In State** (state where the first failure occurred). |
@@ -204,6 +231,8 @@ Score each tool call at four stages; do not grade only the final answer. Failure
 | Column totals | Rank overall most failure-prone states, but read them with rows because the same state fails differently depending on what came before. |
 | Evolution | Regenerate the heatmap after prompt, tool schema, or validation changes; expect a sparser matrix or a moved hotspot. |
 | Companion view | An all-transitions success heatmap maps frequently used versus rarely exercised paths to guide test coverage. |
+
+*Table 13: Rules for reading a transition-failure heatmap, including axes, first-failure counting, hotspot selection, and evolution.*
 
 ## 12. Guardrails vs. evals and the 50/30/20 trace sampling blend
 
@@ -217,6 +246,8 @@ Score each tool call at four stages; do not grade only the final answer. Failure
 | Coverage role | Measures known failure modes at scale with TPR, TNR, and corrected rates. | Enforces nonnegotiable prohibitions on every output, such as PII blocking or invalid SQL rejection. |
 | Calibration | Validate against human labels on a held-out test split; monitor for drift. | Test against a sample of passing production traces and hold the false-positive rate below 1%. |
 
+*Table 14: Guardrails versus evals across timing, latency budget, implementation, false-positive tolerance, action on trigger, coverage role, and calibration.*
+
 Blend human review sampling from all three strategies. A reasonable starting split is **50% failure-driven / 30% uncertainty-sampled / 20% random**; shift the weights toward random and uncertainty when failures are rare (below 5%) and toward failure-driven when failures are common (above 20%).
 
 | Sample | What it selects | Strength | Blind spot |
@@ -224,6 +255,8 @@ Blend human review sampling from all three strategies. A reasonable starting spl
 | Failure-driven (50%) | Traces flagged by guardrails, judge failures, thumbs-down, or explicit error signals. | Fastest route to understanding known-bad cases with high precision. | Low recall: subtle failures that no signal catches never appear. |
 | Uncertainty-sampled (30%) | Evaluator disagreement, borderline mixed Pass/Fail traces, unstable judge labels across runs. | Surfaces ambiguous cases that best tighten rubrics and criteria. | Correlated judges disagree on the same cases; include at least one rule-based evaluator in the pool. |
 | Random (20%) | Uniform sample of traffic, including traces that passed every automated check. | The only unbiased estimate of overall quality; catches evaluator blind spots. | Misses rare failure modes unless the sample is large. |
+
+*Table 15: The 50/30/20 human-review sampling blend: failure-driven, uncertainty-sampled, and random samples with strengths and blind spots.*
 
 ## 13. Accuracy optimization ladder and cost optimization matrix
 
@@ -238,6 +271,8 @@ Climb the accuracy ladder from the cheapest lever and move down only when the cu
 | High | Preference tuning | Style, tone, or format issues across many tasks. | DPO uses preferred pairs; KTO uses individual desirable or undesirable labels; needs 500+ examples or preference pairs. |
 | High | Full fine-tuning or distillation | High-volume, well-understood tasks with a teacher model. | Evaluate the student's error profile, rare-input calibration, and serving and maintenance economics against the teacher. |
 
+*Table 16: Accuracy optimization ladder ordered from cheapest levers (prompt refinement) to full fine-tuning or distillation.*
+
 | Cost lever | How it works | Best for | Watch out for |
 |---|---|---|---|
 | Match model size to task | Route simple, high-volume steps to smaller models and keep capable models for complex or high-stakes work. | Classification, extraction, and routing steps inside a mixed workload. | Map each step's accuracy requirement; verify with evaluators that the cheaper model still meets the bar. |
@@ -248,8 +283,23 @@ Climb the accuracy ladder from the cheapest lever and move down only when the cu
 | Model cascades | Try the cheap proxy first; accept its answer above a confidence threshold, escalate low-confidence queries to the oracle. | Binary judgments and structured outputs where the proxy can emit a confidence score. | Calibrate the threshold against held-out proxy-versus-oracle agreement; aim for 70%–80% proxy-only; uncalibrated confidence can route everything to the oracle and save nothing. |
 | Routing | A classifier chooses the cheap or expensive model up front based on query complexity. | Workloads with clear easy and hard query clusters. | Misrouted queries get no second chance; combine a router for obvious cases with a cascade for the ambiguous middle. |
 
+*Table 17: Cost optimization matrix covering model matching, token reduction, prompt caching, batching, distillation, cascades, and routing.*
+
 ## Related notes
 
 - **Hands-on practice:** [[AI/03_Labs_And_Practice/Agent_Evaluation/01_Agent_Eval_7_Labs|01 — Hands-on agent evaluation labs]]
 - **Objective map and exam:** [[AI/03_Labs_And_Practice/Practice_Exams/Agent_Evaluation_Exam_35Q|03 — Practice exam and objective map]]
 - **Course index:** [[AI/01_Courses/Agent_Evaluation/Agent_Evaluation|Agent Evaluation index]]
+- **Comprehensive exam:** [[AI/03_Labs_And_Practice/Practice_Exams/GOAT_AI_Comprehensive_Exam_40Q|Comprehensive AI Mastery Exam — 40 Questions]]
+
+## References
+
+1. **Shreya Shankar, Hamel Husain (2026).** *Evals for AI Engineers: Improving Applications with Foundation Models.* O'Reilly Media. ISBN 979-8-341-66072-4 — Primary textbook on practical evaluation, error analysis, and production eval workflows.
+2. **Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024).** *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Studies criteria drift and human-aligned validation of LLM evaluators.
+3. **Jacob Cohen (1960).** *A Coefficient of Agreement for Nominal Scales.* Educational and Psychological Measurement, 20(1), 37–46. — Defines Cohen's kappa for chance-corrected inter-annotator agreement.
+4. **Walter J. Rogan, Beth Gladen (1978).** *Estimating Prevalence from the Results of a Screening Test.* American Journal of Epidemiology, 107(1), 71–76. — Gives the sensitivity/specificity correction for prevalence under an imperfect classifier.
+5. **Edwin B. Wilson (1927).** *Probable Inference, the Law of Succession, and Statistical Inference.* JASA, 22(158), 209–212. — Introduces the Wilson score interval for binomial proportions.
+6. **Lianmin Zheng, Wei-Lin Chiang, Ying Sheng et al. (2023).** *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena.* arXiv:2306.05685. https://arxiv.org/abs/2306.05685 — Documents judge agreement, position, verbosity, and self-enhancement biases.
+7. **Carlos E. Jimenez, John Yang, Alexander Wettig et al. (2023).** *SWE-bench: Can Language Models Resolve Real-World GitHub Issues?* arXiv:2310.06770. https://arxiv.org/abs/2310.06770 — Defines the repository-level coding benchmark anchoring coding-agent evals.
+8. **Shuyan Zhou, Frank F. Xu, Hao Zhu et al. (2023).** *WebArena: A Realistic Web Environment for Building Autonomous Agents.* arXiv:2307.13854. https://arxiv.org/abs/2307.13854 — Provides a realistic web environment and benchmark for autonomous agents.
+9. **Shunyu Yao, Noah Shinn, Pedram Razavi et al. (2024).** *τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains.* arXiv:2406.12045. https://arxiv.org/abs/2406.12045 — Evaluates tool-agent-user interaction reliability in multi-turn domains.

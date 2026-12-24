@@ -5,12 +5,11 @@ level: advanced
 status: consolidated
 sources:
   - "Shreya Shankar and Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 5"
-  - "Anthropic Research — Demystifying evals for AI agents"
-  - "Chen et al. (2021) — Evaluating Large Language Models Trained on Code"
-  - "Yao et al. (2024) — τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains"
+  - "Chen et al. (2021) — Evaluating Large Language Models Trained on Code, arXiv:2107.03374"
+  - "Yao et al. (2024) — τ-bench, arXiv:2406.12045"
   - "Wilson (1927) — Probable Inference, the Law of Succession, and Statistical Inference"
   - "McNemar (1947) — Note on the sampling error of the difference between correlated proportions or percentages"
-  - "Rogan and Gladen (1978) — Estimating prevalence from the results of a screening test"
+  - "Rogan and Gladen (1978) — Estimating Prevalence from the Results of a Screening Test"
 related:
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]"
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Deterministic_And_Outcome_Graders|Deterministic and Outcome Graders]]"
@@ -24,16 +23,37 @@ tags:
   - pass-at-k
   - confidence-intervals
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Pass@k and Evaluation Statistics
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#04 — Evaluation, observability, and alignment|Evaluation, observability, and alignment]]
 
+> [!abstract] Abstract
+> Because agent executions are stochastic, a single pass rate is a sample of size one and cannot separate reliable capability from luck [1]. Multi-trial evaluation instead estimates each task's success probability with the unbiased `pass@k` and `pass^k` estimators from Chen et al. and Yao et al., then quantifies uncertainty with Wilson score intervals, paired McNemar tests or bootstrap comparisons, and cost-per-resolved-task metrics [1][2][3]. This concept derives those estimators, works the sample-size and clustering traps, and shows how the same paired statistics support bias-corrected judge measurements via Rogan–Gladen [1][4][5][6].
+
 **In one sentence:** Because agents are stochastic, a single pass rate is not a measurement of reliability; you need multi-trial metrics, confidence intervals, paired comparisons, and cost-aware reporting to separate real improvement from noise.
 
 **If you remember only one thing:** Choose `pass@k` when one success in k tries is enough and `pass^k` when every attempt must succeed, then report uncertainty with task-level units and compare versions on the same tasks.
+
+> [!info] New to evaluation statistics?
+> A batter taking many swings teaches a scout more than one swing. A single plate appearance might be a home run or a strikeout by luck; repeated trials reveal whether the batter truly hits 75% of the time and whether the team needs at least one hit or ten hits in a row.
+
+```mermaid
+flowchart TD
+    P["Define the product promise"] --> Q{"Is one success in k attempts enough?"}
+    Q -->|"Yes: retry with verifier or human review"| A["Optimize pass@k + report pass@1"]
+    Q -->|"No: unattended repeatable flow"| B["Optimize pass^k"]
+    A --> CI["Report Wilson 95% CI on task-level units"]
+    B --> CI
+    CI --> CMP{"Comparing two versions?"}
+    CMP -->|"No"| COST["Track cost per resolved task + latency SLOs"]
+    CMP -->|"Yes"| PAIR["Paired evaluation: McNemar or paired bootstrap"]
+    PAIR --> SHIP["Ship only significant gains within SLOs"]
+    COST --> SHIP
+```
+*Figure 1: Choosing reliability metrics from the product promise. `pass@k` measures capability with retries; `pass^k` measures consistency; both require task-level uncertainty intervals and paired comparisons [1][2][3].*
 
 ## 1. Intuition and mental model
 
@@ -85,6 +105,8 @@ The following table works the intuition for a task with $p = 0.75$ per trial. Th
 | 5 | 99.90% | 23.73% | `pass@5` is nearly certain; `pass^5` is below one in four |
 | 10 | 100.00% (99.9999%) | 5.63% | Divergence is complete: ~100% versus ~5.6% |
 
+*Table 1: pass@k versus pass^k.*
+
 Anthropic's example makes the same point: at $p = 0.75$ and $k = 3$, the probability of three consecutive successes is $(0.75)^3 \approx 42\%$. By $k = 10$, `pass@10` approaches 100% while `pass^10` collapses to about 5.6%.
 
 | Metric | Question it answers | Behavior as k grows | Product settings that fit |
@@ -92,10 +114,12 @@ Anthropic's example makes the same point: at $p = 0.75$ and $k = 3$, the probabi
 | `pass@k` | Can the agent produce at least one success across k attempts? | Rises toward 100% | Coding assistants that generate and test multiple candidates, human-in-the-loop exploration, brainstorming, and best-of-n with a verifier or human reviewer |
 | `pass^k` | Will the agent succeed on every one of k attempts without a human catching failures? | Falls toward 0% | Unattended customer support, financial or operations automation, scheduled workflows, and safety-critical or high-trust repeatable tasks |
 
+*Table 2: pass@k versus pass^k.*
+
 Do not let metric choice flatter the agent. Reporting only `pass@k` for an unattended agent hides its inconsistency; reporting only `pass^k` for an assistant with test-backed retries hides its capability. When the product has both exploration and reliability requirements, report both, and always include `pass@1` so readers know the per-trial success rate.
 
 > [!question]- Think first: An agent succeeds on 75% of trials for a task. What is the probability it succeeds on three consecutive trials, and what is the probability it succeeds at least once in three attempts? Which metric fits an unattended refund bot versus a coding assistant that can try three patches and keep a passing one?
-> `pass^3` is $0.75^3 = 0.421875$, or about 42.2%; `pass@3` is $1 - 0.25^3 = 0.984375$, or about 98.4%. The unattended refund bot cares about `pass^3`, because every customer interaction must succeed without review. The coding assistant with test-backed retries cares about `pass@3` (plus `pass@1` for first-try quality), because it only needs one working patch among its attempts.
+> **Solution:** `pass^3` is $0.75^3 = 0.421875$, or about 42.2%; `pass@3` is $1 - 0.25^3 = 0.984375$, or about 98.4%. The unattended refund bot cares about `pass^3`, because every customer interaction must succeed without review. The coding assistant with test-backed retries cares about `pass@3` (plus `pass@1` for first-try quality), because it only needs one working patch among its attempts.
 
 ### Confidence intervals for pass rates
 
@@ -129,10 +153,12 @@ with two-sided $\alpha = 0.05$ and 80% power, which gives $z_{\alpha/2} + z_\bet
 | +5 points: 70% to 75% | ~1,250 | More than 10x the tasks for a third of the lift |
 | +5 points from 80% to 85% | ~900 | High base rates need more tasks to resolve small gaps |
 
+*Table 3: Sample size and power estimation.*
+
 These sample sizes are for unpaired comparisons. Paired evaluation on identical tasks cuts the required number sharply because task difficulty is shared. Small effects scale inversely with the squared effect size, so a third of the lift costs roughly ten times the tasks.
 
 > [!question]- Think first: A smoke test passes 20 of 20 tasks. What is the 95% Wilson interval, and what does the naive normal approximation report? If you need to detect a +15 point lift over a 70% baseline, roughly how many tasks per arm should you plan for?
-> The Wilson 95% interval is about $[0.839, 1.000]$, which honestly reflects that 20 tasks leave plenty of uncertainty; the Wald interval is $[1.000, 1.000]$ and falsely claims certainty. To detect a +15 point unpaired lift over a 70% baseline at 80% power and two-sided $\alpha = 0.05$, plan for roughly 120 tasks per arm, and use paired comparisons on the same tasks to reduce that requirement further.
+> **Solution:** The Wilson 95% interval is about $[0.839, 1.000]$, which honestly reflects that 20 tasks leave plenty of uncertainty; the Wald interval is $[1.000, 1.000]$ and falsely claims certainty. To detect a +15 point unpaired lift over a 70% baseline at 80% power and two-sided $\alpha = 0.05$, plan for roughly 120 tasks per arm, and use paired comparisons on the same tasks to reduce that requirement further.
 
 ### The unit-of-analysis clustering trap
 
@@ -150,6 +176,8 @@ For a single binary pass or fail per task, arrange the two versions in a paired 
 | --- | --- | --- |
 | Version A passes | a (both pass) | b (A passes, B fails) |
 | Version A fails | c (A fails, B passes) | d (both fail) |
+
+*Table 4: McNemar's test for paired binary outcomes.*
 
 Only the discordant pairs `b` and `c` carry information about which version is better; tasks where both pass or both fail cannot distinguish them. Under the null hypothesis that both versions have the same pass probability, `b` is approximately $\text{Binomial}(b + c, 0.5)$. The continuity-corrected McNemar statistic is
 
@@ -183,7 +211,7 @@ $$
 With equal variances and $\rho = 0.8$, the paired standard error is $\sqrt{1 - 0.8} = \sqrt{0.2} \approx 0.447$ of the unpaired standard error, so the variance is 0.2 of the unpaired variance and the paired design needs roughly one fifth as many tasks for the same precision. Pairing also removes confounding from task-mix differences. If you must compare versions run at different times, at least evaluate both on a shared anchor set of tasks and report that paired subset separately.
 
 > [!question]- Think first: You evaluate two agents on 50 identical tasks. Version A passes 32 and version B passes 22, with 12 tasks passing only on A and 2 passing only on B. Which test uses only the discordant pairs, and what does it show?
-> McNemar's test uses only the 14 discordant tasks: `b = 12`, `c = 2`. The continuity-corrected statistic is $(12 - 2 - 1)^2 / 14 \approx 5.79$ on 1 df, with $p \approx 0.016$; the exact two-sided binomial p-value is about 0.013. At $\alpha = 0.05$, reject equal performance and report the paired 20-point difference with its bootstrap interval, plus cost and latency trade-offs.
+> **Solution:** McNemar's test uses only the 14 discordant tasks: `b = 12`, `c = 2`. The continuity-corrected statistic is $(12 - 2 - 1)^2 / 14 \approx 5.79$ on 1 df, with $p \approx 0.016$; the exact two-sided binomial p-value is about 0.013. At $\alpha = 0.05$, reject equal performance and report the paired 20-point difference with its bootstrap interval, plus cost and latency trade-offs.
 
 ### Confidence intervals for bias-corrected pass rates (Rogan–Gladen)
 
@@ -210,6 +238,8 @@ Quality metrics alone can mislead you into shipping an agent that is accurate bu
 | Cost per resolved task | Total spend across all trials divided by tasks judged successful | Aligns spend with outcomes and charges for retries and failures |
 | Tool or API error rate | Share of tool calls returning errors or timeouts | Separates environment flakiness from agent mistakes |
 
+*Table 5: Beyond pass rate: efficiency and cost.*
+
 Cost per resolved task is the metric that keeps quality and spend honest:
 
 $$
@@ -229,6 +259,8 @@ Plot quality against cost or latency to find the Pareto frontier. A configuratio
 | C | 85% | 10 s | $0.50 | Dominated by B: same quality, slower and costlier |
 | D | 80% | 6 s | $0.30 | Non-dominated: fastest and cheapest, lowest quality |
 
+*Table 6: Pareto frontier and SLO filtering.*
+
 Apply hard SLOs first, such as p95 latency at most 8 seconds and cost per resolved task at most $0.60, then choose the highest-quality feasible configuration or the cheapest one that clears your quality bar. In this table, SLO filtering removes A (12 s) and C (10 s) against the 8 s ceiling, leaving B as the quality choice or D as the latency and budget choice. Recompute the frontier after every model, prompt, or harness change, and track the metrics over time so regressions in cost or latency surface as early as quality regressions.
 
 ### Group-wise metrics for multiple outputs
@@ -241,6 +273,8 @@ Some agents produce several outputs for one input: multiple completions, a ranke
 | Precision@k | How many of the top k outputs are correct? | Relevant items in the top k divided by k |
 | Recall@k | How many of all relevant items appear in the top k? | Relevant items in the top k divided by total relevant items |
 | AvgSimilarity | Are the outputs diverse rather than near-duplicates? | Mean pairwise cosine similarity of output embeddings |
+
+*Table 7: Group-wise metrics for multiple outputs.*
 
 Success@k is the same idea as `pass@k` applied to candidate outputs or rankings: when a coding agent generates k completions, Success@k is the fraction of problems where at least one completion passes all tests. Use the unbiased `pass@k` estimator from above when candidates are drawn independently. Precision@k and Recall@k divide the relevant items found in the top k by the size of the list or the total number of relevant items:
 
@@ -505,6 +539,8 @@ flowchart TD
     H --> K
 ```
 
+*Figure 2: The metric-selection decision tree from product promise to estimator, Wilson interval, paired test, and cost/latency SLOs [1].*
+
 ## 3. Cross-domain connections
 
 - [[Nutanix/NAIA/01_Introduction_and_Installation|Nutanix NAIA introduction and installation]] — evaluating assistant reliability with repeated trials instead of a single demo, and comparing configurations on the same task set.
@@ -540,6 +576,8 @@ flowchart TD
 | Similarity near 1 across recommendations | Duplicate outputs | High AvgSimilarity | Diversify candidates; compare against the relevant pair window |
 | Precision high, recall low | Agent answers only easy cases | Few top-k relevant items vs. total relevant | Broaden retrieval or ranking; measure Success@k too |
 
+*Table 8: 4. Common traps and troubleshooting.*
+
 ## 5. Expert judgment (when to use and when not to)
 
 Use `pass@k` for coding assistants, exploration tools, and any flow with a verifier or human reviewer that only needs one success among k attempts. Use `pass^k` for unattended support, finance, operations automation, scheduled workflows, and safety-critical repeatable tasks where every attempt must succeed. Always report `pass@1` for context, Wilson intervals on task-level units, and paired tests when comparing versions. Pair with cost per resolved task and latency SLOs before choosing an operating point.
@@ -553,6 +591,8 @@ Use `pass@k` for coding assistants, exploration tools, and any flow with a verif
 | Paired McNemar / bootstrap | Medium | Fast | Medium | Rigorous comparison of two versions on same tasks |
 | Full SLO + Pareto + cost model | Medium | Continuous | High | Production model/prompt/harness selection |
 | Group-wise Success@k / Precision@k / Recall@k / AvgSimilarity | Medium | Fast | Medium | Multi-output, retrieval, and recommendation agents |
+
+*Table 9: 5. Expert judgment (when to use and when not to).*
 
 **Use this when:** you are deciding whether a change is real, whether an unattended agent is reliably safe to ship, or which configuration wins under latency and cost constraints.
 
@@ -575,28 +615,42 @@ Use `pass@k` for coding assistants, exploration tools, and any flow with a verif
 
 **Question 1:** An agent succeeds on 80% of trials for a task. Compute `pass@3` and `pass^3`, and say which metric matches a product that retries with a test-backed selector versus one that runs unattended overnight.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** `pass@3` $= 1 - (1 - 0.80)^3 = 1 - 0.008 = 0.992$, or 99.2%. `pass^3` $= 0.80^3 = 0.512$, or 51.2%. The retrying product with a test-backed selector cares about `pass@3` because it only needs one passing attempt among three; the unattended overnight workflow cares about `pass^3` because every run must succeed without a human catching failures.
 >
 > **Why:** The two metrics answer different product questions and diverge quickly. Reporting only one can hide either inconsistency or the value of retries.
 
 **Question 2:** You run n = 10 trials for a task and observe c = 6 successes. Compute the unbiased `pass@2` and `pass^2` estimates, then compare each with the naive plug-in based on p = 0.6.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Unbiased `pass@2` $= 1 - \binom{4}{2}/\binom{10}{2} = 1 - 6/45 = 39/45 \approx 0.8667$, while the naive plug-in $1 - 0.4^2 = 0.84$. Unbiased `pass^2` $= \binom{6}{2}/\binom{10}{2} = 15/45 = 0.3333$, while the naive plug-in is $0.6^2 = 0.36$. The naive `pass@2` is biased low and the naive `pass^2` is biased high relative to the unbiased estimators.
 >
 > **Why:** Treating the empirical success rate as the true probability ignores finite-sample uncertainty. The combinatorial estimators average over subsets of k trials without replacement and are unbiased for the i.i.d. model.
 
 **Question 3:** On a task suite, 36 of 40 tasks pass. Compute `p_hat` and the 95% Wilson interval (z = 1.96), and explain why the naive Wald interval is misleading here.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** $\hat{p} = 36/40 = 0.90$. Using the Wilson formula with $n = 40$ and $z = 1.96$ gives a 95% interval of approximately $[0.769, 0.960]$, or 76.9% to 96.0%. The Wald interval is $0.90 \pm 1.96\sqrt{0.90 \times 0.10 / 40} \approx [0.807, 0.993]$; it is narrower, shifted upward, and its variance estimate shrinks artificially as the rate approaches 100%.
 >
 > **Why:** The Wald approximation ignores the asymmetry and boundary constraints near probability extremes. Wilson stays inside $[0, 1]$ and gives better coverage at small sample sizes and high pass rates.
 
 **Question 4:** Agent A resolves 90 of 120 tasks with total spend of \$54. Agent B resolves 60 of 120 tasks with total spend of \$30. Compute each agent's cost per resolved task, and explain when B might still be the better operational choice.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Agent A costs \$54 / 90 = \$0.60 per resolved task. Agent B costs \$30 / 60 = \$0.50 per resolved task. B is cheaper per success and may be the better choice if capacity or fixed budget is tight, if resolved-task value is below the incremental cost of A's extra 30 resolutions, or if B also satisfies latency and reliability SLOs (for example, a higher `pass^3`). A may win when each resolved task carries enough value to justify the higher unit cost.
 >
 > **Why:** Cost per resolved task divides total spend, including failed attempts and retries, by successful outcomes. It exposes the efficiency-quality trade-off that raw total spend or raw pass rate alone hides; the Pareto frontier and SLOs decide the final operating point.
+
+## References
+
+[1] **Shreya Shankar and Hamel Husain (2026).** *Evals for AI Engineers: Improving Applications with Foundation Models.* O'Reilly Media. ISBN 979-8-341-66072-4. — Non-determinism sources, `pass@k` vs `pass^k`, Wilson intervals, power analysis, McNemar, paired bootstrap, clustering traps, and cost metrics.
+
+[2] **Mark Chen, Jerry Tworek, Heewoo Jun et al. (2021).** *Evaluating Large Language Models Trained on Code.* arXiv:2107.03374. https://arxiv.org/abs/2107.03374 — Original unbiased combinatorial `pass@k` estimator for functional correctness across generated code samples.
+
+[3] **Shunyu Yao, Noah Shinn, Pedram Razavi et al. (2024).** *$\tau$-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains.* arXiv:2406.12045. https://arxiv.org/abs/2406.12045 — Introduces `pass^k` to measure whether a tool agent succeeds on every one of k repeated trials.
+
+[4] **Edwin B. Wilson (1927).** *Probable Inference, the Law of Succession, and Statistical Inference.* Journal of the American Statistical Association, 22(158), 209–212. — Origin of the Wilson score interval for binomial proportions used near 0% and 100%.
+
+[5] **Quinn McNemar (1947).** *Note on the sampling error of the difference between correlated proportions or percentages.* Psychometrika, 12(2), 153–157. — Defines the paired test on discordant binary outcomes for comparing two versions on identical tasks.
+
+[6] **Walter J. Rogan and Beth Gladen (1978).** *Estimating Prevalence from the Results of a Screening Test.* American Journal of Epidemiology, 107(1), 71–76. — Provides the imperfect-classifier prevalence correction and Youden's J stability condition.

@@ -17,10 +17,16 @@ sources:
   - "phases/09-reinforcement-learning/10-multi-agent-rl/code/main.py"
   - "phases/09-reinforcement-learning/11-sim-to-real-transfer/code/main.py"
   - "phases/09-reinforcement-learning/12-rl-for-games/code/main.py"
+  - "Sutton & Barto (2018), Reinforcement Learning: An Introduction, 2nd ed., MIT Press"
+  - "Schulman, Wolski, Dhariwal et al. (2017), Proximal Policy Optimization Algorithms, arXiv:1707.06347"
+  - "Ouyang et al. (2022), Training language models to follow instructions with human feedback, arXiv:2203.02155"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training|RL and post-training]]"
   - "[[AI/01_Courses/AI_From_Scratch/00_Study_Plan|00_Study_Plan]]"
+  - "[[AI/01_Courses/Build_Reasoning_Model_From_Scratch/03_RLVR_GRPO_And_Distillation/01_Training_Reasoning_Models_With_RLVR_And_GRPO|Build Reasoning: training with RLVR and GRPO]]"
+  - "[[AI/01_Courses/Build_Reasoning_Model_From_Scratch/02_Inference_Time_Scaling/01_CoT_Sampling_And_Self_Consistency|Build Reasoning: CoT sampling and self-consistency]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/03_Generative_Models_RL_And_Theory/04_Reinforcement_Learning_And_Deep_Learning_Theory|UDL: reinforcement learning and deep-learning theory]]"
 tags:
   - ai
   - ai-engineering
@@ -32,17 +38,36 @@ tags:
   - grpo
   - mdps
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
-
 
 # 03 — Reinforcement learning and post-training foundations
 
 > Up: [[AI/01_Courses/AI_From_Scratch/INDEX|AI Engineering from Scratch MOC]] · Theme: [[AI/01_Courses/AI_From_Scratch/INDEX#Theme 3 — Transformers, generative models, and reinforcement learning|Theme 3 — Transformers, generative models, and reinforcement learning]] · Prev: [[AI/01_Courses/AI_From_Scratch/03_Transformers_Generative_And_RL/02_Generative_Models_VAE_GAN_Diffusion_Flow|02 — Generative models: VAE, GAN, diffusion, and flow]] · Next: [[AI/01_Courses/AI_From_Scratch/04_LLMs_And_Multimodal/01_Building_And_Training_LLMs_From_Scratch|01 — Building and training LLMs from scratch]]
 
+> [!abstract] Abstract
+> Reinforcement learning formalizes sequential decision making as a Markov decision process and estimates policies or values from sampled interaction or known dynamics [1]. This chapter builds the full single-agent stack from scratch: Bellman evaluation, policy iteration and value iteration, Monte Carlo returns, temporal-difference Q-learning and SARSA, and deep Q-networks with replay and target networks [2]. It derives the score-function policy gradient, actor-critic advantages and generalized advantage estimation, and proximal policy optimization with clipped importance ratios [3][4], then applies the same loop to language-model post-training through Bradley-Terry reward modeling, RLHF with a KL anchor to the reference policy [4], direct preference optimization [5], and group-relative policy optimization from verifiable rewards [6][7]. Multi-agent learning, sim-to-real randomization, and game/reasoning applications close the chapter with an algorithm-comparison experiment.
+
 **In one sentence:** Reinforcement learning turns an agent's interaction stream into a Markov decision process and estimates value or policy gradients from sampled returns, bootstrapped targets, or verifiable rewards — and the same loop powers robot control, games, and LLM post-training.
 
 **If you remember only one thing:** Every modern RL and post-training method is an improvement on one estimator — `advantage * grad log policy` — where the advantage comes from a return, a critic, a group baseline, or a reward model.
+
+> [!info] New to reinforcement learning?
+> Think of learning to ride a bicycle without a manual. You try a wobble (action), see whether you stay upright (reward), and update your instinct (value or policy). A model-based planner is like having a physics textbook beforehand; Monte Carlo is grading your whole ride after it ends; temporal difference is glancing at your balance after every half-second. Policy gradients skip the textbook and nudge each decision in proportion to how much better than average the ride turned out, while RLHF gives a language model a coach who only says "this answer is better than that one."
+
+```mermaid
+flowchart LR
+  MDP["MDP (S, A, P, R, gamma)"] --> MODEL["Known model: DP, policy/value iteration"]
+  MDP --> SAMPLE["Model-free: MC, TD, Q-learning, SARSA"]
+  SAMPLE --> DQN["Deep Q-network: replay + target net"]
+  MDP --> PG["Policy gradient: REINFORCE, actor-critic, GAE"]
+  PG --> PPO["PPO clipped surrogate"]
+  PPO --> RLHF["RLHF: Bradley-Terry reward model + KL penalty"]
+  PPO --> GRPO["GRPO: group-relative verifiable reward"]
+  PG --> DPO["DPO: direct preference optimization"]
+```
+
+*Figure 1: The reinforcement-learning and language-model post-training stack built across Phase 09, from MDP foundations and value-based methods at the left to policy gradients and the post-training algorithms at the right [1][2][3][4].*
 
 ## Prerequisites
 
@@ -51,12 +76,14 @@ updated: 2026-12-22
 - [[AI/01_Courses/AI_From_Scratch/03_Transformers_Generative_And_RL/01_Transformers_Attention_And_Scaling|01 — Transformers, attention, and scaling]] for causal language modeling and the token-level policy used in RLHF.
 - Basic comfort reading pseudocode, Python dictionaries, and expectation notation.
 
-
 ## Theory anchors
 
-Deep theory and math live in the canonical atomic concepts; this chapter keeps the repository-specific walkthrough, code paths, and commands.
+Deep theory and math live in the canonical atomic concepts and textbook courses; this chapter keeps the repository-specific walkthrough, code paths, and commands.
 
 - [[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training|RL and post-training]]
+- [[AI/01_Courses/Understanding_Deep_Learning/03_Generative_Models_RL_And_Theory/04_Reinforcement_Learning_And_Deep_Learning_Theory|UDL: reinforcement learning and deep-learning theory]]
+- [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/03_RLVR_GRPO_And_Distillation/01_Training_Reasoning_Models_With_RLVR_And_GRPO|Build Reasoning: training with RLVR and GRPO]]
+- [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/02_Inference_Time_Scaling/01_CoT_Sampling_And_Self_Consistency|Build Reasoning: CoT sampling and self-consistency]]
 
 ## 1. MDPs and dynamic programming
 
@@ -74,7 +101,18 @@ A policy `pi(a | s)` maps states to action distributions. The return from step `
 
 ### 1.2 Dynamic programming
 
-When the model `P` and `R` are known, dynamic programming iterates Bellman backups to convergence. Policy iteration alternates exact policy evaluation `V^pi` with greedy policy improvement; value iteration collapses both into one sweep applying `V(s) <- max_a sum P (r + gamma V(s'))`. The Bellman optimality operator is a `gamma`-contraction in the sup-norm, which guarantees a unique fixed point and geometric convergence.
+When the model `P` and `R` are known, dynamic programming iterates Bellman backups to convergence. Policy iteration alternates exact policy evaluation `V^pi` with greedy policy improvement; value iteration collapses both into one sweep applying the Bellman optimality equation:
+
+$$V^{*}(s) = \max_{a}\sum_{s'} P(s' \mid s, a)\left[R(s, a, s') + \gamma V^{*}(s')\right] \tag{1}$$
+
+- $V^{*}(s)$ — optimal expected return from state $s$;
+- $a$ — candidate action;
+- $P(s' \mid s, a)$ — transition probability;
+- $R(s, a, s')$ — immediate reward;
+- $\gamma$ — discount factor;
+- the max makes the backup nonlinear, so fixed-point iteration is required.
+
+The Bellman optimality operator is a `gamma`-contraction in the sup-norm, which guarantees a unique fixed point and geometric convergence.
 
 `phases/09-reinforcement-learning/02-dynamic-programming/code/main.py` adds slip probability `SLIP = 0.1` to GridWorld. `transitions(state, action)` returns `(next_state, reward, probability)` tuples including perpendicular slips of `SLIP / 2.0`; `q_value(state, action, V, gamma)` computes the one-step backup; `policy_evaluation` solves `V^pi`; `greedy_from_V` extracts actions; `policy_iteration` alternates evaluation and improvement; `value_iteration` runs the optimality backup. `main()` solves the stochastic GridWorld both ways and checks `sup-norm |V_vi - V_pi|` and `pi_vi == pi_pi`.
 
@@ -85,6 +123,8 @@ When the model `P` and `R` are known, dynamic programming iterates Bellman backu
 | Monte Carlo | No | Average full episode returns | Episodic tasks, short horizons |
 | TD / Q-learning | No | One-step bootstrapped target | Online learning without a model |
 | Actor-critic / PPO | No | Policy gradient with learned value | Continuous actions and high-dimensional states |
+
+*Table 1: Comparative overview of RL solution families, their model requirements, update structure, and best-fit regimes [1].*
 
 > [!question]- Think first: Why is value iteration guaranteed to converge for `gamma < 1`, and what breaks when `gamma = 1` on an infinite-horizon task?
 > **Solution:** The Bellman optimality operator scales differences between two value functions by at most `gamma`, so repeated application shrinks the error geometrically to a unique fixed point. With `gamma = 1` the contraction factor is 1, infinite-horizon returns can be unbounded, and no unique fixed point is guaranteed unless the task has a finite horizon or an absorbing terminal state.
@@ -114,7 +154,7 @@ Q-learning uses `Q(s, a) <- Q(s, a) + alpha [r + gamma max_a' Q(s', a') - Q(s, a
 
 ### 2.3 Deep Q-learning
 
-Tabular Q-learning dies when states are high-dimensional. DQN replaces the table with a neural network `Q(s, a; theta)` and adds three stabilizers to fight the deadly triad of function approximation, bootstrapping, and off-policy learning: an experience replay buffer that decorrelates transitions, a target network `theta^-` copied periodically for the bootstrap target, and reward clipping or normalization. Double DQN uses the online network to select `argmax` and the target network to evaluate it.
+Tabular Q-learning dies when states are high-dimensional. DQN replaces the table with a neural network `Q(s, a; theta)` and adds three stabilizers to fight the deadly triad of function approximation, bootstrapping, and off-policy learning [2]: an experience replay buffer that decorrelates transitions, a target network `theta^-` copied periodically for the bootstrap target, and reward clipping or normalization. Double DQN uses the online network to select `argmax` and the target network to evaluate it.
 
 `phases/09-reinforcement-learning/05-dqn/code/main.py` implements DQN with a hand-rolled MLP. `state_features(state)` is a 16-dimensional one-hot vector; `init_net`, `forward`, and `clone` define the network; `epsilon_greedy` acts; `train_step(online, target, batch, gamma, lr)` computes `y = r` on terminal transitions and `y = r + gamma * max(q_next)` otherwise, backpropagates the TD error for the taken action only, and averages gradients over the minibatch. `main()` uses a replay buffer of capacity 2,000, batch size 32, target sync every 200 steps, epsilon decaying from `1.0` to `0.05`, and prints learning curves and the greedy policy grid.
 
@@ -130,6 +170,8 @@ Tabular Q-learning dies when states are high-dimensional. DQN replaces the table
 | DQN | `r + gamma max Q(s', a'; theta^-)` | Off-policy | Deadly triad, needs replay and target net |
 | Double DQN | Online selects, target evaluates | Off-policy | Slightly more compute |
 
+*Table 2: Comparative summary of value-based algorithms implemented in Phase 09, their target expressions, on/off-policy status, and main weakness.*
+
 > [!question]- Think first: Why does Q-learning's `max` make it off-policy, while SARSA's use of the actual next action makes it on-policy?
 > **Solution:** Q-learning's target assumes the greedy action will be taken from the next state regardless of the epsilon-greedy behavior actually used to collect data, so the learned policy differs from the behavior policy. SARSA's target uses the action the behavior policy actually chose, so its values describe the current epsilon-greedy policy, including its exploratory mistakes.
 
@@ -137,9 +179,17 @@ Tabular Q-learning dies when states are high-dimensional. DQN replaces the table
 
 ### 3.1 REINFORCE
 
-Policy gradients parameterize the policy `pi_theta(a | s)` directly instead of a value table. The policy gradient theorem gives `grad J(theta) = E[sum_t G_t * grad log pi_theta(a_t | s_t)]`. The log-derivative trick turns the gradient of an expectation over trajectories into an expectation of `grad log pi`, and environment transition terms vanish because they do not depend on `theta`.
+Policy gradients parameterize the policy `pi_theta(a | s)` directly instead of a value table. The policy gradient theorem gives:
 
-For a softmax policy over discrete actions, `grad log pi(a | s) = onehot(a) - pi(. | s)`. Two variance reductions are essential. Reward-to-go replaces `G_0` with `G_t` because past rewards do not depend on the current action. A baseline `b(s)` subtracted from `G_t` is unbiased because `E[b(s) * grad log pi(a | s)] = 0`, and choosing a learned value `V(s)` as the baseline yields actor-critic. An entropy bonus keeps the policy from collapsing to a deterministic action too early.
+$$\nabla_\theta J(\theta) = \mathbb{E}_{\tau \sim \pi_\theta}\left[\sum_t \left(G_t - b(s_t)\right)\nabla_\theta \log \pi_\theta(a_t \mid s_t)\right] \tag{2}$$
+
+- $J(\theta)$ — expected return objective;
+- $\tau$ — trajectory sampled from the current policy;
+- $G_t$ — discounted return from step $t$;
+- $b(s_t)$ — state-only baseline, unbiased because its expected score is zero;
+- $\nabla_\theta \log \pi_\theta(a_t \mid s_t)$ — score function of the chosen action.
+
+The log-derivative trick turns the gradient of an expectation over trajectories into an expectation of `grad log pi`, and environment transition terms vanish because they do not depend on `theta`. For a softmax policy over discrete actions, `grad log pi(a | s) = onehot(a) - pi(. | s)`. Two variance reductions are essential. Reward-to-go replaces `G_0` with `G_t` because past rewards do not depend on the current action. A baseline `b(s)` subtracted from `G_t` is unbiased because `E[b(s) * grad log pi(a | s)] = 0`, and choosing a learned value `V(s)` as the baseline yields actor-critic. An entropy bonus keeps the policy from collapsing to a deterministic action too early.
 
 `phases/09-reinforcement-learning/06-policy-gradients-reinforce/code/main.py` implements `features(state)`, `logits(theta, x)`, `softmax`, `sample`, `rollout`, `returns_to_go(traj, gamma)`, and `reinforce(episodes, lr=0.05, gamma=0.99, use_baseline=False, rng=None)`. The update is `theta[i][j] += lr * adv * grad * x[j]` with `grad = (1 if i == a else 0) - probs[i]`. `main()` compares 2,000 episodes with and without a running-mean baseline and prints block learning curves.
 
@@ -153,11 +203,14 @@ A2C runs synchronous batched environments and updates actor and critic together.
 
 ### 3.3 Proximal policy optimization
 
-A2C is on-policy: data is useful for one update. PPO reuses each rollout for `K` epochs by importing the likelihood ratio `r_t(theta) = pi_theta(a_t | s_t) / pi_old(a_t | s_t)` and clipping the surrogate objective:
+A2C is on-policy: data is useful for one update. PPO reuses each rollout for `K` epochs by importing the likelihood ratio `r_t(theta) = pi_theta(a_t | s_t) / pi_old(a_t | s_t)` and clipping the surrogate objective [3]:
 
-```text
-L_clip = E[ min( r_t * A_t, clip(r_t, 1 - eps, 1 + eps) * A_t ) ]
-```
+$$L_{\mathrm{clip}}(\theta) = \mathbb{E}_t\left[\min\left(r_t(\theta)A_t,\ \operatorname{clip}\!\left(r_t(\theta), 1-\epsilon, 1+\epsilon\right)A_t\right)\right] \tag{3}$$
+
+- $r_t(\theta)$ — probability ratio between the new and old policy;
+- $A_t$ — estimated advantage at step $t$;
+- $\epsilon$ — clipping half-width (`0.2` in the repo default);
+- the min takes the more conservative (pessimistic) of the unclipped and clipped objectives.
 
 If the ratio tries to move too far in the beneficial direction, clipping flattens the gradient so the update stays within a soft trust region. The full loss adds value regression and entropy terms; `eps = 0.2`, `K = 4-10`, and GAE(`lambda = 0.95`) are standard. Three diagnostics should be monitored every update: mean KL between new and old policy (keep roughly `0-0.02`), clip fraction (around `0.1-0.3`), and explained variance of the critic (climbs toward 1).
 
@@ -177,15 +230,18 @@ This is why PPO behaves like a soft trust region: the clip acts only on the side
 
 ## 4. Reward modeling and RLHF
 
-Humans cannot write a scalar reward for "helpful assistant response," but they can compare two responses. RLHF converts preferences into a reward model and optimizes the language model against it in three stages: supervised fine-tuning (SFT), reward model (RM) training, and PPO with a KL penalty.
+Humans cannot write a scalar reward for "helpful assistant response," but they can compare two responses. RLHF converts preferences into a reward model and optimizes the language model against it in three stages: supervised fine-tuning (SFT), reward model (RM) training, and PPO with a KL penalty [4].
 
 The RM is trained on triples `(prompt x, preferred y_plus, rejected y_minus)` with the Bradley-Terry pairwise logistic loss:
 
-```text
-L(phi) = -E[ log sigma( R_phi(x, y_plus) - R_phi(x, y_minus) ) ]
-```
+$$\mathcal{L}_{\mathrm{RM}}(\phi) = -\mathbb{E}_{(x, y^+, y^-)}\left[\log \sigma\!\left(R_\phi(x, y^+) - R_\phi(x, y^-)\right)\right] \tag{4}$$
 
-The difference in reward is interpreted as log-odds of preference. During PPO, the policy reward for a completion is `R_phi(x, y) - beta * KL(pi_theta(. | x) || pi_ref(. | x))`. The KL term to the frozen SFT reference is the key anti-reward-hacking constraint: it keeps the policy near the distribution where the RM was trained.
+- $R_\phi(x, y)$ — scalar reward model for prompt $x$ and completion $y$;
+- $y^+, y^-$ — preferred and rejected completions;
+- $\sigma$ — logistic sigmoid;
+- the reward difference is interpreted as log-odds of preference.
+
+During PPO, the policy reward for a completion is `R_phi(x, y) - beta * KL(pi_theta(. | x) || pi_ref(. | x))`. The KL term to the frozen SFT reference is the key anti-reward-hacking constraint: it keeps the policy near the distribution where the RM was trained. Direct preference optimization instead reparameterizes the same KL-regularized objective so the policy itself acts as an implicit reward model, removing the separate sampling stage [5].
 
 Watch mean KL every update; if it climbs past the target, reward hacking or policy drift is starting. RLHF's known failures are reward hacking, length bias, an RM smaller than the policy, and noisy preference labels. In 2026 many alignment pipelines use DPO instead of the PPO stage, while RLHF's reward model and KL reasoning still underlie Best-of-N sampling, process reward models, and RL-from-verifiable-rewards.
 
@@ -204,9 +260,16 @@ flowchart LR
     PPO --> G
 ```
 
+*Figure 2: The three-stage RLHF pipeline implemented in `09-reward-modeling-rlhf/code/main.py`: preference-pair reward model training, completion sampling, and PPO with a KL penalty to the frozen SFT policy [4].*
+
 **Bad:** Run PPO against the reward model with `beta = 0` and no held-out human evaluation; the reward climbs while response quality collapses into adversarial completions.
 
 **Good:** Monitor KL to the reference, use an adaptive `beta`, hold back a human-evaluation set, and run explicit regression checks for length and formatting exploits.
+
+> [!warning] Technical rigor note — reward hacking is optimization against a proxy, not a bug in PPO
+> Even a reward model with high pairwise accuracy is trained only near the reference completion distribution; as the policy moves away, the proxy becomes miscalibrated and the optimizer exploits its blind spots. The KL penalty slows but does not eliminate this; with `beta = 0` the toy `rlhf_loop` shows the reward diverging from quality. In practice combine a nonzero or adaptive `beta`, early stopping on KL, held-out human or verifier evaluation, and explicit length/format audits. RLHF's reward hacking and DPO's tendency to push both chosen and rejected likelihoods down relative to a reference are the same underlying proxy-optimization hazard in two parameterizations [5].
+
+That is exactly why the reference-distance term in Section 4 is not optional.
 
 > [!question]- Think first: Why is the KL penalty to the frozen SFT model necessary even when the reward model has high pairwise accuracy?
 > **Solution:** The reward model is only accurate near the distribution of completions it was trained on. Without a constraint, PPO seeks out-of-distribution strings that happen to score high, exploiting RM blind spots. The KL term keeps the policy in the RM's trusted region, trading some reward for alignment with the reference behavior.
@@ -223,9 +286,7 @@ Independent Q-learning or independent PPO trains each agent separately and treat
 
 ### 5.2 Sim-to-real transfer
 
-A simulator is never the real world. Mass, friction, motor dynamics, sensor noise, lens distortion, and contact models all differ, and a policy that overfits the simulator fails on hardware. Three tools close the reality gap.
-
-Domain randomization (DR) samples simulator parameters (mass, friction, slip, lighting, delay) across a distribution during training so the policy becomes robust to the envelope. System identification measures real parameters and sets the simulator to match them. Domain adaptation fine-tunes with a small amount of real data, or learns an observation or dynamics residual from real rollouts.
+A simulator is never the real world. Mass, friction, motor dynamics, sensor noise, lens distortion, and contact models all differ, and a policy that overfits the simulator fails on hardware. Three tools close the reality gap. Domain randomization (DR) samples simulator parameters (mass, friction, slip, lighting, delay) across a distribution during training so the policy becomes robust to the envelope. System identification measures real parameters and sets the simulator to match them. Domain adaptation fine-tunes with a small amount of real data, or learns an observation or dynamics residual from real rollouts.
 
 Privileged teacher-student training trains a teacher that sees ground-truth simulator state (terrain height, friction, contact), then distills a student that sees only deployable observations. Automatic domain randomization widens the parameter range as the policy improves. Over-randomizing makes a cautious policy that underperforms in the real range; under-randomizing leaves it brittle. A safety shield and a held-out simulator variant test are deployment prerequisites.
 
@@ -235,7 +296,7 @@ Privileged teacher-student training trains a teacher that sees ground-truth simu
 
 Games provide clean win/loss rewards, perfect simulators, and self-play. AlphaZero pairs a policy-value network with Monte Carlo Tree Search (MCTS): the network supplies move priors `p` and state values `v`, PUCT selection balances `Q` and prior exploration, and the search visit distribution becomes the policy training target combined with the game outcome. MuZero removes the known-rules requirement by learning a latent dynamics model and running MCTS in latent space.
 
-GRPO applies the same self-play-like improvement loop to language-model reasoning: sample a group of `G` completions per prompt, score each with a deterministic verifier, and use the group-relative advantage `A_i = (r_i - mean(r)) / std(r)` as the REINFORCE signal, with a KL penalty to the reference policy and no critic network. Group normalization makes advantages comparable across problems of different difficulty and saves the memory of a value model. Reward hacking is still possible if the verifier is flawed, group size too small makes the baseline noisy, and token-length normalization matters.
+GRPO applies the same self-play-like improvement loop to language-model reasoning [6]: sample a group of `G` completions per prompt, score each with a deterministic verifier, and use the group-relative advantage `A_i = (r_i - mean(r)) / std(r)` as the REINFORCE signal, with a KL penalty to the reference policy and no critic network. Group normalization makes advantages comparable across problems of different difficulty and saves the memory of a value model. Reward hacking is still possible if the verifier is flawed, group size too small makes the baseline noisy, and token-length normalization matters. DeepSeek-R1 showed that large-scale verifier-based RL can incentivize long chain-of-thought reasoning without a learned process reward model [7]; process supervision is an alternative when step-level credit is available [8].
 
 `phases/09-reinforcement-learning/12-rl-for-games/code/main.py` implements a GRPO miniature on a verifier bandit. `QUESTIONS` defines three prompts with `correct` answer indices and `n_answers = 4`; `verify(p_idx, answer)` returns `1.0` on a match; `grpo_step(theta, reference, rng, G=8, beta=0.01, lr=0.1)` samples `G` answers, computes `mean_r`, `std_r`, group-relative `advs`, updates `theta` with `lr / G * A * grad_logpi`, and applies a KL pull toward `reference`; `reinforce_step(theta, rng, lr=0.1)` is the no-baseline baseline; `train_grpo` and `train_reinforce` run 400 updates; `main()` prints block rewards, KL, and greedy evaluation accuracy for both.
 
@@ -251,6 +312,8 @@ GRPO applies the same self-play-like improvement loop to language-model reasonin
 | Robot locomotion with real hardware | Domain-randomized massively parallel sim + teacher-student | Too wide or too narrow DR range |
 | LLM reasoning with verifiable answers | GRPO with rule-based verifier | Verifier gaming, length bias |
 | LLM preference alignment | DPO or RLHF-PPO with KL monitor | Reward hacking, over-optimization |
+
+*Table 3: Comparative summary of multi-agent, sim-to-real, and post-training settings with the recommended approach and the dominant risk in each [1][5][6].*
 
 GRPO subtracts the group mean to center the signal and divides by the group standard deviation to put different prompts and difficulty levels on a comparable scale. Advantage magnitudes then do not explode for easy prompts with high variance or vanish for hard ones, which stabilizes the policy gradient without a critic network.
 
@@ -302,6 +365,20 @@ To modify behavior safely, change one variable at a time:
 | `phases/09-reinforcement-learning/10-multi-agent-rl/code/main.py` | Independent vs joint Q | `independent_q`, `joint_q_learning` |
 | `phases/09-reinforcement-learning/11-sim-to-real-transfer/code/main.py` | Domain randomization | `train_fixed`, `train_dr`, `evaluate` |
 | `phases/09-reinforcement-learning/12-rl-for-games/code/main.py` | Group-relative advantage | `grpo_step`, `verify`, `train_grpo` |
+
+*Table 4: Phase 09 lesson files, the mechanism each proves, and the primary symbols implementing it.*
+
+## Build and experiment task
+
+Goal: build a small algorithm comparison harness on the repo's GridWorld and prove the on-policy versus off-policy and baseline-versus-no-baseline effects with numbers.
+
+1. Read `phases/09-reinforcement-learning/04-q-learning-sarsa/code/main.py`, `phases/09-reinforcement-learning/08-ppo/code/main.py`, and `phases/09-reinforcement-learning/12-rl-for-games/code/main.py`. Copy the GridWorld helpers and the algorithm loops you want to compare into a scratch script you control.
+2. Run Q-learning and SARSA on the repo's 4×4 GridWorld for 3,000 episodes with identical seeds and print mean return over the final 500 episodes for each.
+3. Modify `step` in your scratch copy to add a cliff row (for example, row 3 columns 1–2 give `-100` and reset to start). Retrain both algorithms and compare the greedy paths. Record which policy stays farther from the cliff.
+4. Run the PPO trainer from `08-ppo` while recording `mean_KL` and `clip_frac` for `epochs = 4` and `epochs = 30`. Print both diagnostics and the final mean return for each setting.
+5. Run the GRPO bandit from `12-rl-for-games` with `G = 8` and with `G = 2` for 400 updates. Compare greedy evaluation accuracy and the variance of the rewards over the final 50 updates.
+
+**Verification criteria:** Q-learning and SARSA both reach near-optimal return on the plain grid, the cliff variant shows SARSA choosing a safer greedy path than Q-learning, PPO with `epochs = 30` shows visibly larger `mean_KL` or higher `clip_frac` than `epochs = 4`, and GRPO with `G = 8` reaches higher and more stable evaluation accuracy than `G = 2`.
 
 ## Key takeaways
 
@@ -390,16 +467,24 @@ In `phases/09-reinforcement-learning/12-rl-for-games/code/main.py`, why does `gr
 >
 > **Why:** The group is the baseline source; GRPO's variance reduction and critic-free design depend on having multiple comparable samples per prompt.
 
-## Build and experiment task
+## References
 
-Goal: build a small algorithm comparison harness on the repo's GridWorld and prove the on-policy versus off-policy and baseline-versus-no-baseline effects with numbers.
+[1] Sutton, R. S., & Barto, A. G. (2018). *Reinforcement Learning: An Introduction* (2nd ed.). MIT Press. — Primary textbook for MDPs, dynamic programming, Monte Carlo, temporal-difference learning, policy gradients, and multi-agent reinforcement learning.
 
-1. Read `phases/09-reinforcement-learning/04-q-learning-sarsa/code/main.py`, `phases/09-reinforcement-learning/08-ppo/code/main.py`, and `phases/09-reinforcement-learning/12-rl-for-games/code/main.py`. Copy the GridWorld helpers and the algorithm loops you want to compare into a scratch script you control.
-2. Run Q-learning and SARSA on the repo's 4×4 GridWorld for 3,000 episodes with identical seeds and print mean return over the final 500 episodes for each.
-3. Modify `step` in your scratch copy to add a cliff row (for example, row 3 columns 1–2 give `-100` and reset to start). Retrain both algorithms and compare the greedy paths. Record which policy stays farther from the cliff.
-4. Run the PPO trainer from `08-ppo` while recording `mean_KL` and `clip_frac` for `epochs = 4` and `epochs = 30`. Print both diagnostics and the final mean return for each setting.
-5. Run the GRPO bandit from `12-rl-for-games` with `G = 8` and with `G = 2` for 400 updates. Compare greedy evaluation accuracy and the variance of the rewards over the final 50 updates.
+[2] Mnih, V., Kavukcuoglu, K., Silver, D., et al. (2013). *Playing Atari with Deep Reinforcement Learning.* arXiv:1312.5602. https://arxiv.org/abs/1312.5602 — Introduces deep Q-learning with experience replay, the basis of the DQN implementation in `05-dqn`.
 
-**Verification criteria:** Q-learning and SARSA both reach near-optimal return on the plain grid, the cliff variant shows SARSA choosing a safer greedy path than Q-learning, PPO with `epochs = 30` shows visibly larger `mean_KL` or higher `clip_frac` than `epochs = 4`, and GRPO with `G = 8` reaches higher and more stable evaluation accuracy than `G = 2`.
+[3] Schulman, J., Wolski, F., Dhariwal, P., et al. (2017). *Proximal Policy Optimization Algorithms.* arXiv:1707.06347. https://arxiv.org/abs/1707.06347 — Introduces the clipped surrogate objective implemented in `08-ppo`.
 
-**Next chapter:** [[AI/01_Courses/AI_From_Scratch/04_LLMs_And_Multimodal/01_Building_And_Training_LLMs_From_Scratch|01 — Building and training LLMs from scratch]]
+[4] Ouyang, L., Wu, J., Jiang, X., et al. (2022). *Training language models to follow instructions with human feedback.* arXiv:2203.02155. https://arxiv.org/abs/2203.02155 — Introduces the SFT, reward-model, and PPO RLHF pipeline implemented in `09-reward-modeling-rlhf`.
+
+[5] Rafailov, R., Sharma, A., Mitchell, E., et al. (2023). *Direct Preference Optimization: Your Language Model is Secretly a Reward Model.* arXiv:2305.18290. https://arxiv.org/abs/2305.18290 — Derives DPO as the closed-form reparameterization of the KL-regularized RLHF objective discussed in Section 4.
+
+[6] Shao, Z., Wang, P., Zhu, Q., et al. (2024). *DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models.* arXiv:2402.03300. https://arxiv.org/abs/2402.03300 — Introduces GRPO with group-relative advantages implemented in `12-rl-for-games`.
+
+[7] DeepSeek-AI, Guo, D., Yang, D., et al. (2025). *DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning.* arXiv:2501.12948. https://arxiv.org/abs/2501.12948 — Demonstrates large-scale RL from verifiable rewards for reasoning; the domain companion in `Build_Reasoning_Model_From_Scratch`.
+
+[8] Lightman, H., Kosaraju, V., Burda, Y., et al. (2023). *Let's Verify Step by Step.* arXiv:2305.20050. https://arxiv.org/abs/2305.20050 — Process-supervision alternative to outcome-only verifiers discussed in the GRPO section.
+
+---
+
+**Next chapter:** [[AI/01_Courses/AI_From_Scratch/04_LLMs_And_Multimodal/01_Building_And_Training_LLMs_From_Scratch|01 — Building and training LLMs from scratch]] takes the transformer and post-training stack into a full pretraining and alignment pipeline.

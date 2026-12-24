@@ -5,6 +5,9 @@ level: advanced
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapters 7–8"
+  - "Hu et al., LoRA: Low-Rank Adaptation of Large Language Models (arXiv:2106.09685, 2021)"
+  - "Dettmers et al., QLoRA: Efficient Finetuning of Quantized LLMs (arXiv:2305.14314, 2023)"
+  - "Ouyang et al., Training language models to follow instructions with human feedback (InstructGPT, arXiv:2203.02155, 2022)"
   - "AI Engineering from Scratch, phases/10-llms-from-scratch (SFT, distributed memory, gradient checkpointing, quantization, pipeline contracts)"
   - "AI Engineering from Scratch, phases/11-llm-engineering/08-fine-tuning-lora (LoRA and QLoRA implementation)"
 related:
@@ -24,32 +27,59 @@ tags:
   - quantization
   - model-merging
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Finetuning, Datasets, and GPU Memory
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#05 — Production infrastructure and governance|Production Infrastructure and Governance]]
 
+> [!abstract] Abstract
+> Finetuning adapts a foundation model's behavior by continuing gradient-based training on a target dataset, and its resource bill separates into a **GPU memory** term dominated by gradients, optimizer states, and activations, and a **data** term dominated by curation quality, coverage, and verification. Parameter-efficient methods such as **LoRA** freeze the base weights and learn a low-rank update $W' = W + \frac{\alpha}{r}BA$, cutting trainable-state memory by orders of magnitude [2], while **QLoRA** additionally quantizes the frozen base to 4-bit NormalFloat so a 65B model can be finetuned on a single 48 GB GPU [3]. The decisive engineering rule is that finetuning buys **form** (behavior, style, output structure, distillation) whereas retrieval buys **facts**, and that dataset quality—deduplicated, consistent, compliant, and verified—routinely beats raw quantity, with synthetic data requiring programmatic verification and real-data anchoring to avoid collapse. This note derives the memory accounting, compares adaptation and quantization methods, and codifies the dataset-engineering pipeline.
+
 **In one sentence:** Finetuning adapts a foundation model's behavior by updating some or all of its weights, which creates a GPU memory bill dominated by gradients and optimizer states and a data bill dominated by curation quality, so modern practice combines PEFT/quantization for the memory side with verified, deduplicated dataset engineering for the data side.
 
 **If you remember only one thing:** Finetuning is for **form** (behavior, style, output structure, distillation), while RAG is for **facts** (private, dynamic, or up-to-date knowledge)—exhaust prompting and simple RAG first, then budget all four training memory terms (weights, gradients, optimizer states, activations) before choosing full finetuning, LoRA, or QLoRA.
 
-## 1. Intuition and mental model
+> [!info] New to finetuning?
+> Starting from a strong base model is like learning a second musical instrument when you already play piano: rhythm, pitch, and harmony transfer, so you only practice the differences. Likewise, training memory is like four bags you must carry at once—the model's weights, saved activations for the backward pass, one gradient per trainable weight, and Adam's two optimizer moments—and shrinking the *trainable* part shrinks three of those four bags.
+
+## 1. Intuition and formal definitions
 
 Every adaptation technique changes a different part of the system. Prompt engineering and RAG leave weights frozen and change the input context; finetuning modifies the parameters themselves. Because pre-training already compressed broad language and reasoning skills into the weights, finetuning is a form of **transfer learning**: you nudge existing capability toward a target behavior instead of teaching language from scratch, which improves **sample efficiency** dramatically (millions of examples from scratch versus hundreds to thousands when starting from a strong base model).
 
-Think of finetuning like learning a second musical instrument when you already play piano: rhythm, pitch, and harmony transfer, so you only learn the differences. InstructGPT framed this as *unlocking* capabilities the base model already possesses but cannot trigger reliably through prompting alone. A competing transfer-learning approach, **feature-based transfer**, uses a frozen pre-trained model to extract embeddings and trains a separate downstream head; finetuning instead continues training the network itself.
+> [!note] Formal definition — finetuning and transfer learning
+> **Finetuning** continues training a pre-trained model's parameters $\theta$ on a target dataset $\mathcal{D}_{\text{ft}}$ to minimize a task loss $\mathcal{L}(\theta)$, starting from pre-trained initialization $\theta_0$. **Full finetuning** updates all parameters; **parameter-efficient finetuning (PEFT)** freezes most of $\theta_0$ and updates a small parameter subset $\Delta\theta$ with $\lvert\Delta\theta\rvert \ll \lvert\theta_0\rvert$.
+
+Think of finetuning like learning a second musical instrument when you already play piano: rhythm, pitch, and harmony transfer, so you only learn the differences. InstructGPT framed this as *unlocking* capabilities the base model already possesses but cannot trigger reliably through prompting alone [1]. A competing transfer-learning approach, **feature-based transfer**, uses a frozen pre-trained model to extract embeddings and trains a separate downstream head; finetuning instead continues training the network itself.
 
 The memory intuition is simpler than the math: inference only runs a forward pass, so it stores weights plus working activations and KV cache. Training also runs a backward pass, which needs one gradient per trainable parameter, and Adam keeps two optimizer states per trainable parameter. Reducing the *number of trainable parameters* (LoRA, QLoRA) shrinks those three extra copies far more than it shrinks the frozen weights—and activations, often forgotten, can exceed all of them on long sequences or large batches.
 
 The data intuition follows the same pattern: more training examples do not linearly buy more capability. **Data quality** is ingredient freshness, **data coverage** (diversity) is ingredient balance, and **data quantity** is how much you cook. A small, manually inspected, verified dataset routinely beats hundreds of thousands of noisy examples, and synthetic data only helps when it is programmatically verifiable and anchored by real human data.
 
-## 2. Internal mechanics (deep dive)
+```mermaid
+flowchart TD
+    A["Define eval criteria and benchmark"] --> B["Prompt engineering (systematic versioning)"]
+    B --> C["Add few-shot examples (1 to 50)"]
+    C --> D{"Main failure mode?"}
+    D -->|"Missing or outdated facts"| E["Simple RAG (e.g., BM25)"]
+    D -->|"Wrong style, format, or safety"| F["Finetuning (PEFT / LoRA)"]
+    E --> G{"Still failing?"}
+    G -->|"Information gaps"| H["Hybrid / embedding RAG"]
+    G -->|"Behavioral gaps"| F
+    H --> I["Combine RAG + finetuning if justified"]
+    F --> I
+```
+
+*Figure 1: Adaptation decision flow—diagnose information failures (fixed by retrieval) versus behavioral failures (fixed by finetuning) before spending GPU memory.*
+
+## 2. Deep-dive mechanics
 
 ### 2.1 When to finetune versus prompt versus RAG
 
 Anything trained after pre-training counts as finetuning. The main stages differ in objective, data format, and purpose:
+
+*Table 1: Finetuning stages by objective, data format, and use case.*
 
 | Stage / type | Training objective | Typical data format | Primary use case |
 | --- | --- | --- | --- |
@@ -77,6 +107,8 @@ Reasons not to finetune:
 
 When prompting hits a ceiling, diagnose the failure type before touching weights. **Information-based failures** (missing private data, outdated facts) are fixed by RAG retrieving current sources. **Behavior-based failures** (wrong tone, missing sections, broken output syntax) are fixed by finetuning reshaping how the model responds. In *Fine-Tuning or Retrieval?* (Ovadia et al., 2024), RAG dramatically beat finetuning on current-events QA, and **base model + RAG** even outperformed **finetuned model + RAG** on that factual task:
 
+*Table 2: Factual-QA accuracy—base model plus RAG versus finetuned variants.*
+
 | Model | Base | Base + RAG | FT-reg | FT-par | FT-reg + RAG | FT-par + RAG |
 | --- | --- | --- | --- | --- | --- | --- |
 | Mistral-7B | 0.481 | **0.875** | 0.504 | 0.588 | 0.810 | 0.830 |
@@ -85,26 +117,12 @@ When prompting hits a ceiling, diagnose the failure type before touching weights
 
 The two techniques are not mutually exclusive: in the same study's MMLU experiments, combining RAG with a finetuned model improved performance 43% of the time and offered no gain over RAG alone 57% of the time.
 
-```mermaid
-flowchart TD
-    A["Define eval criteria and benchmark"] --> B["Prompt engineering (systematic versioning)"]
-    B --> C["Add few-shot examples (1 to 50)"]
-    C --> D{"Main failure mode?"}
-    D -->|"Missing or outdated facts"| E["Simple RAG (e.g., BM25)"]
-    D -->|"Wrong style, format, or safety"| F["Finetuning (PEFT / LoRA)"]
-    E --> G{"Still failing?"}
-    G -->|"Information gaps"| H["Hybrid / embedding RAG"]
-    G -->|"Behavioral gaps"| F
-    H --> I["Combine RAG + finetuning if justified"]
-    F --> I
-```
-
 > [!question]- Think first: Your support assistant knows the product but returns outdated refund windows after a policy change last week, and it also ignores your strict JSON output schema. Which adaptation step comes first, and why?
 > **Solution:** Start with **RAG** over the live policy documents to fix the outdated facts, because information-based failures are cheaper and safer to solve with retrieval than by retraining weights. Add **finetuning** (or constrained decoding) afterward only if schema adherence remains a persistent behavioral failure.
 
 ### 2.2 Training memory math: weights, gradients, optimizer states, activations
 
-Training runs an inference-like forward pass and then a **backward pass** (backpropagation). Each step computes a **loss**, computes one **gradient** per **trainable parameter** (frozen parameters need no gradients), and updates trainable parameters with an **optimizer**—Adam is dominant for transformers. Optimizer state counts per trainable parameter:
+Training runs an inference-like forward pass and then a **backward pass** (backpropagation). Each step computes a **loss**, computes one **gradient** per **trainable parameter** (frozen parameters need no gradients), and updates trainable parameters with an **optimizer**—Adam is dominant for transformers [7][8]. Optimizer state counts per trainable parameter:
 
 - **Vanilla SGD:** 0 optimizer states.
 - **SGD with momentum:** 1 optimizer state.
@@ -114,11 +132,15 @@ Let $N$ be total parameters and $M$ bytes per parameter. Inference stores weight
 
 $$\text{Inference memory} \approx N \times M \times 1.2$$
 
+**Symbol legend:** $N$ = total parameter count; $M$ = bytes per stored parameter (e.g., 2 for FP16/BF16); the factor $1.2$ is an empirical allowance for working memory; memory is in bytes (divide by $10^9$ for GB using decimal units in these worked examples).
+
 Training stores four components:
 
 $$\text{Training memory} = \text{model weights} + \text{activations} + \text{gradients} + \text{optimizer states}$$
 
 With Adam, every trainable parameter adds 3 extra values: 1 gradient + 2 optimizer states. Under the simplified **pure 16-bit** convention (2 bytes per value, excluding activations), those 3 extra values cost $3 \times 2 = 6$ bytes per trainable parameter, and weights cost 2 bytes, giving $8N$ bytes total:
+
+*Table 3: Full-finetuning memory in the pure-16-bit convention (excluding activations).*
 
 | Model size ($N$) | Weights (FP32, 4 B) | Weights (FP16/BF16, 2 B) | Inference est. (16-bit, ×1.2) | Full FT gradients + Adam (16-bit) | Total full FT, pure-16-bit convention (no activations) |
 | --- | --- | --- | --- | --- | --- |
@@ -137,7 +159,9 @@ Activations must be saved during the forward pass so the backward pass can compu
 - **Selective checkpointing** keeps cheap-to-store activations and recomputes only expensive attention intermediates, saving roughly **5x** memory for under **5%** FLOP overhead.
 - Checkpointed backward reproduces the uncheckpointed gradients.
 
-When one GPU is insufficient, sharding and parallelism distribute the four memory terms. **FSDP** and **DeepSpeed ZeRO** shard parameters, gradients, and optimizer states across ranks; tensor and pipeline parallelism split computation itself; Megatron-LM's "3D parallelism" combines data, tensor, and pipeline axes. Parallelism strategies split different things:
+When one GPU is insufficient, sharding and parallelism distribute the four memory terms. **FSDP** and **DeepSpeed ZeRO** shard parameters, gradients, and optimizer states across ranks [6]; tensor and pipeline parallelism split computation itself; Megatron-LM's "3D parallelism" combines data, tensor, and pipeline axes. Parallelism strategies split different things:
+
+*Table 4: Distributed training parallelism strategies and their main communication cost.*
 
 | Strategy | What it splits | Main cost |
 | --- | --- | --- |
@@ -155,6 +179,8 @@ At 70B, weights alone are 140 GB (BF16), so you need at least two 80 GB GPUs bef
 
 Every number splits its bits across **sign** (1 bit), **range** (exponent bits), and **precision** (significand/mantissa bits):
 
+*Table 5: Numerical formats—bit width, dynamic range versus precision, and typical role.*
+
 | Format | Bits | Bytes | Range versus precision trade-off | Typical role |
 | --- | --- | --- | --- | --- |
 | **FP32** | 32 | 4 B | Full standard range and high precision (single precision) | Master weights, loss math |
@@ -165,7 +191,7 @@ Every number splits its bits across **sign** (1 bit), **range** (exponent bits),
 | **INT8 / INT4** | 8 / 4 | 1 B / 0.5 B | Fixed-point integers; extreme memory savings | Quantized inference |
 | **NF4** | 4 | 0.5 B | Information-theoretically optimal 4-bit bins for zero-mean normal weights | QLoRA base weights |
 
-**BF16 versus FP16 in practice:** both use 2 bytes, but `1234.56789` becomes `1235.0` in FP16 (0.035% error) and `1232.0` in BF16 (0.208% error). However, `123456.789` **overflows FP16 to `INF`**, while BF16 stores `123392.0`. BF16's 8-bit exponent matches FP32 dynamic range with a 7-bit mantissa; FP8 has two flavors—**E4M3** (4 exponent, 3 mantissa) for inference weights/activations and **E5M2** (5 exponent, 2 mantissa) for gradients where range matters more than precision.
+**BF16 versus FP16 in practice:** both use 2 bytes, but `1234.56789` becomes `1235.0` in FP16 (0.035% error) and `1232.0` in BF16 (0.208% error). However, `123456.789` **overflows FP16 to `INF`**, while BF16 stores `123392.0`. BF16's 8-bit exponent matches FP32 dynamic range with a 7-bit mantissa; FP8 has two flavors—**E4M3** (4 exponent, 3 mantissa) for inference weights/activations and **E5M2** (5 exponent, 2 mantissa) for gradients where range matters more than precision [8].
 
 **Quantization** converts weights from a higher-bit to a lower-bit format:
 
@@ -184,11 +210,13 @@ Production PTQ methods and scaling: symmetric quantization scales around zero, a
 - **Adapter-based (additive):** insert small trainable modules while keeping original weights frozen. Houlsby et al. (2019) inserted two adapters per BERT layer and came within 0.4% of full finetuning using only 3% of trainable parameters, at the cost of extra inference latency. Other examples: BitFit, IA3, LongLoRA.
 - **Soft prompt-based:** prepend trainable continuous vectors (not human-readable tokens) to input or layer activations—**prompt tuning** (input embeddings), **prefix-tuning** (every transformer layer), **P-Tuning**.
 
-**LoRA (Low-Rank Adaptation)** removes the inference-latency penalty by approximating the weight update $\Delta W$ for a frozen $W \in \mathbb{R}^{n \times m}$ as the product of two tiny matrices $A \in \mathbb{R}^{n \times r}$ and $B \in \mathbb{R}^{r \times m}$, with rank $r \ll n, m$. A $9 \times 9$ matrix has 81 parameters, while a $9 \times 1$ times $1 \times 9$ factorization uses 18 parameters ($r = 1$). Because the updated matrix keeps $W$'s exact shape, it can be merged before serving:
+**LoRA (Low-Rank Adaptation)** [2] removes the inference-latency penalty by approximating the weight update $\Delta W$ for a frozen $W \in \mathbb{R}^{n \times m}$ as the product of two tiny matrices $A \in \mathbb{R}^{n \times r}$ and $B \in \mathbb{R}^{r \times m}$, with rank $r \ll n, m$. A $9 \times 9$ matrix has 81 parameters, while a $9 \times 1$ times $1 \times 9$ factorization uses 18 parameters ($r = 1$). Because the updated matrix keeps $W$'s exact shape, it can be merged before serving:
 
 $$W' = W + \frac{\alpha}{r} B A$$
 
-Here $\alpha$ scales how strongly the adapter influences base weights (practitioners commonly test $\alpha:r$ ratios between 1:8 and 8:1). During training **$W$ stays frozen**; only $A$ and $B$ receive gradients and Adam optimizer states. The update works because foundation models have very **low intrinsic dimension** after pre-training: adaptation moves in a small subspace. On GPT-3 175B, LoRA matched or beat full finetuning with only ~4.7M trainable parameters (0.0027% of the model).
+**Symbol legend:** $W \in \mathbb{R}^{n \times m}$ = frozen pre-trained weight; $A \in \mathbb{R}^{n \times r}$, $B \in \mathbb{R}^{r \times m}$ = trainable low-rank factors; $r$ = rank ($r \ll n,m$); $\alpha$ = scaling hyperparameter; $B A$ = the low-rank update ($\Delta W$).
+
+Here $\alpha$ scales how strongly the adapter influences base weights (practitioners commonly test $\alpha:r$ ratios between 1:8 and 8:1). During training **$W$ stays frozen**; only $A$ and $B$ receive gradients and Adam optimizer states. The update works because foundation models have very **low intrinsic dimension** after pre-training: adaptation moves in a small subspace. On GPT-3 175B, LoRA matched or beat full finetuning with only ~4.7M trainable parameters (0.0027% of the model) [2].
 
 Where to apply LoRA and how to size it:
 
@@ -203,20 +231,22 @@ Two serving modes:
 1. **Merged serving (single task):** pre-merge $W'$ before deployment—**zero extra inference latency**.
 2. **Multi-LoRA serving (many tasks/customers):** keep one shared frozen base $W$ in memory and swap small $(A, B)$ adapters dynamically—slightly higher inference latency, dramatic storage savings. For a $4096 \times 4096$ matrix (16.8M parameters) served to **100 customers** at $r=8$ ($4096 \times 8 \times 2 = 65{,}536$ parameters per adapter): 100 merged copies need $16.8\text{M} \times 100 = 1.68\text{B}$ parameters, while one shared base plus 100 adapters needs $16.8\text{M} + 6.55\text{M} = 23.3\text{M}$ parameters—a **72x storage reduction**.
 
-**QLoRA** (Dettmers et al., 2023) attacks the base-weight bottleneck because shrinking already-tiny adapters barely moves the needle. Three innovations:
+**QLoRA** [3] attacks the base-weight bottleneck because shrinking already-tiny adapters barely moves the needle. Three innovations:
 
 1. **4-bit NormalFloat (NF4):** stores frozen base weights in 4-bit bins tuned for normally distributed pretrained weights, dequantizing to BF16 on the fly during forward and backward computation.
 2. **Double quantization:** quantizes the quantization constants themselves to save additional memory.
 3. **Paged optimizers:** page optimizer states between GPU VRAM and CPU RAM during memory spikes (long sequences) to avoid out-of-memory crashes.
 
-Together these allowed QLoRA to finetune a **65B-parameter model (Guanaco) on a single 48 GB GPU**, at the cost of slower training from constant quantization/dequantization. The scratch-course memory table shows the practical ladder for an **8B** model: full finetuning roughly **56 GB** (per its simplified convention; see the rigor note above for the corrected 64 GB / 128 GB accounting), LoRA on an FP16 base about **18 GB**, and QLoRA with a 4-bit base about **6 GB**, letting a 24 GB consumer GPU participate.
+Together these allowed QLoRA to finetune a **65B-parameter model (Guanaco) on a single 48 GB GPU**, at the cost of slower training from constant quantization/dequantization [3]. The scratch-course memory table shows the practical ladder for an **8B** model: full finetuning roughly **56 GB** (per its simplified convention; see the rigor note above for the corrected 64 GB / 128 GB accounting), LoRA on an FP16 base about **18 GB**, and QLoRA with a 4-bit base about **6 GB**, letting a 24 GB consumer GPU participate.
 
-> [!warning] Production trap: verify any merged adapter
+> [!warning] Technical rigor note: verify any merged adapter
 > `merge_lora_weights` is exact for one adapter on a frozen base, but merging multiple adapters or merging into a quantized base can introduce numerical drift. Always evaluate the merged checkpoint against the unmerged adapter on the same eval suite before replacing the serving model.
 
 ### 2.5 Model merging and multi-task finetuning
 
 When one model must handle multiple tasks, there are three strategies:
+
+*Table 6: Multi-task finetuning strategies and their main trade-off.*
 
 | Strategy | How it works | Main trade-off |
 | --- | --- | --- |
@@ -253,7 +283,7 @@ Hyperparameters that matter most:
 
 Two related SFT details: Alpaca showed 52,000 instruction-response pairs cost only $600 to generate and produced a usable assistant, and a 7B model finetuned on 10,000 high-quality pairs takes roughly an hour on one A100 80 GB at about 3,000 tokens/s. To reduce **catastrophic forgetting** during SFT, mix a small percentage (**2–5%**) of raw pretraining text into SFT batches (all-ones loss mask); `measure_forgetting` tracks how much general-language ability drifted from the base model. Data pipelines also pack documents into fixed-length sequences—below roughly **90% sequence utilization**, packing wastes training compute on padding. A complete pipeline is a hash-chained manifest of typed artifacts (tokenizer vocab/merges, dataset shards and dedup stats, checkpoints and optimizer states, SFT/alignment checkpoints with reference hashes, eval report with contamination checks using exact or 13-gram overlap, quantized weights with calibration hash and accuracy delta, server spec).
 
-> [!warning] Production trap: watch validation loss during SFT
+> [!warning] Production / technical rigor note: watch validation loss during SFT
 > During SFT on 5,000 examples, training loss can drop from 1.8 to 0.2 while validation loss drops from 1.8 to 1.1 and then climbs back to 1.6—clear **overfitting**. Reduce epochs (or add more diverse data, lower LoRA rank, or add regularization) and roll back to the checkpoint with the lowest validation loss.
 
 ### 2.7 Dataset engineering: quality, coverage, quantity, and synthesis
@@ -262,7 +292,7 @@ Historically ML was **model-centric** (fixed benchmark, better architecture). In
 
 Different phases use different datasets and units:
 
-- **Pre-training / continued pre-training:** raw unlabeled sequences measured in **tokens** (Llama 2 used 2 trillion; Llama 3 used ~16 trillion). Chinchilla scaling says model size and training tokens should scale together for a fixed compute budget (70B on 1.4T tokens beat Gopher-era 280B models), while later models such as Llama 3 deliberately overtrain beyond compute-optimal because the smaller serving model is cheaper forever.
+- **Pre-training / continued pre-training:** raw unlabeled sequences measured in **tokens** (Llama 2 used 2 trillion; Llama 3 used ~16 trillion). Chinchilla scaling says model size and training tokens should scale together for a fixed compute budget (70B on 1.4T tokens beat Gopher-era 280B models) [4], while later models such as Llama 3 deliberately overtrain beyond compute-optimal because the smaller serving model is cheaper forever [4].
 - **Supervised finetuning (SFT):** `(instruction, response)` pairs measured in **examples** (hundreds to tens of thousands).
 - **Preference finetuning:** `(instruction, winning response, losing response)` triplets, or `((instruction, response), score)` for reward models.
 
@@ -280,6 +310,8 @@ High-quality finetuning data meets **six criteria**:
 A small clean dataset often beats a massive noisy one: the Yi team found **10K carefully crafted instructions** beat hundreds of thousands of noisy ones, and **LIMA** (*Less Is More for Alignment*, 2023) finetuned a 65B Llama model on just **1,000 curated examples** to tie or beat GPT-4 on 43% of evaluated prompts (with lower robustness than production models). **Data coverage** ensures the model sees short and detailed prompts, typos, multiple languages, open-ended and yes/no outputs, and varying lengths. Zhou et al. (2023) compared three 2,000-example datasets (high-quality only, diverse only, both) on a 7B model; the combination consistently won.
 
 Llama 3's published domain mixes show how phases differ:
+
+*Table 7: Llama 3 domain mixes across pre-training, SFT, and preference finetuning.*
 
 | Domain | Pre-training | SFT | Preference finetuning |
 | --- | --- | --- | --- |
@@ -329,6 +361,8 @@ flowchart LR
     D -->|"Pass all checks"| F["Include in SFT dataset"]
 ```
 
+*Figure 2: Verifiable coding-data synthesis loop—execution feedback filters and repairs synthetic traces before they enter the SFT set.*
+
 Roughly **20%** of initially failing solutions self-corrected using execution feedback, turning failed drafts into high-quality training traces. For tasks without unit tests, verify synthetic data with **AI judges** (1–5 rubric scores, pass/fail classifiers), factual inconsistency checks, topic/outlier detectors, or heuristics (Self-Instruct dropped empty, overly short/long, repetitive, or input-echoing outputs). In **model distillation**, a smaller **student** trains on a larger **teacher's** outputs: DistilBERT kept 97% of BERT's quality at 40% smaller size and 60% faster speed, and Alpaca trained Llama 7B on `text-davinci-003` outputs. Always check the teacher model's license—many prohibit training competing models on their outputs.
 
 Synthetic data has **four hard limitations**:
@@ -369,8 +403,11 @@ A common diagnostic pattern: if scraped product reviews produce suspiciously lon
 - **GPU cost governance:** training and finetuning spend maps directly to the tagging, budget, and compliance controls in [[DevOps/Terraform/06_Security_Testing_And_CI_CD/03_Policy_As_Code_Compliance_And_FinOps|Policy as Code, Compliance, and FinOps]]; gate expensive runs with FLOP/GPU-hour/dollar plans before launching, just as infrastructure-as-code gates plan changes.
 - **Serving the result:** once a model or adapter is trained, memory sizing, quantization, and multi-LoRA serving connect to [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference Serving and Batching]], which covers KV-cache memory and serving-engine batching.
 - **Static versus dynamic knowledge:** the form-versus-facts split is the retrieval counterpart of [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle|RAG Architecture and Lifecycle]] and the prefix-layout discipline in [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering|Prompt Caching and Context Engineering]].
+- **Hardware and roofline:** activation recomputation, HBM capacity, and mixed-precision math connect to [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference Serving and Batching]] and the accelerator hierarchy it describes; deeper attention internals live in [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, Attention, and KV Cache]].
 
 ## 4. Common traps and troubleshooting
+
+*Table 8: Finetuning and dataset-engineering troubleshooting map.*
 
 | Symptom | Likely cause | Diagnostic signal | Fix |
 | --- | --- | --- | --- |
@@ -389,6 +426,8 @@ A common diagnostic pattern: if scraped product reviews produce suspiciously lon
 
 ## 5. Expert judgment (when to use and when not to)
 
+*Table 9: Adaptation choices—default method, upgrade experiment, and when to avoid.*
+
 | Need | Default choice | Upgrade experiment | Avoid when |
 | --- | --- | --- | --- |
 | Wrong facts / changing policy data | RAG (start with BM25, then hybrid) | Reranking + query rewriting | Facts change often—never bake them into weights |
@@ -402,40 +441,57 @@ A common diagnostic pattern: if scraped product reviews produce suspiciously lon
 
 The strongest expert habit is **measuring before paying**: build the eval suite first, test adaptation on 50–100 examples, plot the scaling curve, and only then commit to data collection or GPU memory. Choose `16N` memory math for real capacity planning, use gradient checkpointing and sharding before buying larger GPUs, and treat synthetic data as a verified supplement rather than a replacement for human data.
 
-## 6. Sources and evolution
-
-- **Chip Huyen, *AI Engineering* (2025), Chapter 7:** transfer learning stages; finetune-versus-RAG decision criteria; BloombergGPT/GPT-4, Grammarly, and Ovadia et al. tables; backpropagation and optimization state math; the simplified `8N` memory table; quantization and numerical-format table; PEFT families; LoRA math, rank guidance, multi-LoRA serving economics, GPT-3 175B 18M/4.7M figures; QLoRA; model merging families; base-model workflows and hyperparameters.
-- **Chip Huyen, *AI Engineering* (2025), Chapter 8:** data-centric AI shift and DataComp/DataPerf/dcbench; GPT-3 versus GPT-4 data-team scale; phase data units; six data-quality criteria; LIMA/Yi/Zhou coverage findings; Llama 3 domain mixes; data quantity factors and SNLI experiments; scaling curves and ossification; acquisition and licensing; augmentation versus synthesis; Self-Instruct/Alpaca, MetaMath, UltraChat, reverse instruction, swapped-order AI judges; Llama 3.1 2.7M coding loop; distillation and four synthetic-data limitations; model collapse; four-step processing pipeline, MinHash/Bloom hashing, Databricks HTML-cleaning findings, and exact chat-template matching.
-- **AI Engineering from Scratch, `phases/10-llms-from-scratch`:** MiniGPT parameter/memory breakdown; distributed parallelism table and 7B memory math; gradient checkpointing cost model (`sqrt(L)` checkpoints, 33% FLOPs, selective checkpointing ~5x/5%, activation memory `805M` values or 1.6 GB/layer at `d=8192, L=8192, B=1`); SFT masked loss (`create_loss_mask`), Alpaca cost, data mixing 2–5%, `measure_forgetting`; MinHash/LSH dedup parameters and quality/cleaning heuristics; sequence packing and 90% utilization; quantization implementation details (symmetric/asymmetric/per-channel, GPTQ/AWQ, GGUF, FP8 E4M3/E5M2); hash-chained artifact pipeline and contamination checks.
-- **AI Engineering from Scratch, `phases/11-llm-engineering/08-fine-tuning-lora`:** PyTorch `LoRALayer`/`LinearWithLoRA`/`inject_lora`/`merge_lora_weights` implementation, zero-init `B` and `1/sqrt(rank)` `A`, NF4 simulation with `block_size=64`, trainable/frozen parameter accounting, and the 8B full/LoRA/QLoRA memory ladder (corrected here against the rigor note).
-- **Cross-source reconciliation added here:** the `8N` pure-16-bit versus `16N` BF16 mixed-precision (FP32 master weights and FP32 Adam states) memory comparison, correction of the scratch-course 8B/56 GB arithmetic inconsistency, and the Llama 2 13B rank-2 LoRA adapter sizing (`3.28M` parameters / `6.55 MB`).
-
 ## Active recall
 
-**1. A legal Q&A assistant cites last year's tax brackets and also refuses your custom XML schema. What do you do first, and what do you do only if the problem persists?**
+**Question 1:** A legal Q&A assistant cites last year's tax brackets and also refuses your custom XML schema. What do you do first, and what do you do only if the problem persists?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Add **RAG** over the current tax documents first; add finetuning (or constrained decoding/schema validation) only if the XML format failure persists after retrieval.
 >
 > **Why:** Outdated facts are an information-based failure that retrieval fixes cheaply and immediately without retraining, while strict output form is a behavioral failure that finetuning or constrained decoding can address.
 
-**2. Estimate full-finetuning memory for a 13B model with Adam in the pure-16-bit convention and in BF16 mixed precision with FP32 master weights, excluding activations. Why do the two numbers differ?**
+**Question 2:** Estimate full-finetuning memory for a 13B model with Adam in the pure-16-bit convention and in BF16 mixed precision with FP32 master weights, excluding activations. Why do the two numbers differ?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Pure-16-bit: **104 GB** (26 GB weights + 78 GB gradients and Adam states at 3 extra 2-byte values per parameter). BF16 mixed precision with FP32 master weights and FP32 Adam states: **208 GB**.
 >
 > **Why:** Real mixed-precision training stores an FP32 master weight copy and FP32 optimizer moments, so the per-parameter state doubles from `8N` bytes to `16N` bytes; the 104 GB figure is a simplified lower bound and both exclude activations.
 
-**3. For Llama 2 13B with LoRA rank 2 applied to $W_q, W_k, W_v, W_o$ across 40 layers and model dimension 5,120, how many trainable parameters does LoRA add and how many bytes is the adapter at 16-bit?**
+**Question 3:** For Llama 2 13B with LoRA rank 2 applied to $W_q, W_k, W_v, W_o$ across 40 layers and model dimension 5,120, how many trainable parameters does LoRA add and how many bytes is the adapter at 16-bit?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** `40 × 5,120 × 2 × 2 × 4 = 3,276,800` parameters (about **3.28M**), or about **6.55 MB** at 2 bytes per parameter.
 >
 > **Why:** Each layer contributes `2 × d_model × r` parameters per targeted matrix (A and B), multiplied by rank 2 and four attention matrices; the frozen base still consumes 26 GB, which is why QLoRA quantizes the base rather than the adapter.
 
-**4. A team trains generation after generation on unverified outputs from the previous model and sees quality decay. What is this called, why does it happen, and how do you prevent it while still using synthetic data?**
+**Question 4:** A team trains generation after generation on unverified outputs from the previous model and sees quality decay. What is this called, why does it happen, and how do you prevent it while still using synthetic data?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** **Model collapse**: recursive training on AI-generated data over-samples probable tokens and drops rare tail events, shrinking diversity each generation. Prevent it by mixing **real human data** with **programmatically verified synthetic data** (unit tests, linters, compilers, back-translation, order-swapped AI judges) and keeping lineage/contamination checks.
 >
 > **Why:** Generative models prefer high-probability patterns, so unanchored recursive loops irreversibly narrow the distribution; verification removes wrong traces and real-data anchoring preserves the tails.
+
+**Question 5:** A team must serve 100 customer-specific adapters on one base model and cut cost; should they merge 100 full models or use multi-LoRA? Quantify for a single $4096 \times 4096$ matrix at rank 8.
+
+> [!success]- Show solution
+> **Answer:** Use **multi-LoRA**. 100 merged copies require $16.8\text{M} \times 100 = 1.68\text{B}$ parameters, while one shared base plus 100 rank-8 adapters ($65{,}536$ parameters each) needs $16.8\text{M} + 6.55\text{M} \approx 23.3\text{M}$ parameters—a **72x storage reduction**—at the cost of slightly higher inference latency from dynamic adapter swaps.
+>
+> **Why:** LoRA's low-rank factors are tiny relative to the base; sharing the frozen base amortizes weight memory across tasks while keeping per-task adaptation cheap.
+
+## References
+
+[1] Long Ouyang, Jeff Wu, Xu Jiang et al. (2022). *Training language models to follow instructions with human feedback.* arXiv:2203.02155. https://arxiv.org/abs/2203.02155 — Establishes the SFT → reward model → PPO+KL RLHF pipeline and the alignment-tax concept.
+
+[2] Edward J. Hu, Yelong Shen, Phillip Wallis et al. (2021). *LoRA: Low-Rank Adaptation of Large Language Models.* arXiv:2106.09685. https://arxiv.org/abs/2106.09685 — Introduces low-rank adapter updates that match full finetuning with orders of magnitude fewer trainable parameters.
+
+[3] Tim Dettmers, Artidoro Pagnoni, Ari Holtzman et al. (2023). *QLoRA: Efficient Finetuning of Quantized LLMs.* arXiv:2305.14314. https://arxiv.org/abs/2305.14314 — Combines 4-bit NormalFloat, double quantization, and paged optimizers to finetune 65B models on a single 48 GB GPU.
+
+[4] Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch et al. (2022). *Training Compute-Optimal Large Language Models.* arXiv:2203.15556. https://arxiv.org/abs/2203.15556 — Chinchilla scaling: parameters and training tokens should scale together for a fixed compute budget.
+
+[5] Jared Kaplan, Sam McCandlish, Tom Henighan et al. (2020). *Scaling Laws for Neural Language Models.* arXiv:2001.08361. https://arxiv.org/abs/2001.08361 — Empirical power-law scaling of loss with parameters, data, and compute.
+
+[6] Samyam Rajbhandari, Jeff Rasley, Olatunji Ruwase et al. (2019). *ZeRO: Memory Optimizations Toward Training Trillion Parameter Models.* arXiv:1910.02054. https://arxiv.org/abs/1910.02054 — Shards optimizer states, gradients, and parameters to remove data-parallel memory redundancy.
+
+[7] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4 — Chapters 7–8: finetuning stages, memory math, PEFT/LoRA/QLoRA, model merging, hyperparameters, and the dataset-engineering pipeline.
+
+[8] Chris Fregly (2025). *AI Systems Performance Engineering: Optimizing Hardware, Software, and Algorithms for AI.* O'Reilly Media — Numerical formats, mixed precision, hardware memory hierarchy, and performance implications of quantization and parallelism.

@@ -19,13 +19,16 @@ tags:
   - decision-matrix
   - troubleshooting
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 
 # 02 — Cheat sheet and decision matrix
 
 > Up: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering index]] · Reference: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering#Start here|Start here]] · Prev: [[AI/03_Labs_And_Practice/AI_Engineering/01_AI_Engineering_6_Labs|01 — Hands-on AI engineering labs]] · Next: [[AI/03_Labs_And_Practice/Practice_Exams/AI_Engineering_Exam_30Q|03 — Practice exam and objective map]]
+
+> [!abstract] Abstract
+> AI engineering turns foundation models into reliable applications by diagnosing the actual bottleneck before changing models or prompts [1]. Model behavior is governed by scaling laws that relate loss to parameters, data, and compute [2], while serving cost and latency are dominated by memory traffic: paged KV-cache management raises serving throughput [3] and IO-aware attention removes quadratic memory materialization [4]. Adaptation choices span low-rank fine-tuning [5] and quantized fine-tuning [6], and evaluation pairs deterministic checks with calibrated LLM judges [7]. This cheat sheet condenses the core equations, selection matrices, architecture checklist, and production failure modes across the AI engineering stack.
 
 **In one sentence:** A scannable desk reference covering every core formula, build-vs-buy and adaptation decision matrix, the 5-step AI architecture checklist, and 20 production failure modes from Chapters 1–10.
 
@@ -51,6 +54,8 @@ updated: 2026-12-22
 | Throughput | $$\text{TPS} = \frac{\text{Total output tokens}}{\text{Total time (s)}}$$ | Aggregate system capacity across concurrent requests. | [[AI/01_Courses/AI_Engineering_Huyen/05_Inference_Architecture_And_Feedback/01_Inference_Optimization\|Ch. 9]] |
 | Goodput | $$\text{Goodput} = \frac{\text{Requests meeting SLO}}{\text{Total time (s)}}$$ | Effective throughput counting only responses meeting latency SLOs. | [[AI/01_Courses/AI_Engineering_Huyen/05_Inference_Architecture_And_Feedback/01_Inference_Optimization\|Ch. 9]] |
 
+*Table 1: Core formulas quick-reference card covering evaluation metrics, fine-tuning memory, LoRA scaling, KV-cache sizing, and serving latency/throughput.*
+
 ## 2. Decision matrices
 
 ### Build vs. buy (API vs. open-weights self-hosting)
@@ -64,6 +69,8 @@ updated: 2026-12-22
 | Customization | Prompting, RAG, limited API finetuning. | Full weight access, LoRA, quantization, custom decoding. |
 | Model lineage stability | Providers may deprecate or silently update weights. | Exact pinned weights reproducible indefinitely. |
 
+*Table 2: Build-versus-buy criteria comparing a model API with open-weights self-hosting.*
+
 ### Prompting vs. RAG vs. finetuning
 
 | Requirement | Best starting choice | Why |
@@ -73,6 +80,8 @@ updated: 2026-12-22
 | Consistent tone, schema, or domain behavior | Finetuning | Bakes behavior into weights and shrinks prompt length. |
 | Reducing latency/cost of a long system prompt | Finetuning | Distills repeated few-shot instructions into a smaller model. |
 | Complex multi-step reasoning over live tools | Prompting + Agents | Combines planning, tool calls, and external state verification. |
+
+*Table 3: Prompting, RAG, fine-tuning, and agent selection by requirement.*
 
 ### Evaluation method selector
 
@@ -84,6 +93,8 @@ updated: 2026-12-22
 | Head-to-head model ranking | Pairwise comparison (A/B and B/A) with Elo/BT | Non-transitivity and tie-rate inflation. |
 | Pre-trained / finetuned base models | Perplexity / BPB on held-out domain corpus | Low perplexity does not guarantee instruction following. |
 
+*Table 4: Evaluation method selector by output type and its primary pitfall.*
+
 ### Optimization bottleneck selector (prefill vs. decode)
 
 | Phase | Dominant bottleneck | Primary levers |
@@ -92,6 +103,8 @@ updated: 2026-12-22
 | Decode (generating output tokens) | Memory bandwidth-bound | Continuous batching, speculative decoding, quantization (W4A16/FP8), GQA/MQA, KV-cache paging. |
 | Very long context / high concurrency | Memory capacity-bound | PagedAttention, KV-cache quantization, tensor parallelism, sliding-window attention. |
 
+*Table 5: Serving optimization bottleneck selector comparing compute-bound prefill, memory-bandwidth-bound decode, and memory-capacity-bound long context.*
+
 ### Caching strategy selector
 
 | Cache type | Key | Best for | Main risk |
@@ -99,6 +112,8 @@ updated: 2026-12-22
 | Prompt (prefix) cache | Exact leading token prefix | Shared system prompts, large static documents, few-shot blocks | Low reuse if dynamic user data appears too early in the prompt. |
 | Exact response cache | Normalized query string / hash | Identical FAQs, deterministic lookups, repeated API calls | Stale answers if underlying knowledge changes without invalidation. |
 | Semantic cache | Embedding vector similarity | Paraphrased FAQs with high repetition | False-positive hits returning wrong answers; embedding/search overhead. |
+
+*Table 6: Caching strategy selector comparing prompt/prefix, exact-response, and semantic caches by key, best use, and main risk.*
 
 ## 3. Progressive 5-step AI architecture checklist (Ch. 10)
 
@@ -139,5 +154,17 @@ For the unified cross-course lookup with stable `AI-TR` identifiers, see the [[A
 | Semantic cache serves wrong user's answer | Similarity threshold too loose or missing tenant key | Tighten cosine threshold, scope cache keys by tenant/permissions, and bypass for dynamic queries. | Ch. 10 |
 | Cost spikes after launch | Routing every trivial query to frontier model | Add a model router to send simple classification/FAQs to small fast models. | Ch. 10 |
 | Zero thumbs-up/down ratings to learn from | Explicit feedback has low participation | Track implicit signals: copy, accept, regenerate, heavy edit, and session abandonment. | Ch. 10 |
+
+*Table 7: Symptom, likely root cause, and fix triage across twenty production failure modes, mapped to their book chapters.*
+
+## References
+
+1. **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4 — Primary textbook for the AI engineering stack, evaluation, RAG, fine-tuning, inference, and feedback loops.
+2. **Jared Kaplan, Sam McCandlish, Tom Henighan et al. (2020).** *Scaling Laws for Neural Language Models.* arXiv:2001.08361. https://arxiv.org/abs/2001.08361 — Establishes power-law scaling of language-model loss with parameters, data, and compute.
+3. **Woosuk Kwon, Zhuohan Li, Siyuan Zhuang et al. (2023).** *Efficient Memory Management for Large Language Model Serving with PagedAttention.* arXiv:2309.06180. https://arxiv.org/abs/2309.06180 — Introduces paged KV-cache management and continuous batching for high-throughput serving.
+4. **Tri Dao, Daniel Y. Fu, Stefano Ermon et al. (2022).** *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness.* arXiv:2205.14135. https://arxiv.org/abs/2205.14135 — Reduces attention HBM traffic by tiling and online softmax.
+5. **Edward J. Hu, Yelong Shen, Phillip Wallis et al. (2021).** *LoRA: Low-Rank Adaptation of Large Language Models.* arXiv:2106.09685. https://arxiv.org/abs/2106.09685 — Introduces low-rank adapter matrices for parameter-efficient fine-tuning.
+6. **Tim Dettmers, Artidoro Pagnoni, Ari Holtzman et al. (2023).** *QLoRA: Efficient Finetuning of Quantized LLMs.* arXiv:2305.14314. https://arxiv.org/abs/2305.14314 — Enables 4-bit quantized base weights with low-rank adapters and paged optimizers.
+7. **Lianmin Zheng, Wei-Lin Chiang, Ying Sheng et al. (2023).** *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena.* arXiv:2306.05685. https://arxiv.org/abs/2306.05685 — Analyzes LLM-as-a-judge agreement, position bias, verbosity bias, and self-enhancement bias.
 
 **Next note:** [[AI/03_Labs_And_Practice/Practice_Exams/AI_Engineering_Exam_30Q|03 — Practice exam and objective map]]

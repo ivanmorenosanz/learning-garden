@@ -9,11 +9,16 @@ sources:
   - "AI Engineering from Scratch, Phase 6 — Speech and Audio Foundations"
   - "AI Engineering from Scratch, Phase 12 — Multimodal AI, VLMs, and Embodied Models"
   - "AI Engineering from Scratch, Phase 7 — Transformers, Attention, and Scaling (ViT and Whisper reuse)"
+  - "Prince, Understanding Deep Learning (2023/2026), Chapters 14–18"
+  - "Goodfellow et al. (2014) — Generative Adversarial Networks; Arjovsky et al. (2017) — Wasserstein GAN"
+  - "Kingma and Welling (2013) — Auto-Encoding Variational Bayes; Dinh et al. (2016) — Real NVP; Kingma and Dhariwal (2018) — Glow"
+  - "Ho et al. (2020) — DDPM; Song et al. (2020) — DDIM; Lipman et al. (2022) — Flow Matching"
 related:
   - "[[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, Attention, and KV Cache]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Tokenization_And_Embeddings|Tokenization and Embeddings]]"
   - "[[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Embeddings_And_Vector_Search|Embeddings and Vector Search]]"
   - "[[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle|RAG Architecture and Lifecycle]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning|Understanding Deep Learning course]]"
 tags:
   - ai
   - ai-engineering
@@ -24,12 +29,15 @@ tags:
   - vision
   - audio
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Generative Models, Multimodal AI, and Diffusion
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#01 — Foundations and core models|01 — Foundations and core models]]
+
+> [!abstract] Abstract
+> Generative models learn to approximate an unknown data distribution through explicit likelihoods, variational bounds, adversarial games, or continuous-time transport. The major families make distinct trade-offs: variational autoencoders optimize the evidence lower bound (ELBO) with a reparameterized latent, generative adversarial networks learn an implicit sampler through a minimax or Wasserstein game [1][2], normalizing flows invertible maps compute exact likelihoods via change of variables [3][4], and diffusion and flow-matching models learn vector fields or noise predictors that transport noise to data over many or few steps [5][6][7]. This atom derives those objectives, contrasts their sampling and stability properties, and connects them to multimodal systems where images, audio, and text share tokenizers or continuous-patch losses.
 
 **In one sentence:** Generative models are different compromises for learning a sampler from an unknown data distribution, and multimodal AI turns pixels, video frames, audio waveforms, and robot actions into tokens or continuous patches that a shared transformer can see, hear, read, generate, and act on.
 
@@ -37,7 +45,7 @@ updated: 2026-12-22
 
 ## 1. Intuition and mental model
 
-A generative model learns to draw new samples from `p_data(x)`. In high dimensions data sits on a thin manifold (a 512×512 RGB image has roughly 786,000 coordinates), so writing down the density directly is hopeless. Every surviving family makes a different compromise: **explicit tractable** densities (autoregressive models, normalizing flows), **explicit approximate** bounds (VAEs, diffusion), **implicit** generators (GANs), **score/continuous-time** models (score SDEs, flow matching), and **token autoregressive** models (VQ-VAE plus a transformer, VAR). The key split is explicit versus implicit density: with a density you can ask "how likely is this point?" and optimize a stable likelihood bound; with an implicit generator you can only sample, which is why GANs need an adversarial classifier to supply a learning signal.
+A generative model learns to draw new samples from `p_data(x)`. In high dimensions data sits on a thin manifold (a 512×512 RGB image has roughly 786,000 coordinates), so writing down the density directly is hopeless. Every surviving family makes a different compromise: **explicit tractable** densities (autoregressive models, normalizing flows), **explicit approximate** bounds (VAEs, diffusion), **implicit** generators (GANs), **score/continuous-time** models (score SDEs, flow matching), and **token autoregressive** models (VQ-VAE plus a transformer, VAR). The key split is explicit versus implicit density: with a density you can ask "how likely is this point?" and optimize a stable likelihood bound; with an implicit generator you can only sample, which is why GANs need an adversarial classifier to supply a learning signal [1].
 
 For vision and audio, think in terms of **inductive bias**. A convolution assumes local, translation-equivariant patterns and reuses one small kernel everywhere; a spectrogram turns sound into a 2D time-frequency image; a transformer trades that locality prior for scale and flexibility by cutting any modality into tokens. Vision-language and audio-language models then attach those modality encoders to a language model through a connector, gated cross-attention, or a shared vocabulary. Embodied models go one step further and map observations to actions, with deterministic safety clamps below the learned policy.
 
@@ -53,10 +61,13 @@ flowchart TD
     NET --> REV
     REV --> X0H["Sample x_0 (or latent z_0, then VAE decode)"]
 ```
+*Figure 1: Diffusion training adds noise with a closed-form forward process and trains one denoiser to reverse it.*
 
 ## 2. Internal mechanics (deep dive)
 
 ### 2.1 The generative taxonomy and the density trade-off
+
+*Table 1: Generative model families.*
 
 | Family | What it learns | Example | Strength | Failure mode |
 |---|---|---|---|---|
@@ -70,9 +81,22 @@ A kernel density estimate (KDE) is an explicit normalized function centered on e
 
 ### 2.2 VAEs: making the latent code sampleable
 
-A plain autoencoder minimizes `||x - decoder(encoder(x))||^2`, which compresses well but leaves the latent space unstructured: decode a random point and you get noise. A **variational autoencoder (VAE)** makes the encoder output two vectors, `mu` and `log_sigma2`, defines `q(z | x) = N(mu, diag(sigma^2))`, and pulls that distribution toward a fixed prior `N(0, I)` with a KL penalty.
+A plain autoencoder minimizes `||x - decoder(encoder(x))||^2`, which compresses well but leaves the latent space unstructured: decode a random point and you get noise. A **variational autoencoder (VAE)** makes the encoder output two vectors, `mu` and `log_sigma2`, defines `q(z | x) = N(mu, diag(sigma^2))`, and pulls that distribution toward a fixed prior `N(0, I)` with a KL penalty [8].
 
-Sampling `z ~ q(z | x)` is not differentiable, so the VAE uses the **reparameterization trick**: `z = mu + sigma * epsilon` with `epsilon ~ N(0, I)`. Gradients flow through `mu` and `sigma`; only the noise sample is outside the computation graph. The loss is the negative ELBO:
+The marginal likelihood is intractable because it integrates over all latents, so the VAE optimizes the evidence lower bound. By Jensen's inequality:
+
+$$
+\log p(x) \ge \mathbb{E}_{q(z \mid x)}\left[\log p(x \mid z)\right] - D_{KL}\left(q(z \mid x) \,\|\, p(z)\right) = \text{ELBO}.
+$$
+
+| Symbol | Meaning |
+|---|---|
+| $q(z \mid x)$ | Encoder posterior approximated as diagonal Gaussian |
+| $p(z)$ | Fixed prior $\mathcal{N}(0, I)$ |
+| $p(x \mid z)$ | Decoder likelihood (Gaussian for continuous data, Bernoulli/categorical for bounded data) |
+| $\beta$ | Weight on the KL term balancing reconstruction and prior matching |
+
+The gap between $\log p(x)$ and the ELBO is exactly $D_{KL}(q(z\mid x)\|p(z\mid x))$, so maximizing the ELBO maximizes likelihood and tightens the variational approximation. Sampling `z ~ q(z | x)` is not differentiable, so the VAE uses the **reparameterization trick**: `z = mu + sigma * epsilon` with `epsilon ~ N(0, I)`. Gradients flow through `mu` and `sigma`; only the noise sample is outside the computation graph. The loss is the negative ELBO:
 
 ```text
 recon = ||x - x_hat||^2
@@ -87,9 +111,39 @@ The Gaussian KL is computed in closed form rather than by Monte Carlo. `beta` tr
 
 **Good:** anneal `beta` from near zero, lower its final value, or use free bits so inactive dimensions stop being penalized.
 
+> [!question]- Think first: Why does the VAE require the reparameterization trick, and what changes if `beta` is set very high from epoch one?
+> **Solution:** Sampling `z ~ q(z | x)` has no derivative with respect to `mu` and `sigma`, so writing `z = mu + sigma * epsilon` with fixed noise moves randomness outside the parameter path and lets gradients flow through `mu` and `sigma`. A very high `beta` makes the KL term dominate, pushing the posterior toward the prior (posterior collapse), so reconstruction stays poor and the decoder outputs the dataset mean.
+>
+> **Why:** Backpropagation needs a differentiable path through the stochastic node, and the KL term is a regularizer whose weight must be balanced against reconstruction or annealed.
+
+### 2.2.1 Normalizing flows: exact likelihood through invertible maps
+
+A normalizing flow defines a bijection $f: \mathbb{R}^D \to \mathbb{R}^D$ mapping data to a simple base density $p_z$ (usually Gaussian). The change-of-variables formula gives exact likelihood [3][4]:
+
+$$
+\log p_x(x) = \log p_z(f(x)) + \log \left|\det \frac{\partial f(x)}{\partial x}\right|.
+$$
+
+| Symbol | Meaning |
+|---|---|
+| $f$ | Invertible network; sampling uses $x = f^{-1}(z)$ |
+| $\frac{\partial f}{\partial x}$ | Jacobian matrix of the transformation |
+| $\log|\det J|$ | Volume change term; must be cheap to compute |
+| $K$ | Number of flow steps composed as $f = f_K \circ \dots \circ f_1$ |
+
+Stacking invertible layers keeps the model invertible and makes the log-determinant additive across steps. **RealNVP** (Dinh et al., 2016) uses **affine coupling layers**: split input into $x_1, x_2$; leave $x_1$ unchanged; transform $x_2 \mapsto x_2 \odot \exp(s(x_1)) + t(x_1)$. The Jacobian is triangular, so $\log|\det J| = \sum_i s(x_1)_i$, and computation is $O(D)$ [3]. **Glow** (Kingma and Dhariwal, 2018) adds invertible $1 \times 1$ convolutions (a learned channel-mixing matrix whose log-det is computed from its LU decomposition) and ActNorm layers, enabling high-resolution image synthesis and exact likelihood evaluation [4]. Flows give exact densities and fast one-shot sampling but require architectural invertibility and equal latent/data dimensions, which makes them less flexible than diffusion for high-resolution generation.
+
 ### 2.3 GANs, conditional GANs, Pix2Pix, and StyleGAN
 
-A VAE's MSE decoder predicts the mean of plausible outputs, which is a blurry image. A **GAN** replaces pixel distance with a learned classifier: a generator `G(z)` maps noise to samples; a discriminator `D(x)` outputs the probability that a sample is real. They play a minimax game: train `D` to separate real from fake, train `G` to fool `D`. The original generator objective `log(1 - D(G(z)))` saturates when `D` is confident, so practical GANs use the **non-saturating loss** `-log D(G(z))`, whose derivative with respect to the discriminator logit is `p - 1`, giving a strong gradient when `D` is near zero.
+A VAE's MSE decoder predicts the mean of plausible outputs, which is a blurry image. A **GAN** replaces pixel distance with a learned classifier: a generator `G(z)` maps noise to samples; a discriminator `D(x)` outputs the probability that a sample is real. They play a minimax game: train `D` to separate real from fake, train `G` to fool `D` [1]:
+
+$$
+\min_G \max_D \; \mathbb{E}_{x \sim p_{\text{data}}}[\log D(x)] + \mathbb{E}_{z}[\log(1 - D(G(z)))].
+$$
+
+The original generator objective `log(1 - D(G(z)))` saturates when `D` is confident, so practical GANs use the **non-saturating loss** `-log D(G(z))`, whose derivative with respect to the discriminator logit is `p - 1`, giving a strong gradient when `D` is near zero.
+
+*Table 2: GAN instability symptoms and remedies.*
 
 | Symptom | Likely cause | Repository fix to try |
 |---|---|---|
@@ -98,6 +152,23 @@ A VAE's MSE decoder predicts the mean of plausible outputs, which is a blurry im
 | Both `D` outputs near 0.5 early | Generator too strong or learning rate too high | Balance `g_lr` and `d_lr` |
 
 Stabilizers include lower discriminator learning rate, spectral normalization, and WGAN's Wasserstein objective with a gradient penalty. Loss curves in adversarial training oscillate even when quality improves, so inspect sample distributions and mode coverage at fixed intervals.
+
+#### 2.3.1 WGAN: Wasserstein distance and the Lipschitz critic
+
+The Jensen-Shannon divergence used by the original GAN saturates and provides poor gradients when the generator distribution and data distribution have disjoint supports. **Wasserstein GAN** replaces the discriminator with a **critic** $f_w$ that estimates the 1-Wasserstein distance via the Kantorovich–Rubinstein dual [2]:
+
+$$
+\max_{w: \|f_w\|_L \le 1} \; \mathbb{E}_{x \sim p_{\text{data}}}[f_w(x)] - \mathbb{E}_{z \sim p_z}[f_w(G(z))].
+$$
+
+| Symbol | Meaning |
+|---|---|
+| $f_w$ | Critic (not probability discriminator); outputs a scalar score |
+| $\|f_w\|_L \le 1$ | 1-Lipschitz constraint, enforced by weight clipping or gradient penalty |
+| $W_1$ | Earth-mover distance with smoother, non-saturating gradients |
+| $\lambda_{\text{GP}}$ | Gradient-penalty weight in WGAN-GP |
+
+Because the critic must be 1-Lipschitz, WGAN clips weights to `[-c, c]` (crude but the original recipe) or adds a gradient penalty $\lambda_{\text{GP}}(\lVert \nabla_{\hat{x}} f_w(\hat{x})\rVert_2 - 1)^2$ on interpolated samples (WGAN-GP), which yields more stable training across architectures. The critic is trained several steps per generator step and has no sigmoid output or log loss; its loss decreases as generated quality improves, giving a meaningful training curve unlike the oscillating GAN minimax loss [2].
 
 **Conditional GANs and Pix2Pix.** Conditioning adds a signal `c` to both networks: `G(z, c)` and `D(x, c)`. In Pix2Pix the condition is a full input image, the generator is a U-Net with skip connections so low-level structure survives the bottleneck, and the discriminator is a **PatchGAN** that scores overlapping patches rather than the whole image. The generator loss combines an adversarial term with an L1 reconstruction term, `-log D(x, G(x)) + lambda * ||y - G(x)||_1`, typically with `lambda = 100`; L1 encourages sharper edges than L2. The discriminator must see the pair `(condition, output)` so it can judge consistency, not just realism. **CycleGAN** removes the paired-data requirement by training two generators `G: X -> Y` and `F: Y -> X` with a cycle-consistency loss `||F(G(x)) - x||_1` plus the reverse.
 
@@ -114,18 +185,41 @@ StyleGAN2 replaced AdaIN with weight demodulation to remove droplet artifacts; S
 
 The non-saturating form avoids the vanishing gradient of `log(1 - D(G(z)))`: when `D` confidently classifies a fake as fake, `D(G(z))` is near zero and `log(1 - D(G(z)))` is near zero, so its gradient is tiny. In `-log D`, a value near zero produces a large gradient, giving the generator a strong push away from the mistake.
 
-### 2.4 Diffusion: DDPM, latent diffusion, guidance, and control
+> [!question]- Think first: Why is WGAN's critic loss a useful progress signal while the original GAN discriminator loss oscillates without tracking sample quality?
+> **Solution:** The critic estimates a Wasserstein distance, which is continuous and decreases smoothly as the generator distribution approaches the data distribution. The original discriminator minimizes a classification loss that saturates once real and fake are separated, so its value says little about sample quality. The Lipschitz constraint prevents unbounded critic scores that would break the distance estimate.
+>
+> **Why:** A meaningful scalar distance requires a constrained function class; an unconstrained discriminator can achieve perfect separation even when generated samples are poor.
 
-Diffusion adds Gaussian noise to data over `T` small steps and trains one network to predict the noise added. For a schedule `beta_t` with `alpha_t = 1 - beta_t` and `alpha_bar_t = prod alpha_s`, the forward process has a closed form:
+### 2.4 Diffusion: DDPM, DDIM, latent diffusion, guidance, and control
+
+Diffusion adds Gaussian noise to data over `T` small steps and trains one network to predict the noise added [5]. For a schedule `beta_t` with `alpha_t = 1 - beta_t` and `alpha_bar_t = prod alpha_s`, the forward process has a closed form:
 
 ```text
 x_t = sqrt(alpha_bar_t) * x_0 + sqrt(1 - alpha_bar_t) * epsilon
 L = E[ || epsilon - eps_theta(x_t, t) ||^2 ]
 ```
 
+| Symbol | Meaning |
+|---|---|
+| $x_0$ | Clean data sample |
+| $\bar{\alpha}_t$ | Cumulative product of $1 - \beta_s$ up to step $t$ |
+| $\epsilon$ | Standard Gaussian noise added at step $t$ |
+| $\epsilon_\theta(x_t, t)$ | Denoising network prediction of the added noise |
+
 Sampling starts from `x_T ~ N(0, I)` and applies the reverse step for `t = T-1 ... 0`: estimate `eps_theta`, compute the posterior mean `(x_t - beta_t / sqrt(1 - alpha_bar_t) * eps_theta) / sqrt(alpha_t)`, and add noise of scale `sqrt(beta_t)` except on the final step, which should land on the deterministic data estimate. The network needs to know which timestep it is denoising: a sinusoidal embedding `sin_embed(t, T, dim)` is concatenated in the toy, while production U-Nets use FiLM conditioning. The reference toy builds linear `betas` from `1e-4` to `0.02`, trains 4,000 steps on a two-mode 1-D mixture, and runs the reverse chain.
 
 Failure modes to know: the schedule matters (cosine schedules often improve FID over linear), raw timestep scalars do not condition image models properly, and epsilon prediction has poor signal-to-noise at extreme timesteps, which is why SD3, Flux, and SDXL use **v-prediction** `v = alpha * epsilon - sigma * x`.
+
+#### 2.4.1 DDIM: deterministic and fewer-step sampling
+
+DDPM's reverse chain is stochastic and requires hundreds of steps. **DDIM** (Denoising Diffusion Implicit Models) defines a non-Markovian forward chain with the same marginals and derives a deterministic reverse sampler by setting the stochastic noise term to zero [6]. With variance parameter $\eta \in [0, 1]$, the DDIM update is:
+
+$$
+x_{t-1} = \sqrt{\bar{\alpha}_{t-1}}\,\hat{x}_0 + \sqrt{1 - \bar{\alpha}_{t-1} - \sigma_t^2}\,\epsilon_\theta(x_t, t) + \sigma_t \epsilon,
+\quad \sigma_t = \eta\sqrt{\frac{1 - \bar{\alpha}_{t-1}}{1 - \bar{\alpha}_t}\left(1 - \frac{\bar{\alpha}_t}{\bar{\alpha}_{t-1}}\right)}
+$$
+
+where $\hat{x}_0 = (x_t - \sqrt{1 - \bar{\alpha}_t}\,\epsilon_\theta(x_t, t))/\sqrt{\bar{\alpha}_t}$ is the predicted clean sample. Setting $\eta = 0$ gives a deterministic mapping from noise to image and allows skipping timesteps (for example 20–50 steps instead of 1000) while preserving sample quality in many settings [6]. Higher $\eta$ restores stochasticity and diversity at the cost of more steps.
 
 **Latent diffusion and classifier-free guidance.** Pixel-space diffusion at 512×512 wastes compute on imperceptible high-frequency detail. Latent diffusion trains a VAE first, freezes it, and runs the diffusion model on compressed latents `z = E(x)`; sampling produces `z_0` and decodes `x = D(z_0)`. Text enters through cross-attention from prompt tokens into every U-Net or DiT block.
 
@@ -145,6 +239,8 @@ Higher `w` strengthens prompt adherence at the cost of diversity and saturation;
 
 Inpainting regenerates inside a mask and keeps the rest. The naive method replaces unmasked latent dimensions at each reverse step with the forward-noised clean image; proper inpainting models (SD-Inpaint, Flux-Fill) use a 9-channel U-Net input `[noisy latent, encoded source, mask]` so the model sees surrounding context. **SDEdit** adds noise to a source image up to an intermediate time `t/T` and denoises with a new prompt; `t/T` controls fidelity versus creative change. Outpainting is inpainting with the mask inverted.
 
+*Table 3: Conditional and editing mechanisms.*
+
 | Task | Mechanism | Evidence |
 |---|---|---|
 | Layout control | ControlNet cloned encoder plus zero-conv skips | Gate starts at 0 |
@@ -156,6 +252,11 @@ Inpainting regenerates inside a mask and keeps the rest. The naive method replac
 
 **Good:** treat LoRA `alpha` and ControlNet weights as regularizers with total weight near `1.0`, and verify each addition with a fixed seed and prompt set.
 
+> [!question]- Think first: Explain classifier-free guidance at inference and why the same network supplies both conditional and unconditional predictions.
+> **Solution:** During training the condition is dropped with some probability and replaced by a null token, so one network learns both distributions. At sampling the model computes `eps_cond` and `eps_uncond`, then combines `eps_cfg = (1 + w) * eps_cond - w * eps_uncond`; higher `w` strengthens prompt adherence at the cost of diversity and saturation (`w = 3–7` typical). Using the same network keeps the two predictions aligned in scale and avoids maintaining a second model, at the cost of two forward passes per step.
+>
+> **Why:** The guidance difference amplifies the conditional direction relative to the shared unconditional baseline, and training with condition dropout aligns both predictions on the same parameterization.
+
 ### 2.5 Video, audio, 3D, flow matching, and VAR
 
 **Video generation.** Video adds a temporal axis. A 3D VAE compresses `(T, H, W, C)` into spatiotemporal latents, a DiT operates on 3D patches, and factorization splits attention into spatial attention within frames and temporal attention across frames to avoid cubic cost. Independent per-frame sampling flickers because each frame gets independent noise; joint sequence sampling couples frames through shared attention or shared noise. Production models also accept image-to-video conditioning on the first frame and dense recaptioned prompts. The `count_tokens` helper makes the cost visible: a 5-second 360p clip at 150 frames and 480×360 with 2×8×8 patches becomes a large token sequence before attention even runs.
@@ -164,12 +265,19 @@ Inpainting regenerates inside a mask and keeps the rest. The naive method replac
 
 **3D generation.** 3D has no single runtime. **3D Gaussian Splatting** represents a scene as a cloud of 3D Gaussians that are projected and alpha-composited, fitting scenes in minutes with fast rendering; each Gaussian stores mean, log scale, rotation, color logits, opacity logits, and depth, with covariance `R @ S @ R^T` and spherical harmonics for view-dependent color. **NeRF** represents a scene with an MLP that outputs color and density along rays; DreamFusion's score distillation sampling uses a 2D diffusion score as a gradient for 3D optimization. Generative pipelines usually run multi-view diffusion (Zero123, MVDream, SV3D, CAT3D) to produce consistent views and then reconstruct to a Gaussian splat or mesh.
 
-**Flow matching and rectified flows.** Diffusion walks a curved path from noise to data. Flow matching defines a straight-line interpolant `x_t = t * x_1 + (1 - t) * x_0` with `x_0` from data and `x_1 ~ N(0, I)`, then trains a network `v_theta(x_t, t)` to predict the constant velocity `x_1 - x_0`:
+**Flow matching and rectified flows.** Diffusion walks a curved path from noise to data. Flow matching defines a straight-line interpolant `x_t = t * x_1 + (1 - t) * x_0` with `x_0` from data and `x_1 ~ N(0, I)`, then trains a network `v_theta(x_t, t)` to predict the constant velocity `x_1 - x_0` [7]:
 
 ```text
 L = E[ || v_theta(x_t, t) - (x_1 - x_0) ||^2 ]
 x_{t - dt} = x_t - dt * v_theta(x_t, t)
 ```
+
+| Symbol | Meaning |
+|---|---|
+| $x_0$ | Data sample at flow time $t = 0$ |
+| $x_1$ | Gaussian noise sample at flow time $t = 1$ |
+| $v_\theta(x_t, t)$ | Learned velocity field |
+| $t \in [0, 1]$ | Flow interpolation time (opposite convention to DDPM's $0 \dots T$) |
 
 Training is simulation-free because the target is a closed-form difference. Sampling integrates the ODE backward in time with a few Euler steps. **Rectified flow** adds a reflow loop: integrate the learned model to create matched pairs and retrain on them, straightening the paths further.
 
@@ -183,6 +291,8 @@ SD3, Flux, and AudioCraft 2 use flow matching; distillation (Consistency Models,
 
 > [!question]- Think first: Why can flow matching use a one-step Euler sampler while DDPM with `T = 1000` typically needs dozens of steps?
 > **Solution:** The flow-matching target `x_1 - x_0` is constant along a straight path, so a large Euler step approximates the true integral well. DDPM's reverse process follows a curved, stochastic trajectory whose score changes across noise levels, so coarse steps accumulate error unless a smarter schedule or deterministic sampler is used.
+>
+> **Why:** Integration error depends on path curvature and step size; straight conditional paths admit coarser discretization.
 
 Because both families share the same noise-prediction intuition, implementation mistakes usually come from carrying constants or time conventions between them.
 
@@ -213,6 +323,8 @@ An image is a grid of numbers `(channels, height, width)`. A **convolution** sli
 
 `im2col` flattens every receptive patch into a matrix column so convolution becomes a single matrix multiply `w_flat @ cols`, which is how libraries map convolution onto BLAS. It is an exact rearrangement of the same sums as naive nested loops, verified against them within floating-point tolerance; the cost is extra memory for the column matrix. The backbone lineage moves from LeNet-5 through VGG blocks to **ResNet** `BasicBlock`, which adds the input back through a skip connection so gradients have a short path through deep stacks; older plain stacks must learn the identity mapping from scratch, which gets harder as depth grows.
 
+*Table 4: Vision tasks and their mechanisms.*
+
 | Task | Output | Key loss or metric | Mechanism |
 |---|---|---|---|
 | Classification | One label per image | Cross-entropy | CNN backbone / ViT |
@@ -225,7 +337,7 @@ An image is a grid of numbers `(channels, height, width)`. A **convolution** sli
 
 **Segmentation.** Semantic segmentation assigns a class to every pixel. U-Net has an encoder path of downsampling blocks and a decoder path of upsampling blocks; each `Up` concatenates upsampled features with the matching encoder skip feature, recovering fine spatial detail lost during downsampling. Dice loss measures overlap; combined loss adds cross-entropy plus dice. Instance segmentation distinguishes individual objects: ROI align samples the feature map at box coordinates with bilinear interpolation so boxes of different sizes produce fixed-size features without quantization error. Open-vocabulary segmentation splits user utterances on separators such as `" and "`, `" or "`, `"&"`, and `";"`, detects each concept, and serializes masks with run-length encoding.
 
-**ViT and OCR.** A Vision Transformer turns an image into a sequence of patch tokens (details in Section 2.13). OCR combines convolutional feature extraction with sequence decoding: a CRNN runs a CNN stack, collapses height, feeds a bidirectional LSTM, and outputs per-timestep log probabilities; **CTC** introduces a blank symbol so greedy or beam decoding can map variable-length frames to text.
+**ViT and OCR.** A Vision Transformer turns an image into a sequence of patch tokens (details in Section 2.9). OCR combines convolutional feature extraction with sequence decoding: a CRNN runs a CNN stack, collapses height, feeds a bidirectional LSTM, and outputs per-timestep log probabilities; **CTC** introduces a blank symbol so greedy or beam decoding can map variable-length frames to text.
 
 **Bad:** fine-tune a ViT from random initialization on a tiny dataset and expect it to beat a ResNet trained with augmentation.
 
@@ -260,7 +372,9 @@ waveform samples (sr) -> frame + Hann window -> STFT magnitude per frame
 
 ### 2.9 Vision-language foundations: ViT, CLIP, BLIP-2, and Flamingo
 
-**ViT patch tokens.** A transformer consumes a sequence of vectors, so multimodal AI starts by turning an image into a sequence. ViT cuts the image into fixed-size patches, flattens each patch's pixels, linearly projects each to `d_model`, prepends a learnable `[CLS]` token, adds positional embeddings, and feeds the result to a vanilla encoder. Some encoders add **register tokens** — scratch space that absorbs global information without corrupting patch features.
+**ViT patch tokens.** A transformer consumes a sequence of vectors, so multimodal AI starts by turning an image into a sequence. ViT cuts the image into fixed-size patches, flattens each patch's pixels, linearly projects each to `d_model`, prepends a learnable `[CLS]` token, adds positional embeddings, and feeds the result to a vanilla encoder [9]. Some encoders add **register tokens** — scratch space that absorbs global information without corrupting patch features.
+
+*Table 5: Vision transformer encoder configurations.*
 
 | Encoder | Resolution | Patch | Hidden | Depth | Heads | Special |
 |---|---|---|---|---|---|---|
@@ -272,7 +386,7 @@ waveform samples (sr) -> frame + Hann window -> STFT magnitude per frame
 
 For a 224×224 image with 16×16 patches, the grid is 14×14 and the sequence is 196 patches plus CLS. Token count is `(H/P) * (W/P)`, so doubling resolution roughly quadruples patch count and attention cost per layer. Smaller patches and higher resolution improve OCR and fine-grained detail but increase attention cost quadratically; registers and pooling are the counterweights.
 
-**CLIP and contrastive alignment.** CLIP aligns image and text towers in a shared embedding space. `similarity_matrix(images, texts, tau)` produces `S[i][j] = cos(image_i, text_j) / tau`; `infonce_loss(S)` computes symmetric cross-entropy with the diagonal as the positive pair and all off-diagonal entries as negatives. **SigLIP** replaces the softmax over the whole row with pairwise sigmoid binary classification plus a learnable bias, avoiding the global normalization bottleneck and scaling better across devices. CLIP trained on 400M web image–caption pairs with no supervised labels; `tau` controls softmax sharpness, and CLIP learns `log(1/tau)` clipped to avoid collapse. Zero-shot classification encodes class-name text and selects the most similar class embedding, so no classifier head needs retraining for new labels. The zero-shot ceiling is real: CLIP is strong on visual concepts present in its pretraining text distribution and weaker on fine-grained or out-of-distribution labels.
+**CLIP and contrastive alignment.** CLIP aligns image and text towers in a shared embedding space [10]. `similarity_matrix(images, texts, tau)` produces `S[i][j] = cos(image_i, text_j) / tau`; `infonce_loss(S)` computes symmetric cross-entropy with the diagonal as the positive pair and all off-diagonal entries as negatives. **SigLIP** replaces the softmax over the whole row with pairwise sigmoid binary classification plus a learnable bias, avoiding the global normalization bottleneck and scaling better across devices. CLIP trained on 400M web image–caption pairs with no supervised labels; `tau` controls softmax sharpness, and CLIP learns `log(1/tau)` clipped to avoid collapse. Zero-shot classification encodes class-name text and selects the most similar class embedding, so no classifier head needs retraining for new labels. The zero-shot ceiling is real: CLIP is strong on visual concepts present in its pretraining text distribution and weaker on fine-grained or out-of-distribution labels.
 
 **Bad:** fine-tune a ViT from random initialization on a tiny dataset; the vision-specific code is only patchify and CLS pooling, and the block needs large-scale pretraining because ViT discards the convolutional locality prior.
 
@@ -338,9 +452,12 @@ flowchart TD
     EF -->|"Shared VQ vocabulary (Chameleon)"| SV["Text and image tokens in one vocabulary"]
     SV --> LLM
 ```
+*Figure 2: Multimodal connector and early-fusion design space collapsing into one shared transformer.*
 
 > [!question]- Think first: Why does Transfusion's attention mask make image tokens bidirectional while text tokens remain causal?
 > **Solution:** Text generation is autoregressive, so each text token may only attend to earlier tokens. Diffusion denoising reconstructs each image patch using the whole noisy image context, so patches within an image block must see each other. The block-triangular mask enforces causal text attention, full attention inside image blocks, and blocks cross-image attention and attention to or from separator tokens.
+>
+> **Why:** Different losses impose different dependency structure; one mask encodes both without leaking between modalities.
 
 Reading the attention mask is the fastest way to see how one transformer serves two losses at once.
 
@@ -353,7 +470,7 @@ Reading the attention mask is the fastest way to see how one transformer serves 
 
 **Long video: four scaling paths.** A single Qwen2.5-VL-sized frame at 384 resolution is about 729 tokens; 3×3 pooling makes it 81 tokens per frame. A 30-minute clip at 1 FPS is 1,800 frames = 145,800 tokens; at 2 FPS it is 291,600. A 2-hour movie at 1 FPS is about 583k tokens; a raw 1-hour 4K video at 24 FPS patched and embedded can be on the order of 60 million tokens.
 
-1. **Brute context (Gemini 1.5, Claude with long context):** scale the window to millions of tokens and process everything in one pass. Gemini 1.5 Pro launched at 1M tokens and 1.5 Ultra reached 10M, with reported needle-in-a-haystack recall around 99.7% up to roughly 9.5M tokens.
+1. **Brute context (Gemini 1.5, long-context models):** scale the window to millions of tokens and process everything in one pass. Gemini 1.5 Pro launched at 1M tokens and 1.5 Ultra reached 10M, with reported needle-in-a-haystack recall around 99.7% up to roughly 9.5M tokens.
 2. **Ring attention (LWM, LongVILA):** distribute long sequences across devices in a ring, each holding a chunk and passing partial attention around; LongVILA adapted this to 1,400-frame video at 192 tokens per frame (268k context) with 8-way parallelism.
 3. **Token compression (Video-XL, LongVA):** replace clip segments with summary tokens so the LLM sees far fewer tokens; Video-XL's visual summary token attends over a clip and emits one summary token per clip.
 4. **Agentic retrieval (VideoAgent):** treat the video as a searchable store, retrieve relevant segments for the question, and assemble a smaller grounded context.
@@ -394,7 +511,14 @@ Cite SeeClick and CogAgent (2024) as grounding exemplars, Ferret-UI for mobile, 
 
 ColPali uses MaxSim instead of a single pooled vector per page because MaxSim sums each query token's maximum cosine similarity to any page patch, letting each part of the query match its own region of the page; pooling blends a table header, a chart, and a footnote into one vector and loses which region matters. The storage consequence is that every page stores many patch vectors instead of one, so index size and retrieval compute grow linearly with patch count per page.
 
+> [!question]- Think first: Compare a Chameleon-style shared-vocabulary model and a Transfusion-style two-loss model for generating both high-fidelity images and long text.
+> **Solution:** Chameleon uses one next-token loss and one autoregressive decoder over VQ image tokens sharing a text vocabulary: architecturally simple, but image fidelity is capped by the VQ-VAE tokenizer's reconstruction ceiling. Transfusion keeps image patches continuous and adds a diffusion/flow-matching loss alongside text cross-entropy, with a block-triangular mask (causal over text, bidirectional within image blocks): higher image fidelity, but two loss heads, a hybrid mask, and a diffusion sampler.
+>
+> **Why:** Discrete tokens make mixed-modality generation uniform but quantize away detail; continuous patches preserve detail but require a second objective and mask structure inside the same transformer.
+
 ## 3. Cross-domain connections
+
+*Table 6: Cross-domain links inside Learning.*
 
 | Related domain | Verified note | How it connects |
 |---|---|---|
@@ -405,14 +529,19 @@ ColPali uses MaxSim instead of a single pooled vector per page because MaxSim su
 
 ## 4. Common traps and troubleshooting
 
+*Table 7: Generative and multimodal troubleshooting.*
+
 | Symptom | Likely root cause | Diagnostic signal | Fix |
 |---|---|---|---|
 | VAE outputs blurry blobs or ignores input | Posterior collapse from high `beta` | KL near zero, reconstruction MSE high | Anneal `beta`, lower final value, or use free bits |
 | GAN generator loss flat, one mode repeated | Discriminator too strong or mode collapse | `D(real)` near 0.99, `D(fake)` near 0.01, mode counts collapse | Lower discriminator learning rate, add noise, use WGAN-GP |
+| WGAN critic scores explode | Lipschitz constraint violated | Critic output magnitude grows without bound | Clip weights or add gradient penalty on interpolated samples; lower critic LR |
 | GAN quality judged by loss curves only | Adversarial losses oscillate while quality changes | Loss noise with sample quality drifting | Inspect fixed-seed sample grids and mode coverage |
 | Latent diffusion outputs noisy, washed-out images | VAE scaling factor or latent space mismatch | Latent variance wrong; model out of distribution | Pin VAE, scaling constant, and text encoder to the checkpoint; never cross-mix latents |
 | CFG makes images oversaturated and loses prompt fidelity | Guidance weight pushed too high or stacked adapters | Saturation and loss of diversity at `w > 7` | Tune `w` in `[3, 7]`; keep total LoRA/ControlNet weight near 1.0 |
 | Flow-matching sampler produces garbage | Time direction or guidance target wrong | `t` convention inverted; CFG applied to `epsilon` when model predicts `v` | Document the convention (`t=0` data, `t=1` noise); apply velocity-form guidance |
+| DDIM with too few steps loses diversity | Determinism (`eta = 0`) and coarse timestep skipping | Duplicate or blurry samples across seeds | Tune number of steps, use `eta > 0` when diversity matters, or distill the sampler |
+| Flow log-determinant NaN | Singular coupling transform or unstable invertible 1x1 conv | `s(x)` grows large; determinant underflows | Clamp scale outputs, use ActNorm, compute log-det via LU with stable pivoting |
 | FID looks great but human raters disagree | Small sample size, mismatched resolution/extractor, or gaming Inception prior | High variance across seeds or baselines | Use 10–30k samples, matched extractor/resolution, multiple seeds, add CLIP/CMMD and blinded preference |
 | Video clips flicker between frames | Independent per-frame noising | Frame-to-frame jumps large in delta metric | Denoise frames jointly or couple through shared attention/noise |
 | VLM hallucinates fine text after image generation | VQ tokenizer reconstruction ceiling | Small text and thin lines unreadable in reconstructed image | Measure tokenizer fidelity on OCR tasks; consider continuous-patch models |
@@ -427,10 +556,13 @@ ColPali uses MaxSim instead of a single pooled vector per page because MaxSim su
 
 ## 5. Expert judgment (when to use and when not to)
 
+*Table 8: Generative and multimodal architecture selection.*
+
 | Option | Cost | Latency | Complexity | Best fit |
 |---|---|---|---|---|
 | Autoregressive token model (VQ + transformer) | Medium | Sequential per token | Medium | Unified multimodal models reusing LLM scaling; generation quality capped by tokenizer |
 | VAE + latent diffusion / flow matching | High training, adjustable inference | Controllable step count | High | High-fidelity image, video, audio, and 3D generation; modern default |
+| Normalizing flow (RealNVP, Glow) | Medium training | One forward pass | Medium | Exact likelihood, fast sampling, and anomaly detection with fixed dimensionality |
 | GAN / StyleGAN | Medium training | One forward pass | Medium | Narrow-domain photorealistic generation and real-time inference |
 | Flow matching / rectified flow | High training | Few Euler steps (4–8) | High | Fast high-quality generation (SD3, Flux, modern audio) |
 | VAR (next-scale prediction) | Medium to high | `K` parallel scale passes | High | Image generation with compute scaling; alternative generation axis |
@@ -449,6 +581,7 @@ ColPali uses MaxSim instead of a single pooled vector per page because MaxSim su
 ## 6. Sources and evolution
 
 - **AI Engineering from Scratch, Phase 8:** generative taxonomy, VAE reparameterization and ELBO math, GAN minimax and non-saturating loss, Pix2Pix/U-Net/PatchGAN/L1 and CycleGAN, StyleGAN mapping/AdaIN/truncation, DDPM forward/reverse equations and schedules, latent diffusion and CFG, ControlNet/LoRA/IP-Adapter, inpainting/SDEdit, video/audio/3D generation, flow matching and rectified flow, VAR, and FID/CLIP/Elo evaluation.
+- **Prince, Understanding Deep Learning (2023/2026), Chapters 14–18:** unified treatment of GAN/WGAN stability, normalizing flows and change of variables, VAE ELBO, DDPM/DDIM, and flow matching [5][6][7][12].
 - **AI Engineering from Scratch, Phase 4:** convolution mechanics and `im2col`, LeNet/VGG/ResNet residual blocks, YOLO detection loss and NMS, U-Net segmentation and Dice/IoU, Mask R-CNN ROI align, ViT patch embedding, CLIP training, CTC OCR, SAM3-style open-vocabulary segmentation, and 3D Gaussian splatting with spherical harmonics.
 - **AI Engineering from Scratch, Phase 6:** sampling/Nyquist/aliasing, DFT/STFT/Hann/Mel/MFCC pipeline, CTC greedy and beam decoding and WER, Whisper framing and prompt tokens, TTS phonemization and duration schedules, RVQ codecs, VAD and turn detection, Moshi/Hibiki streaming with depth transformer and inner monologue, and anti-spoofing/watermarking.
 - **AI Engineering from Scratch, Phase 12:** ViT encoder zoo and token cost, CLIP InfoNCE and SigLIP, BLIP-2 Q-Former, Flamingo Perceiver resampler and zero gated cross-attention, LLaVA pipeline, AnyRes/M-RoPE/NaFlex/patch-n'-pack, five-axis recipe conclusions, Qwen/InternVL lineages, Chameleon/Emu3/Transfusion/Show-o/Janus-Pro/MIO, video grounding and long-video paths, audio-language models, Thinker–Talker omni latency, OpenVLA/FAST/π0/GR00T, document eras, ColPali, multimodal RAG, and computer-use agents.
@@ -457,30 +590,71 @@ ColPali uses MaxSim instead of a single pooled vector per page because MaxSim su
 
 ## Active recall
 
-**1. Why does the VAE require the reparameterization trick, and what changes if `beta` is set very high from epoch one?**
+### Question 1
 
-> [!info]- Solution
+Why does the VAE require the reparameterization trick, and what changes if `beta` is set very high from epoch one?
+
+> [!success]- Show solution
 > **Answer:** Sampling `z ~ q(z | x)` has no derivative with respect to `mu` and `sigma`, so writing `z = mu + sigma * epsilon` with fixed noise moves randomness outside the parameter path and lets gradients flow through `mu` and `sigma`. A very high `beta` makes the KL term dominate, pushing the posterior toward the prior (posterior collapse), so reconstruction stays poor and the decoder outputs the dataset mean.
 >
 > **Why:** Backpropagation needs a differentiable path through the stochastic node, and the KL term is a regularizer whose weight must be balanced against reconstruction or annealed.
 
-**2. Explain classifier-free guidance at inference and why the same network supplies both conditional and unconditional predictions.**
+### Question 2
 
-> [!info]- Solution
+Explain classifier-free guidance at inference and why the same network supplies both conditional and unconditional predictions.
+
+> [!success]- Show solution
 > **Answer:** During training the condition is dropped with some probability and replaced by a null token, so one network learns both distributions. At sampling the model computes `eps_cond` and `eps_uncond`, then combines `eps_cfg = (1 + w) * eps_cond - w * eps_uncond`; higher `w` strengthens prompt adherence at the cost of diversity and saturation (`w = 3–7` typical). Using the same network keeps the two predictions aligned in scale and avoids maintaining a second model, at the cost of two forward passes per step.
 >
 > **Why:** The guidance difference amplifies the conditional direction relative to the shared unconditional baseline, and training with condition dropout aligns both predictions on the same parameterization.
 
-**3. Compare a Chameleon-style shared-vocabulary model and a Transfusion-style two-loss model for generating both high-fidelity images and long text.**
+### Question 3
 
-> [!info]- Solution
+Compare a Chameleon-style shared-vocabulary model and a Transfusion-style two-loss model for generating both high-fidelity images and long text.
+
+> [!success]- Show solution
 > **Answer:** Chameleon uses one next-token loss and one autoregressive decoder over VQ image tokens sharing a text vocabulary: architecturally simple, but image fidelity is capped by the VQ-VAE tokenizer's reconstruction ceiling. Transfusion keeps image patches continuous and adds a diffusion/flow-matching loss alongside text cross-entropy, with a block-triangular mask (causal over text, bidirectional within image blocks): higher image fidelity, but two loss heads, a hybrid mask, and a diffusion sampler.
 >
 > **Why:** Discrete tokens make mixed-modality generation uniform but quantize away detail; continuous patches preserve detail but require a second objective and mask structure inside the same transformer.
 
-**4. A VLM ignores fine print in receipts, and a latent diffusion pipeline outputs washed-out images after a VAE swap. Diagnose both and give one fix for each.**
+### Question 4
 
-> [!info]- Solution
+A VLM ignores fine print in receipts, and a latent diffusion pipeline outputs washed-out images after a VAE swap. Diagnose both and give one fix for each.
+
+> [!success]- Show solution
 > **Answer:** The VLM likely loses fine detail at the visual tokenizer or resolution stage: VQ tokenization caps reconstruction or small patch resolution lacks tokens for tiny text. Measure tokenizer reconstruction and OCR on receipts; add higher resolution or tiling (AnyRes/M-RoPE) or use a continuous-patch model. The diffusion pipeline has a latent-space mismatch: the new VAE uses a different scaling factor or latent distribution, so the diffusion model sees out-of-distribution latents. Restore the matching VAE and scaling constant pinned to the checkpoint, or retrain/fine-tune the diffusion model on the new latent space.
 >
 > **Why:** Each stage is a contract — tokenizer fidelity bounds perception, and the diffusion model's noise schedule assumes the exact latent distribution and scale it was trained on.
+
+### Question 5
+
+Write the normalizing-flow log-likelihood for an affine coupling layer and explain why the Jacobian is cheap to compute.
+
+> [!success]- Show solution
+> **Answer:** For a coupling layer with $y_1 = x_1$ and $y_2 = x_2 \odot \exp(s(x_1)) + t(x_1)$, the Jacobian is block-triangular with an identity block and a diagonal block $\text{diag}(\exp(s(x_1)))$, so $\log|\det J| = \sum_i s(x_1)_i$. The log-likelihood is the base Gaussian log-density of $y$ plus that sum. Triangularity avoids a general $D \times D$ determinant and makes both forward and inverse $O(D)$.
+>
+> **Why:** Change of variables requires the Jacobian determinant; coupling designs keep it triangular so exact likelihood stays computationally tractable.
+
+### Question 6
+
+What does DDIM change relative to DDPM, and when would you choose `eta = 0` versus `eta > 0`?
+
+> [!success]- Show solution
+> **Answer:** DDIM replaces the Markovian stochastic reverse chain with a non-Markovian family sharing the same marginals and a tunable variance parameter $\eta$. At $\eta = 0$ sampling is deterministic and can skip timesteps, enabling 20–50 step generation with consistent outputs for a fixed noise seed. At $\eta > 0$ stochasticity returns, adding diversity at the cost of more steps or slightly noisier samples.
+>
+> **Why:** The deterministic update follows an implicit probability-flow trajectory; removing noise eliminates accumulated stochastic error across skipped steps.
+
+## References
+
+1. **Ian J. Goodfellow, Jean Pouget-Abadie, Mehdi Mirza et al. (2014).** *Generative Adversarial Networks.* arXiv:1406.2661. https://arxiv.org/abs/1406.2661 — introduces the adversarial minimax generative framework [1].
+2. **Martin Arjovsky, Soumith Chintala, Léon Bottou (2017).** *Wasserstein GAN.* arXiv:1701.07875. https://arxiv.org/abs/1701.07875 — Wasserstein distance objective and Lipschitz critic [2].
+3. **Laurent Dinh, Jascha Sohl-Dickstein, Samy Bengio (2016).** *Density estimation using Real NVP.* arXiv:1605.08803. https://arxiv.org/abs/1605.08803 — affine coupling layers and exact likelihood flows [3].
+4. **Diederik P. Kingma, Prafulla Dhariwal (2018).** *Glow: Generative Flow with Invertible 1x1 Convolutions.* arXiv:1807.03039. https://arxiv.org/abs/1807.03039 — invertible 1x1 convolutions and ActNorm for image flows [4].
+5. **Jonathan Ho, Ajay Jain, Pieter Abbeel (2020).** *Denoising Diffusion Probabilistic Models.* arXiv:2006.11239. https://arxiv.org/abs/2006.11239 — DDPM forward/reverse process and noise-prediction objective [5].
+6. **Jiaming Song, Chenlin Meng, Stefano Ermon (2020).** *Denoising Diffusion Implicit Models.* arXiv:2010.02502. https://arxiv.org/abs/2010.02502 — deterministic non-Markovian DDIM sampler and step skipping [6].
+7. **Yaron Lipman, Ricky T. Q. Chen, Heli Ben-Hamu et al. (2022).** *Flow Matching for Generative Modeling.* arXiv:2210.02747. https://arxiv.org/abs/2210.02747 — simulation-free flow matching with straight conditional paths [7].
+8. **Diederik P Kingma, Max Welling (2013).** *Auto-Encoding Variational Bayes.* arXiv:1312.6114. https://arxiv.org/abs/1312.6114 — variational autoencoder, ELBO, and reparameterization trick [8].
+9. **Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov et al. (2020).** *An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale.* arXiv:2010.11929. https://arxiv.org/abs/2010.11929 — vision transformer patch tokenization [9].
+10. **Alec Radford, Jong Wook Kim, Chris Hallacy et al. (2021).** *Learning Transferable Visual Models From Natural Language Supervision.* arXiv:2103.00020. https://arxiv.org/abs/2103.00020 — CLIP contrastive image-text alignment [10].
+11. **Yang Song, Jascha Sohl-Dickstein, Diederik P. Kingma et al. (2020).** *Score-Based Generative Modeling through Stochastic Differential Equations.* arXiv:2011.13456. https://arxiv.org/abs/2011.13456 — score SDE unification of diffusion and probability flow ODEs.
+12. **Simon J. D. Prince (2023/2026).** *Understanding Deep Learning.* MIT Press. ISBN 978-0-262-04864-4 — Chapters 14–18 textbook treatment of generative models.

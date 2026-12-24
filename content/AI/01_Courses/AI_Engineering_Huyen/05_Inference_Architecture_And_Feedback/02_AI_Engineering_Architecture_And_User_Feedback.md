@@ -5,6 +5,11 @@ level: intermediate
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 10"
+  - "Shankar et al. (2024) — Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences"
+  - "Zheng et al. (2023) — Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena"
+  - "Ong et al. (2024) — RouteLLM: Learning to Route LLMs with Preference Data"
+  - "Madaan et al. (2023) — Self-Refine: Iterative Refinement with Self-Feedback"
+  - "Shinn et al. (2023) — Reflexion: Language Agents with Verbal Reinforcement Learning"
 related:
   - "[[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering (Chip Huyen)]]"
   - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Progressive_AI_Architecture_And_User_Feedback|Progressive AI Architecture and User Feedback]]"
@@ -20,12 +25,15 @@ tags:
   - user-feedback
   - course
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # 02 — AI engineering architecture and user feedback
 
-> Up: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering index]] · Theme: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering#Theme 5 — Production optimization, architecture, and user feedback|Theme 5 — Production optimization, architecture, and user feedback]] · Prev: [[AI/01_Courses/AI_Engineering_Huyen/05_Inference_Architecture_And_Feedback/01_Inference_Optimization|01 — Inference optimization]] · Next: [[AI/03_Labs_And_Practice/AI_Engineering/01_AI_Engineering_6_Labs|01 — Hands-on AI engineering labs]]
+> Up: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering index]] · Theme: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering#Theme 5 — Production optimization, architecture, and user feedback|Theme 5 — Production optimization, architecture, and user feedback]] · Prev: [[AI/01_Courses/AI_Engineering_Huyen/05_Inference_Architecture_And_Feedback/01_Inference_Optimization|01 — Inference optimization]] · Next: [[AI/01_Courses/Agent_Evaluation/Agent_Evaluation|Agent Evaluation (Evals for AI Engineers — Stage 5)]]
+
+> [!abstract] Abstract
+> A production AI application is assembled progressively: a single foundation-model call is extended only when a concrete failure mode demands context construction, input/output guardrails, routing and gateways, system-level caches, or agentic loops with write actions [1]. Guardrails mitigate prompt injection and PII leakage on input and enforce format, factual, and safety policies on output through retries, parallel hedging, or human escalation, while routers dispatch queries by intent and complexity — a cost-quality trade-off formalized by learning-to-route methods such as RouteLLM [2] — and gateways centralize authentication, rate limits, fallbacks, and cost accounting. Because AI systems degrade silently when system prompts, user behavior, or behind-the-alias provider models drift, observability must combine failure-driven metrics, comprehensive logs, and end-to-end traces to lower MTTD, MTTR, and change failure rate [1]. The final layer converts conversational signals — explicit ratings and implicit edits, regenerations, early stops, corrections, and sentiment — into evaluation sets and proprietary training data for a feedback flywheel, while guarding against leniency, position, length biases, degenerate feedback loops, and sycophancy [1][3][4][5][6].
 
 **In one sentence:** Production AI architectures evolve progressively from a single model call into a guarded, routed, cached, observable system powered by a continuous user-feedback flywheel.
 
@@ -38,11 +46,8 @@ updated: 2026-12-22
 - Inference metrics (`TTFT`, `TPOT`, prompt caching) from [[AI/01_Courses/AI_Engineering_Huyen/05_Inference_Architecture_And_Feedback/01_Inference_Optimization|01 — Inference optimization]].
 - Deep dives that pair with this chapter: [[AI/02_Atomic_Concepts/05_Production_And_Governance/Progressive_AI_Architecture_And_User_Feedback|Progressive AI Architecture and User Feedback]] for the full architecture and feedback-flywheel playbook, [[AI/02_Atomic_Concepts/05_Production_And_Governance/Guardrails_OWASP_And_HITL|Guardrails, OWASP, and HITL]] for safety layers, [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing|Caching and Model Routing]] for exact/semantic caches and routers, and [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Observability_OTel_And_Continual_Improvement|Observability, OTel, and Continual Improvement]] for tracing, drift, and monitoring.
 
-## 1. Progressive AI engineering architecture
-
-In its simplest form, an AI application takes a user query, sends it to a model API (commercial or self-hosted), and returns the response. No retrieval, no guardrails, no caching.
-
-Production systems grow from that minimal core in **five progressive steps**, adding complexity only when a concrete problem demands it:
+> [!info] New to AI system architecture?
+> Think of opening a small café. On day one you brew coffee and hand it over. As customers arrive, you install a screen at the door to check allergens and spills (input guardrails), a cashier who steers simple orders to a self-serve kiosk and complex ones to the barista (router), a single supplier contract with backup roasters (gateway), a thermos of pre-brewed house blend for the rush (caching), and a quality check at the counter before drinks go out (output guardrails). Only when customers start asking for custom drinks do you add looping recipes and kitchen actions. Every addition solves a real observed bottleneck — and the order slips and customer comments become tomorrow's menu improvements.
 
 ```mermaid
 flowchart LR
@@ -55,6 +60,14 @@ flowchart LR
     OG --> Out["Response / Write Actions"]
     OG -.->|"Feedback Loop"| C
 ```
+
+*Figure 1: The mature AI engineering architecture assembled progressively from the minimal single-call pipeline. Guardrails bracket the model, a router and caches steer traffic, a gateway governs model access, and output signals loop back into context construction [1].*
+
+## 1. Progressive AI engineering architecture
+
+In its simplest form, an AI application takes a user query, sends it to a model API (commercial or self-hosted), and returns the response. No retrieval, no guardrails, no caching.
+
+Production systems grow from that minimal core in **five progressive steps**, adding complexity only when a concrete problem demands it:
 
 ### Step 1: Enhance context
 
@@ -82,7 +95,7 @@ Streaming tokens directly to the user lowers TTFT, but it prevents output guardr
 
 Once you serve multiple models, a **router** and a **gateway** keep cost and complexity under control. Routing policies, cascades, and cost-quality thresholds are expanded in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing|Caching and Model Routing]].
 
-- **Model router:** Usually a fast, cheap **intent classifier** (or next-action predictor) that directs each query to the right path — FAQ link for password resets, small cheap model for simple questions, specialized model for troubleshooting, human operator for billing disputes, or a stock decline for out-of-scope prompts. Routing typically runs **before retrieval** (`routing → retrieval → generation → scoring`). Check context limits when routing: if retrieved context exceeds a small model's window, either truncate or escalate to a longer-context model.
+- **Model router:** Usually a fast, cheap **intent classifier** (or next-action predictor) that directs each query to the right path — FAQ link for password resets, small cheap model for simple questions, specialized model for troubleshooting, human operator for billing disputes, or a stock decline for out-of-scope prompts. Routing typically runs **before retrieval** (`routing → retrieval → generation → scoring`). Check context limits when routing: if retrieved context exceeds a small model's window, either truncate or escalate to a longer-context model. Learned routers such as RouteLLM train on preference data to decide when a strong model is worth its price [2].
 - **Model gateway:** A unified API layer sitting between your apps and all commercial or self-hosted models. It centralizes **authentication and secret isolation**, **fine-grained access control**, **rate limiting and cost tracking**, **automatic fallbacks** when a primary provider errors or throttles, and **logging/analytics**.
 
 **Bad:** Embedding raw provider API keys in every microservice and calling one expensive frontier model for every query.
@@ -100,7 +113,7 @@ Suppose User A asks *"What is the return policy for electronics?"* and your syst
 
 ### Step 5: Add agent patterns and write actions
 
-Simple pipelines are linear DAGs. Step 5 introduces **loops, branching, and parallel execution** so the model can critique its output, retrieve again, and iterate until a goal is met. It also unlocks **write actions** (sending emails, placing orders, executing transfers) — which dramatically expand capability and blast radius, requiring strict permissions, confirmation gates, and audit logs.
+Simple pipelines are linear DAGs. Step 5 introduces **loops, branching, and parallel execution** so the model can critique its output, retrieve again, and iterate until a goal is met — the mechanism behind self-refinement loops and verbal-reinforcement agents [5][6]. It also unlocks **write actions** (sending emails, placing orders, executing transfers) — which dramatically expand capability and blast radius, requiring strict permissions, confirmation gates, and audit logs.
 
 > [!question]- Think first: When should you prefer exact caching over semantic caching?
 > **Solution:** Use **exact caching** by default for repeatable, deterministic queries, summaries, or retrieval calls where false cache hits are unacceptable. Only adopt semantic caching if you verify high paraphrase hit rates, low vector-search overhead, and safe accuracy at a tuned similarity threshold.
@@ -138,6 +151,9 @@ AI systems silently degrade when any of three things shift:
 2. **User behavior changes:** Users learn to phrase queries differently over time, shifting input length or intent distributions.
 3. **Underlying model changes:** Providers silently update model weights behind an unversioned API alias (for example, documented benchmark swings between GPT-4/3.5 snapshots). Pin versioned snapshots and run automated regression checks.
 
+> [!warning] Technical rigor note: metric slicing and log privacy must be designed together
+> Aggregate dashboards hide regressions localized to one prompt version, model snapshot, or user cohort; always key metrics by release, prompt-template hash, and model version [1]. At the same time, "log everything" conflicts with data-minimization obligations: raw user queries and outputs can contain PII, so logs need retention windows, access controls, redaction, and separate storage for sensitive fields. Treat the logging pipeline as part of the compliance surface rather than an afterthought.
+
 ## 3. AI pipeline orchestration
 
 An **orchestrator** handles two jobs: **component definition** (models, databases, tools, scorers) and **chaining** (composing steps with branching, retries, parallel execution, and error handling).
@@ -155,6 +171,8 @@ Run independent steps **in parallel** whenever latency is tight — for example,
 ## 4. Extracting conversational user feedback
 
 User feedback is proprietary data that powers your **data flywheel** — improving evaluation sets, personalizing experiences, and training better future models. Conversational interfaces make it natural for users to give feedback, yet harder for engineers to extract clean signals.
+
+*Table 1: Explicit versus implicit conversational feedback signals.*
 
 | Type | Examples | Pros | Cons |
 | :--- | :--- | :--- | :--- |
@@ -201,14 +219,24 @@ flowchart LR
     D -->|"Amplifies Initial Bias"| A
 ```
 
+*Figure 2: Degenerate feedback loop. Feedback is observed only on displayed outputs, so retraining on it amplifies initial exposure bias toward filter bubbles or sycophancy [1].*
+
 - **Leniency bias:** Users inflate ratings (for example, Uber drivers averaging 4.8/5) to avoid conflict or skip mandatory complaint boxes. Neutral wording instead of stark 1–5 stars yields sharper signal.
 - **Randomness:** Unmotivated users click randomly on long side-by-side comparisons.
 - **Position bias:** Users click the first option more often regardless of quality; randomize display order to de-bias.
 - **Preference bias:** Users favor longer answers (length bias) or the most recently read option (recency bias).
-- **Degenerate feedback loop:** You only get feedback on what you show. Training directly on that feedback amplifies initial exposure bias, narrows diversity ("filter bubbles"), or creates **sycophancy** — teaching the model to tell users what they want to hear rather than what is true.
+- **Degenerate feedback loop:** You only get feedback on what you show. Training directly on that feedback amplifies initial exposure bias, narrows diversity ("filter bubbles"), or creates **sycophancy** — teaching the model to tell users what they want to hear rather than what is true [1][3].
 
 > [!question]- Think first: An AI assistant collects side-by-side preference votes to finetune its responses, and over six months its answers become noticeably longer and overly agreeable even when wrong. Which two failure modes are at work?
 > **Solution:** **Length/preference bias** (users reward longer, more confident-looking answers) and **sycophancy from a degenerate feedback loop** (optimizing directly on user approval teaches the model to flatter users instead of correcting false premises).
+
+## Build and experiment task
+
+Design and sketch a **one-page production architecture diagram and observability checklist** for a customer support copilot using the five-step progression:
+
+1. Mark where **input guardrails** (PII masking), **parallel intent routing**, **exact caching**, **RAG retrieval**, **model gateway fallback**, and **output guardrails** sit.
+2. List **5 concrete metrics** (including at least one latency, one cost, one safety, and one implicit conversational feedback metric) and their alert thresholds.
+3. Define **1 explicit** and **2 implicit** feedback signals and specify how you will prevent **position bias** and **cross-user cache leaks**.
 
 ## Key takeaways
 
@@ -297,12 +325,18 @@ Why should you start an AI pipeline in **plain code** before adopting an orchest
 >
 > **Why:** Adding a framework only pays off once you genuinely need complex branching, retries, and multi-component standardization.
 
-## Build and experiment task
+## References
 
-Design and sketch a **one-page production architecture diagram and observability checklist** for a customer support copilot using the five-step progression:
+[1] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Chapter 10: progressive AI architecture, guardrails, routers and gateways, caching, observability and drift, orchestration, conversational feedback, and feedback biases.
 
-1. Mark where **input guardrails** (PII masking), **parallel intent routing**, **exact caching**, **RAG retrieval**, **model gateway fallback**, and **output guardrails** sit.
-2. List **5 concrete metrics** (including at least one latency, one cost, one safety, and one implicit conversational feedback metric) and their alert thresholds.
-3. Define **1 explicit** and **2 implicit** feedback signals and specify how you will prevent **position bias** and **cross-user cache leaks**.
+[2] Isaac Ong, Amjad Almahairi, Vincent Wu et al. (2024). *RouteLLM: Learning to Route LLMs with Preference Data.* arXiv:2406.18665. https://arxiv.org/abs/2406.18665 — Trains routers from preference data to trade off strong-model quality against cost.
 
-**Next chapter:** Put the entire course into practice with [[AI/03_Labs_And_Practice/AI_Engineering/01_AI_Engineering_6_Labs|01 — Hands-on AI engineering labs]].
+[3] Lianmin Zheng, Wei-Lin Chiang, Ying Sheng et al. (2023). *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena.* arXiv:2306.05685. https://arxiv.org/abs/2306.05685 — Documents position, verbosity, and self-enhancement biases in LLM judges and evaluates bias mitigation.
+
+[4] Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024). *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Studies alignment of LLM-assisted evaluation with human preferences and iterative rubric refinement.
+
+[5] Aman Madaan, Niket Tandon, Prakhar Gupta et al. (2023). *Self-Refine: Iterative Refinement with Self-Feedback.* arXiv:2303.17651. https://arxiv.org/abs/2303.17651 — Iterative draft–critique–revise loop using one model's own feedback without training.
+
+[6] Noah Shinn, Federico Cassano, Edward Berman et al. (2023). *Reflexion: Language Agents with Verbal Reinforcement Learning.* arXiv:2303.11366. https://arxiv.org/abs/2303.11366 — Verbal self-reflection agents that learn from evaluator feedback across attempts.
+
+**Next chapter:** The AI Engineering course is complete — continue to Stage 5 to learn how to systematically evaluate agents and AI applications in [[AI/01_Courses/Agent_Evaluation/Agent_Evaluation|Agent Evaluation (Evals for AI Engineers — Stage 5)]].

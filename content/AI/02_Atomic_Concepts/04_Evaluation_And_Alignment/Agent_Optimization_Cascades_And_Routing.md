@@ -5,11 +5,9 @@ level: advanced
 status: consolidated
 sources:
   - "Shreya Shankar and Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 12"
-  - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 4"
-  - "Anthropic Engineering — Building Effective Agents"
-  - "Chen et al. (2023) — FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance"
-  - "Ong et al. (2024) — RouteLLM: Learning to Route LLMs with Preference Data"
-  - "Anthropic Research — Demystifying evals for AI agents"
+  - "Chip Huyen, AI Engineering (O'Reilly Media, 2025), Ch. 4"
+  - "Chen et al. (2023) — FrugalGPT, arXiv:2305.14078"
+  - "Ong et al. (2024) — RouteLLM: Learning to Route LLMs with Preference Data, arXiv:2406.18665"
 related:
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]"
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Pass_k_And_Eval_Statistics|Pass@k and Evaluation Statistics]]"
@@ -26,16 +24,38 @@ tags:
   - fine-tuning
   - routing
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Agent Optimization, Cascades, and Routing
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#04 — Evaluation, observability, and alignment|Evaluation, observability, and alignment]]
 
+> [!abstract] Abstract
+> Systematic agent improvement closes the Analyze–Measure–Improve loop by applying the cheapest intervention that addresses the diagnosed failure — prompt refinement first, then architecture and context, then model-level changes — and only then cutting cost and latency behind held-out quality gates [1]. Chen et al.'s proxy-oracle cascade for large language models shows how a calibrated confidence threshold can route most queries to a cheap model while preserving frontier accuracy, and RouteLLM extends the idea to preference-trained up-front routing between strong and weak models [3][4]. This concept walks the accuracy ladder, cost and latency levers, offline cascade threshold calibration with a safe `None` fallback, RouteLLM routing, and the seven-axis build-versus-buy decision that precedes model selection [1][2][3][4].
+
 **In one sentence:** Systematic improvement closes the Analyze–Measure–Improve loop by applying the cheapest accuracy intervention that addresses the diagnosed failure, then cutting cost and latency only through changes that pass held-out quality evals.
 
 **If you remember only one thing:** Work the accuracy ladder top-down — prompt refinement, then architecture and context, then model-level changes — and gate every accuracy or cost change with the same evaluators so quality never silently drops.
+
+> [!info] New to optimization and routing?
+> A hospital triage desk sends routine cases to a nurse practitioner and escalates only uncertain cases to a specialist. Cascades and routers are that triage for models: cheap-first with escalation preserves quality at lower average cost, while up-front routing picks the right tier without a retry round-trip.
+
+```mermaid
+flowchart TD
+    F["Diagnosed failure from traces or CI"] --> Q1{"Prompt ambiguous or underspecified?"}
+    Q1 -->|"Yes"| P["Low effort: prompt refinement + curated examples"]
+    Q1 -->|"No"| Q2{"Architecture, context, retrieval, or tools fix it?"}
+    Q2 -->|"Yes"| M["Medium effort: decomposition, RAG tuning, ACI, summarization, verification"]
+    Q2 -->|"No"| H["High effort: LoRA/QLoRA, preference tuning, automated prompt optimization"]
+    P --> GATE["Held-out eval gate: accuracy + cost + latency"]
+    M --> GATE
+    H --> GATE
+    GATE -->|"fail"| F
+    GATE -->|"pass"| COST["Cost levers: smaller model, prefix cache, batch, cascade, router"]
+    COST --> PROD["Monitor quality, latency, and cost in production"]
+```
+*Figure 1: The top-down accuracy and cost optimization ladder. Accuracy interventions are tried from cheapest to most expensive, and every cost or latency optimization is gated by the same held-out evaluators [1][2].*
 
 ## 1. Intuition and mental model
 
@@ -297,6 +317,8 @@ First, clarify terminology and licensing: most "open-source" models are actually
 | **Control and transparency** | Subject to rate limits, unannounced model updates, over-censoring refusals, and vendor shutdown risk | Freeze exact model versions forever; customize safety filters and avoid vendor lock-in |
 | **On-device / edge** | Requires internet connectivity | Can run locally on-device or offline |
 
+*Table 1: Model selection and build versus buy (Chip Huyen's seven-axis framework).*
+
 **Bad:** Self-hosting a 70B model on day one because "API tokens feel expensive," before measuring whether traffic volume even justifies a dedicated GPU cluster and serving engineer.
 
 **Good:** Prototyping fast behind an OpenAI-compatible API abstraction layer to validate product value and collect evaluation data, then re-evaluating self-hosting once volume, privacy mandates, or custom fine-tuning requirements justify the engineering cost.
@@ -312,6 +334,8 @@ flowchart TD
     E --> F["Run Custom Evaluation Pipeline (Sliced & Bootstrapped)"]
     F --> G["Select Model & Track Regressions"]
 ```
+
+*Figure 2: The seven-axis build-versus-buy decision flow from hard requirements through hosting mode, public screening, and custom sliced evaluation [2].*
 
 ### Top-down improvement strategy selection matrix
 
@@ -330,6 +354,8 @@ Use this matrix after error analysis gives you a confirmed failure mode. Start w
 | Correct but wrong tone or verbosity across tasks | DPO or KTO after checking fine-tuning economics | Preference eval plus held-out golden set and online monitoring |
 | Manual prompt iteration has plateaued | DSPy, TextGrad, or OPRO with 50+ examples and an eval function | Optimize on a development set and accept only on a held-out golden set |
 | Cost too high while quality meets the bar | Cache-friendly prefix ordering, token trimming, batching, smaller model per step, then cascades or routing | Quality eval gate plus cost-per-resolved-task and latency Pareto comparison |
+
+*Table 2: Top-down improvement strategy selection matrix.*
 
 The shared rule is that no optimization bypasses measurement. A cheaper model, a pruned prompt, or a routed query is a change like any other: run it through evaluators and CI before trusting it.
 
@@ -355,6 +381,8 @@ flowchart TD
     Q -->|"No"| R["Raise cascade threshold, revert route,<br/>or default ambiguous traffic to oracle"]
     R --> G
 ```
+
+*Figure 3: The decision flowchart for selecting prompt, architecture, or model-level interventions based on the diagnosed failure mode [1].*
 
 Remember that every improvement changes the failure distribution. A prompt fix can introduce a new error class, and routing to a cheaper model can degrade accuracy subtly. Keep the loop running: analyze new behavior, measure impact, and improve again.
 
@@ -401,6 +429,8 @@ Remember that every improvement changes the failure distribution. A prompt fix c
 | Self-hosted cost exceeds API bill | Underutilized GPUs plus engineering ops cost | Measure utilization and total cost of ownership; revisit API or smaller model |
 | New prompt fix introduces new failure class | Failures are non-stationary after changes | Keep analyzing new traces and update error taxonomy each cycle |
 
+*Table 3: 4. Common traps and troubleshooting.*
+
 ## 5. Expert judgment (when to use and when not to)
 
 Start on the lowest rung that plausibly addresses the diagnosed failure. Prompt refinement fits specification ambiguity and format gaps; architecture changes (decomposition, retrieval tuning, tool description fixes, context summarization, voting, verification) usually give the highest real-world return and fit context or interface failures; model-level changes (LoRA/QLoRA, DPO/KTO, DSPy/TextGrad/OPRO) fit narrow tasks still below target after prompting and architecture are exhausted, with 50–200 quality examples and a disciplined held-out eval gate.
@@ -421,6 +451,8 @@ For model selection, use the seven-axis framework to filter to a shortlist and a
 | Up-front routing (RouteLLM) | Mix of cheap/expensive | Direct per model | Medium (misroute, no second chance) | Clear easy/hard query separation |
 | Self-hosted open-weight model | Fixed GPU + ops | Tunable | Depends on ops maturity | Privacy, version control, high utilization |
 
+*Table 4: 5. Expert judgment (when to use and when not to).*
+
 ## 6. Sources and evolution
 
 - **Shreya Shankar and Hamel Husain, *Evals for AI Engineers* (O'Reilly, 2026), Ch. 12** — the accuracy ladder, Gulf of Specification and 10-worst-trace diagnosis, prompt-refinement checklist, reasoning-model CoT caveat, medium-effort architectural interventions including the DoorDash ~90% hallucination reduction, LoRA/QLoRA/DPO/KTO economics, DSPy/TextGrad/OPRO with held-out gating, cost ladder (prefix caching at 10% price / 85% TTFT, batch APIs at 50%), distillation caveats, FrugalGPT cascades with offline threshold calibration, confidence reliability, safe `None` default, 70–80% proxy-handled latency rule, RouteLLM 85% cost reduction at 95% GPT-4 quality, the strategy selection matrix, and the full cascade calibration Python module.
@@ -434,28 +466,38 @@ For model selection, use the seven-axis framework to filter to a shortlist and a
 
 **Question 1:** Your agent fails on obscure user queries, and you are about to build a large evaluator suite around them. What should you check before writing evaluators, and what modern prompt-refinement caveat applies if the provider's model is a reasoning model?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Skim your 10 worst traces and ask whether the prompt actually specifies what you want, checking for a Gulf of Specification such as an undefined term like "homes" that the model reasonably guessed wrong. About half of early failures are specification errors that vanish with a clarifying one-line prompt edit. For reasoning models, do not add "think step by step" because they already generate internal chains of thought and the instruction can interfere; remove it and adjust the thinking budget parameter when available, verified on the golden set.
 >
 > **Why:** Evaluators measure whether the agent meets a specification; measuring generalization on an undefined task targets the wrong problem, and prompt techniques designed for non-reasoning models can hurt models whose reasoning is built in.
 
 **Question 2:** A support agent hallucinates refund policies when delivery histories are long, and prompt examples have not helped. Describe the medium-effort change, its measured impact, and why preference optimization is not the first choice.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Add context engineering in the form of a dedicated summarization layer that condenses pickup times, location pings, chat messages, and status changes into clean structured facts before the chatbot reads them. The DoorDash case cut hallucinations by about 90% across thousands of simulated conversations in which another LLM played the driver, and the improvement held in production without a model change or retraining. Preference tuning like DPO addresses style preferences such as verbosity, not a knowledge or context-structure failure, so it does not fit this symptom.
 >
 > **Why:** Raw context volume can confuse a model more than missing capability, and reorganizing context is cheaper and faster than fine-tuning.
 
 **Question 3:** You want a cheap proxy model to gate an expensive oracle in a cascade. How do you choose the threshold, what does a `None` threshold mean, and what is the average cost per trace if the proxy costs `$0.002`, the oracle `$0.02`, and 75% of queries finish at the proxy?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Run proxy and oracle on a held-out set, mark agreement, sort examples by proxy confidence descending, and set the threshold to the confidence at the last position where agreement among the top examples meets the target rate, such as 95%. If no position meets the target, the threshold is `None`, meaning confidence does not separate correct from incorrect and the safe default routes everything to the oracle with no savings and no broken behavior. Cost per trace is `0.75 * $0.002 + 0.25 * ($0.002 + $0.02) = $0.007`, a 65% saving versus the `$0.02` oracle-only baseline.
 >
 > **Why:** Offline calibration grounds a noisy confidence signal, the safe default protects quality when calibration fails, and escalated traces pay for both models so the savings depend on a high proxy-handled rate with acceptable average latency (roughly 70–80% proxy-handled).
 
 **Question 4:** Compare model cascading with model routing, and explain the seven-axis build-vs-buy decision that comes before either one.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** A cascade tries the cheap proxy first and escalates to the oracle only when confidence is below the calibrated threshold; routing uses a classifier up front to choose the model directly, avoiding the cascade latency penalty but giving no second chance when a query is misrouted. RouteLLM, trained on Chatbot Arena preferences, achieved 85% cost reduction on MT-Bench while retaining 95% of GPT-4 quality, but that is a benchmark result and a domain-specific router can misroute common queries, so gate it with your own golden set and monitoring. Before optimization, choose API vs. hosted open-weight vs. self-hosted across seven axes: data privacy, data lineage and IP, performance, functionality (including `logprobs` and fine-tuning access), cost (usage vs. GPU plus ops), control and transparency (version pinning, rate limits, vendor risk), and on-device/edge deployment; then shortlist with public benchmarks and decide with a custom sliced evaluation pipeline.
 >
 > **Why:** Reported benchmark savings do not prove quality preservation on your tasks, cascades have a safe confidence fallback while routers do not, and hosting mode constrains every later cost, privacy, and optimization choice.
+
+## References
+
+[1] **Shreya Shankar and Hamel Husain (2026).** *Evals for AI Engineers: Improving Applications with Foundation Models.* O'Reilly Media. ISBN 979-8-341-66072-4. — Accuracy ladder, Gulf of Specification, medium-effort architectural changes, fine-tuning economics, cost levers, FrugalGPT-style cascades with offline threshold calibration, and held-out eval gating.
+
+[2] **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Seven-axis API vs self-hosting decision matrix, open-weight licensing, public benchmark correlation and contamination, and sliced custom evaluation.
+
+[3] **Lingjiao Chen, Matei Zaharia, and James Zou (2023).** *FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance.* arXiv:2305.14078. https://arxiv.org/abs/2305.14078 — Introduces LLM cascades with a cheap proxy model and confidence-thresholded escalation to stronger models.
+
+[4] **Isaac Ong, Amjad Almahairi, Vincent Wu et al. (2024).** *RouteLLM: Learning to Route LLMs with Preference Data.* arXiv:2406.18665. https://arxiv.org/abs/2406.18665 — Trains a router on preference data to send simple queries to a weaker model and complex queries to a stronger model.

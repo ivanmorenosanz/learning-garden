@@ -5,15 +5,13 @@ level: advanced
 status: consolidated
 sources:
   - "Shreya Shankar and Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 6–8"
-  - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 4"
-  - "Anthropic Research — Demystifying evals for AI agents"
-  - "OpenAI — Introducing SWE-bench Verified"
-  - "SWE-bench: Can Language Models Resolve Real-World GitHub Issues? (arXiv:2310.06770)"
-  - "Terminal-Bench (tbench.ai; arXiv:2409.11363)"
-  - "CORE-Bench: Fostering the Credibility of Published Research Through a Computational Reproducibility Agent Benchmark"
-  - "Berkeley Function Calling Leaderboard (BFCL)"
-  - "τ-bench (arXiv:2406.12045) and τ²-bench (arXiv:2506.07982)"
-  - "BrowseComp (arXiv:2504.12516), GAIA (arXiv:2311.12983), WebArena (arXiv:2307.13854), OSWorld (arXiv:2404.07972)"
+  - "Jimenez et al. (2023) — SWE-bench, arXiv:2310.06770"
+  - "Chen et al. (2021) — Evaluating Large Language Models Trained on Code, arXiv:2107.03374"
+  - "Yao et al. (2024) — τ-bench, arXiv:2406.12045"
+  - "Zhou et al. (2023) — WebArena, arXiv:2307.13854"
+  - "Xie et al. (2024) — OSWorld, arXiv:2404.07972"
+  - "Mialon et al. (2023) — GAIA: a benchmark for General AI Assistants, arXiv:2311.12983"
+  - "Chip Huyen, AI Engineering (O'Reilly Media, 2025), Ch. 4"
 related:
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]"
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Deterministic_And_Outcome_Graders|Deterministic and Outcome Graders]]"
@@ -30,16 +28,39 @@ tags:
   - agent-archetypes
   - benchmark-reliability
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Agent Benchmarks and Archetypes
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#04 — Evaluation, observability, and alignment|Evaluation, observability, and alignment]]
 
+> [!abstract] Abstract
+> Agent evaluation splits into five archetypes — coding, tool-use, conversational, research, and computer-use — and each archetype pairs a primary outcome oracle with secondary graders and a concrete benchmark [1]. SWE-bench and HumanEval define executable coding oracles, τ-bench stresses tool-agent-user interaction, and WebArena, OSWorld, and GAIA cover browser, desktop, and hard research tasks respectively [2][3][4][5][6][7]. This concept maps each archetype to its grading stack and benchmarks, then documents the reliability hazards — saturation, contamination, benchmark correlation, and Simpson's paradox — that limit what any public leaderboard can claim [1][8].
+
 **In one sentence:** Agent evaluation splits into five archetypes — coding, tool-use, conversational, research, and computer-use — and each archetype pairs a primary outcome oracle with secondary graders and a known benchmark, while benchmark reliability hazards such as saturation, contamination, correlation, and Simpson's paradox limit how much any public leaderboard can tell you.
 
 **If you remember only one thing:** A green unit test, a confirmation banner, or a public leaderboard rank is never sufficient evidence of agent capability — grade the real outcome in the backend, the quality of the path taken, and your own sliced evaluation pipeline.
+
+> [!info] New to agent benchmarks?
+> A benchmark is a standardized driving test for agents, not a race on one track: a coding agent is tested on parallel parking with an objective sensor, a computer-use agent on a full city route, and a research agent on finding a specific address. Choosing the wrong test route tells you nothing about the job you need done.
+
+```mermaid
+flowchart TD
+    R["Agent under test: five archetypes"] --> C["Coding: tests + static checks + state"]
+    R --> T["Tool-use: schema, arguments, execution, output"]
+    R --> CV["Conversational: user simulator + pass^k"]
+    R --> RS["Research: groundedness, coverage, citations"]
+    R --> CU["Computer-use: environment state + screenshots"]
+    C --> OR["Primary outcome oracle"]
+    T --> OR
+    CV --> OR
+    RS --> OR
+    CU --> OR
+    OR --> SEC["Secondary graders: path quality, safety, cost"]
+    SEC --> REL["Reliability checks: saturation, contamination, correlation, slicing"]
+```
+*Figure 1: The five agent archetypes and their layered grading stacks. Each archetype relies on a primary outcome oracle, secondary path and quality graders, and benchmark-reliability checks [1][2][4].*
 
 ## 1. Intuition and mental model
 
@@ -67,6 +88,8 @@ Each archetype keeps an outcome oracle at the center but adds different secondar
 | **Research** | Grounded answer plus factual anchors | Coverage, source quality, expert-calibrated rubric | Live web and retrieval tools | BrowseComp, GAIA | Unsupported claims or weak sources |
 | **Computer-use** | Backend or OS outcome state | DOM/page checks, artifact inspection, tool selection | Real or sandboxed GUI / VM | WebArena, OSWorld | Trusting an on-screen confirmation banner |
 
+*Table 1: The five agent archetypes at a glance.*
+
 ### The spectrum of agency
 
 Tool-using agents differ in how much of a task they complete without asking for confirmation. The same real-estate request produces a high-agency agent that searches listings, picks the top two, drafts emails, and sends them, and a low-agency agent that searches, shows results, and asks before the irreversible send. Neither design is inherently right; the failure depends on the intended contract. Define the agency level before evaluating, or you cannot tell a bug from a specification gap.
@@ -80,6 +103,8 @@ Rigor scales with each step away from a single model call.
 | Router | Which path to take | Routing accuracy and per-path quality |
 | Tool-calling loop | Which tools, arguments, and when to stop | Four-stage tool-call evaluation, sequencing, and loop detection |
 | Autonomous multi-step agent | Plan, tools, order, and recovery | Trace failure heatmaps, safety, cost, and guardrails |
+
+*Table 2: The spectrum of agency.*
 
 Treat read and write tools differently. A wrong `query_listings` call shows bad data but changes nothing outside the agent. A wrong `send_email` or `update_listing` call is irreversible. Evaluate write tools more carefully: check authorization, confirmation behavior, argument bounds, and the actual state change after the call.
 
@@ -191,6 +216,8 @@ The Berkeley Function Calling Leaderboard (BFCL) breaks function calling into di
 | Irrelevance / abstention | Decline to call when no tool applies | Calling a tool when it should just answer |
 | Multi-turn state | Carry state across turns and tool results | Losing prior arguments or state |
 
+*Table 3: BFCL categories.*
+
 The abstention category is the one teams forget. Balanced problem sets must include cases where the right action is not to call. Pair every should-call case with a should-not-call case.
 
 ```yaml
@@ -231,6 +258,8 @@ flowchart LR
     S4 -->|"another call needed"| S1
     S4 -->|"done"| R["Final response"]
 ```
+
+*Figure 2: The four-stage tool-call evaluation framework that scores selection, arguments, execution, and output handling separately [1].*
 
 **Stage 1: Tool selection.** Check whether the model chose the right tool, or correctly declined to call one. Selection fails often when tool descriptions overlap or names are ambiguous: for "Are there showings available this weekend?", the correct call is `check_calendar`, but the model may call `query_listings` and read it as a property search. Other failures include hallucinating a tool not in the catalog, failing to call a tool when the task requires one, and overtriggering for a request that needs only a direct answer. The fix usually lives in the tool definitions, not the model: tool names, descriptions, and parameter schemas are prompts too.
 
@@ -276,6 +305,8 @@ Failures cascade forward. Poor arguments cause execution errors, and an executio
 | 3. Tool execution | Real result with no timeout, rate limit, or silent empty failure | Retries, fixtures, reference-data checks, error logging |
 | 4. Output handling | Result interpreted, omissions avoided, errors recovered | Prompting and an LLM-as-judge consistency check |
 
+*Table 4: Why evaluate each stage separately.*
+
 #### Uber QueryGPT: stage-level evaluation in production
 
 Uber QueryGPT lets employees ask company data questions in plain English and translates them into SQL. It is a chain of specialized subagents: an intent agent picks the business area, a table agent selects candidate tables, a column-prune agent drops irrelevant columns to keep context manageable, and a final step generates SQL. The evaluation measures each subagent separately:
@@ -314,6 +345,8 @@ Then collect a trace dataset labeled with an outcome, and for every failure trac
 | ExecTool | — | — | — | — |
 | HandleOut | — | **5** | — | — |
 | **Column total** | — | **8** | **12** | **7** |
+
+*Table 5: Transition Failure Heatmaps for multi-step traces.*
 
 The hotspot is `GenArgs → ExecTool = 12`, the most frequent first-failure transition: arguments passed schema validation but caused the tool to fail at execution, for example by referencing property IDs that do not exist or constructing SQL with unsupported syntax. Column totals rank the most error-prone states: `ExecTool = 12` is highest, followed by `GenArgs = 8` and `HandleOut = 7`. Tracking the From State adds context the column total hides: the `GenArgs` column totals 8 because **3 failures arrive from `ParseReq` and 5 arrive from `HandleOut`** — argument generation struggles in two different contexts, so a single "fix argument generation" change may not address both.
 
@@ -537,6 +570,8 @@ A **chunk** is the unit of text the retriever can return. Fixed-size chunking cu
 | 512 | 0 | 0.80 | 0.72 |
 | 512 | 256 | 0.83 | 0.74 |
 
+*Table 6: Chunking grid search and lost-in-the-middle.*
+
 In this illustrative grid, 256 tokens with 128 overlap wins, overlap improves results at every chunk size, and very large 512-token chunks perform worse than medium chunks because they carry more irrelevant text. Structural or semantic chunking splits at headings, paragraph breaks, and topic shifts; contextual augmentation prepends the document title and section headings to a chunk before embedding so references such as "Table 2" become self-contained.
 
 Rank order matters as much as retrieval. In the **lost-in-the-middle** effect, multi-document QA accuracy forms a U-shaped curve across 20 retrieved documents: accuracy is highest when the answer sits at position 1 or position 20 and drops by **more than 30 percentage points** at position 10 in the middle. Match metric to question shape: factoid questions can use MRR or hit rate@k, while multi-hop and synthesis questions need Recall@k or NDCG@k.
@@ -563,6 +598,8 @@ Browser agents balance token efficiency against latency through two input modes,
 |---|---|---|---|
 | DOM extraction | Fast to execute | Token-heavy on large pages | Text-heavy pages, like summarizing Wikipedia |
 | Screenshots | Slower to execute | Token-efficient | Visual layouts, like browsing shopping filters |
+
+*Table 7: Computer-use and browser agents.*
 
 Extracting text from the DOM is more efficient for summarizing a Wikipedia article, while screenshots are cheaper than pulling the entire DOM when finding a laptop case on a shopping site. In one browser-agent product, the team built evals checking that the agent selects the right tool for each context, which made browser tasks faster and more accurate.
 
@@ -599,6 +636,8 @@ sequenceDiagram
     A-->>G: Full transcript for turn and rubric grading
     G-->>G: Combine state, tool_calls, turns, and llm_rubric
 ```
+
+*Figure 3: A multi-turn conversational evaluation sequence with a user simulator, tool sandbox, backend state, and hybrid graders [4].*
 
 The simulator, agent, and tools form the trial; the graders read both the transcript and the backend state, so you grade the conversation and the outcome together.
 
@@ -639,6 +678,8 @@ Slice your evaluation data by subgroup (user tier, language, input length, traff
 | **Model A** | **93%** (81/87) | **73%** (192/263) | 78% (273/350) |
 | **Model B** | 87% (234/270) | 69% (55/80) | **83%** (289/350) |
 
+*Table 8: Simpson's paradox across slices.*
+
 Model B looks better overall (83% vs. 78%) only because most of its samples fell into the easier Group 1 (270/350) while Model A had mostly harder Group 2 samples (263/350). Aggregated averages hide subgroup imbalances; slice-based evaluation catches it immediately.
 
 #### Sample size and bootstrapping for benchmark comparisons
@@ -652,6 +693,8 @@ To check whether an evaluation set is large enough, use **bootstrapping**: resam
 | `3%` | `~1,000` examples |
 | `1%` | `~10,000` examples |
 
+*Table 9: Sample size and bootstrapping for benchmark comparisons.*
+
 As a reference point, the median benchmark in EleutherAI's `lm-evaluation-harness` has **1,000** examples (mean 2,159), and the Inverse Scaling prize recommends at least 300 examples (preferring 1,000+). A 3% improvement on a 100-example set is well inside sampling noise; expand toward ~1,000 examples before trusting the gain.
 
 #### Evaluation-driven development and the three-step pipeline
@@ -664,6 +707,8 @@ As a reference point, the median benchmark in EleutherAI's `lm-evaluation-harnes
 | **Generation capability** | Are outputs accurate, coherent, and safe? | Summary is faithful to the contract and contains no fabricated clauses | Factual consistency (NLI, SAFE, SelfCheckGPT, AI judge), safety classifiers, toxicity benchmarks |
 | **Instruction-following** | Does the output obey format and content rules? | Output is JSON with exactly 5 bullets under 200 words | Programmatic checks (IFEval), decomposed yes/no rubrics (INFOBench), persona/roleplay judges |
 | **Cost and latency** | Is it fast and affordable enough to serve? | Total response under 3s and cost under $0.005/contract | Token pricing, TTFT, TPOT/TBT, GPU memory footprint, Pareto frontier filtering |
+
+*Table 10: Evaluation-driven development and the three-step pipeline.*
 
 In 2024, 75% of tasks in EleutherAI's `lm-evaluation-harness` were multiple-choice questions (including MMLU, AGIEval, and ARC-C). MCQs are easy to grade against a random baseline (25% for 4 choices) but test recognition rather than generation and can fluctuate sharply from tiny prompt formatting changes. For coding and SQL, efficiency matters too: **BIRD-SQL** scores both execution accuracy and runtime efficiency relative to a ground-truth SQL query.
 
@@ -714,6 +759,8 @@ Once candidates are shortlisted, build a repeatable custom pipeline in three ste
 | Model B wins overall yet loses every slice | Simpson's paradox from uneven slice mix | Report per-slice accuracy and re-weight or stratify |
 | Benchmark delta disappears next month | Saturation or noisy small sample | Check saturation signals, bootstrap variance, expand dataset or refresh suite |
 
+*Table 11: 4. Common traps and troubleshooting.*
+
 ## 5. Expert judgment (when to use and when not to)
 
 Design the grader stack from the archetype's primary oracle outward. Use executable tests for coding, backend state checks for conversational and computer-use agents, stage-level tool checks for tool-use agents, and groundedness/coverage/source checks for research agents. Add model-based rubrics only for qualities deterministic code cannot judge, and calibrate them against human labels before trusting them.
@@ -730,6 +777,8 @@ Public benchmarks are worth using only as coarse shortlist filters. Shortlist 2�
 | Multi-agent orchestration | Outcome + handoff fidelity + credit assignment | Failures hide in handoffs and duplicated work |
 | Early model selection | Public benchmarks as coarse filter | Cheap shortlist, not final truth |
 | Final model selection | Custom sliced, bootstrapped eval pipeline | Only your data predicts production performance |
+
+*Table 12: 5. Expert judgment (when to use and when not to).*
 
 Anti-patterns: one holistic score for a multi-dimensional task; judging a model by overall accuracy without slices; evaluating one-shot coding only and missing long-horizon agentic gains; treating a benchmark leaderboard as proof of production readiness; expecting a saturated suite to distinguish new model generations.
 
@@ -750,35 +799,53 @@ Anti-patterns: one holistic score for a multi-dimensional task; judging a model 
 
 **Question 1:** A coding patch passes both required tests. Name two failure modes the tests alone would miss and the grader that catches each.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Over-engineering or poor code quality, caught by an LLM code-quality rubric; and a security regression or lint/type violation, caught by `bandit`, `ruff`, or `mypy`. A no-op patch that only silences the test is caught by a runtime state check.
 >
 > **Why:** Tests assert only the behaviors they were written for, so you need independent graders for quality, static correctness, and real runtime effect.
 
 **Question 2:** A tool call passes schema validation and returns HTTP 200, yet the agent gives the wrong answer. Name the four tool-call stages and what you check at each stage.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Stage 1, tool selection: did the agent pick the right tool or correctly abstain? Stage 2, argument generation: structurally valid (schema/Pydantic) and semantically correct (real IDs, sensible dates, no injection)? Stage 3, tool execution: did the tool return a real result, or a silent empty result, timeout, or rate limit? Stage 4, output handling: did the model interpret the result accurately, avoid omissions, and recover from errors?
 >
 > **Why:** A final-answer-only eval cannot distinguish a wrong tool from bad arguments, an empty result, or a misread result, and each failing stage needs a different fix.
 
 **Question 3:** A Transition Failure Heatmap reports `GenArgs → ExecTool = 12`, and the `GenArgs` column totals 8, fed by 3 failures from `ParseReq` and 5 from `HandleOut`. How do you read the matrix and what do you investigate first?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Rows are the From State (last cleanly completed state) and columns are the In State (where the first failure occurred). `GenArgs → ExecTool = 12` is the hotspot: arguments passed schema validation but failed at execution. The `GenArgs` column total of 8 hides two entry contexts, 3 from `ParseReq` and 5 from `HandleOut`, so isolate those traces, inspect the tool error and preceding context, and avoid assuming the preceding state is the sole cause. Regenerate the heatmap after fixes.
 >
 > **Why:** Column totals rank error-prone states, but the From-State dimension adds the context that produced the failure and tells you where to begin.
 
 **Question 4:** An agent passes short conversations but fails at turn 10. How do you isolate whether the failure is single-turn or multi-turn, and how do you measure brittleness across releases?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Condense the failing turn and all relevant context into a single-turn prompt. If it still fails, the bug is single-turn in disguise; if it now passes, the failure is genuinely multi-turn. Replay an N−1 prefix up to the failing turn and sample multiple times to measure retention, stratify results into 2–4, 5–9, and 10+ turn buckets, and run perturbation tests on passing traces (mid-conversation goal changes, added ambiguity, contradictions). Report the median brittleness score — the median number of perturbations needed to break a passing trace — and track it release over release.
 >
 > **Why:** Length-dependent failures hide in short test sets, and naturalistic perturbations expose fragility that exact-match conversations miss.
 
 **Question 5:** Two benchmarks on your leaderboard correlate at 0.94, a third shows a saturated 98% score, and a fourth's winner flips when you slice by language. What do you do with each?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Drop or down-weight one of the 0.94-correlated benchmarks and replace it with an uncorrelated one targeting a different failure mode. Treat the 98%-saturated suite as saturated: graduate solved tasks into regression and add harder multi-step tasks. For the slicing surprise, report per-slice results (Simpson's paradox), check whether the aggregated winner result came from an uneven slice mix, and bootstrap the slice deltas before trusting either model.
 >
 > **Why:** Correlation double-counts one capability, saturation removes discriminating power, and aggregation can reverse a true per-group ordering; each hazard needs a different statistical fix.
+
+## References
+
+[1] **Shreya Shankar and Hamel Husain (2026).** *Evals for AI Engineers: Improving Applications with Foundation Models.* O'Reilly Media. ISBN 979-8-341-66072-4. — Agent archetypes, layered coding and tool-use grading, conversational simulators, perturbation testing, research checks, and benchmark reliability hazards.
+
+[2] **Carlos E. Jimenez, John Yang, Alexander Wettig et al. (2023).** *SWE-bench: Can Language Models Resolve Real-World GitHub Issues?* arXiv:2310.06770. https://arxiv.org/abs/2310.06770 — Real-world coding benchmark graded with fail-to-pass and pass-to-pass repository tests.
+
+[3] **Mark Chen, Jerry Tworek, Heewoo Jun et al. (2021).** *Evaluating Large Language Models Trained on Code.* arXiv:2107.03374. https://arxiv.org/abs/2107.03374 — HumanEval functional-correctness coding benchmark and `pass@k` metric.
+
+[4] **Shunyu Yao, Noah Shinn, Pedram Razavi et al. (2024).** *$\tau$-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains.* arXiv:2406.12045. https://arxiv.org/abs/2406.12045 — Multi-turn tool-agent-user benchmark with a simulated user and `pass^k` reliability scoring.
+
+[5] **Shuyan Zhou, Frank F. Xu, Hao Zhu et al. (2023).** *WebArena: A Realistic Web Environment for Building Autonomous Agents.* arXiv:2307.13854. https://arxiv.org/abs/2307.13854 — Self-hosted realistic browser environments for evaluating web agents.
+
+[6] **Tianbao Xie, Danyang Zhang, Jixuan Chen et al. (2024).** *OSWorld: Benchmarking Multimodal Agents for Open-Ended Tasks in Real Computer Environments.* arXiv:2404.07972. https://arxiv.org/abs/2404.07972 — Real desktop operating-system environment for open-ended computer-use agents.
+
+[7] **Grégoire Mialon, Clémentine Fourrier, Craig Swift et al. (2023).** *GAIA: a benchmark for General AI Assistants.* arXiv:2311.12983. https://arxiv.org/abs/2311.12983 — Hard, conceptually simple but tool-demanding research benchmark for general assistants.
+
+[8] **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Benchmark correlation, contamination detection, Simpson's paradox, and bootstrapped sliced evaluation pipelines.

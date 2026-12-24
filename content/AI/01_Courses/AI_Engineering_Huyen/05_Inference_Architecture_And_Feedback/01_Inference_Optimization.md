@@ -5,6 +5,14 @@ level: intermediate
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 9"
+  - "Williams et al. (2009) — Roofline: An Insightful Visual Performance Model for Multicore Architectures"
+  - "Dao et al. (2022) — FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness"
+  - "Dao (2023) — FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning"
+  - "Kwon et al. (2023) — Efficient Memory Management for Large Language Model Serving with PagedAttention"
+  - "Leviathan et al. (2022) — Fast Inference from Transformers via Speculative Decoding"
+  - "Ainslie et al. (2023) — GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints"
+  - "Holmes et al. (2024) — DeepSpeed-FastGen: High-throughput Text Generation for LLMs via MII and DeepSpeed-Inference"
+  - "Zheng et al. (2023) — SGLang: Efficient Execution of Structured Language Model Programs"
 related:
   - "[[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering (Chip Huyen)]]"
   - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference Serving and Batching]]"
@@ -18,12 +26,15 @@ tags:
   - performance
   - course
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # 01 — Inference optimization
 
 > Up: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering index]] · Theme: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering#Theme 5 — Production optimization, architecture, and user feedback|Theme 5 — Production optimization, architecture, and user feedback]] · Prev: [[AI/01_Courses/AI_Engineering_Huyen/04_Finetuning_And_Datasets/02_Dataset_Engineering_And_Synthesis|02 — Dataset engineering and synthesis]] · Next: [[AI/01_Courses/AI_Engineering_Huyen/05_Inference_Architecture_And_Feedback/02_AI_Engineering_Architecture_And_User_Feedback|02 — AI engineering architecture and user feedback]]
+
+> [!abstract] Abstract
+> Production inference cost and latency are governed by the Roofline model: prefill processes all prompt tokens in parallel at high arithmetic intensity and is compute-bound, whereas autoregressive decode reloads model weights for every emitted token at low arithmetic intensity and is memory-bandwidth-bound [1][2]. Naming the bottleneck determines which levers matter — weight quantization and bandwidthefficient attention kernels address decode, while batching, prompt caching, and disaggregated serving maximize goodput (SLO-compliant requests per second) across both regimes [1]. The chapter defines the measurement vocabulary (TTFT, TPOT, $p95$/$p99$ latency, MFU, MBU, goodput), then surveys hardware and memory hierarchy, model-level optimizations (quantization, pruning, distillation, speculative decoding [6], inference with reference, Medusa/Lookahead), KV-cache management (GQA [7], PagedAttention [5], FlashAttention [3][4]), and service-level scheduling (continuous batching, chunked and disaggregated prefill/decode, prefix caching [8], and tensor/replica parallelism [1]). Every optimization must be re-evaluated against the quality suite and published with explicit metric definitions.
 
 **In one sentence:** Inference optimization makes a trained foundation model faster and cheaper to run in production by removing compute and memory-bandwidth bottlenecks at the hardware, model, and serving levels.
 
@@ -36,11 +47,29 @@ updated: 2026-12-22
 - Model distillation concepts from [[AI/01_Courses/AI_Engineering_Huyen/04_Finetuning_And_Datasets/02_Dataset_Engineering_And_Synthesis|02 — Dataset engineering and synthesis]].
 - Deep dives that pair with this chapter: [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference Serving and Batching]] for engine internals, PagedAttention, continuous/chunked batching, and serving economics, and [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing|Caching and Model Routing]] for routing traffic across model tiers and caches.
 
+> [!info] New to inference optimization?
+> Picture a kitchen serving orders one plate at a time. When a big table submits ten dishes at once, the chef can chop in bulk — knife work saturates and the kitchen runs at compute speed. But when each new plate requires walking back to the pantry to fetch a single ingredient, the chef spends most of the time walking instead of cooking — that is memory-bandwidth-bound decoding. Speeding up the kitchen therefore means either making the walk shorter (fewer bytes per weight: quantization), carrying several orders in one trip (batching), fetching shared ingredients once and reusing them (prompt caching), or hiring a fast runner to fetch probable next ingredients in advance (speculative decoding).
+
+```mermaid
+flowchart LR
+    A["KV-Cache Bottleneck (Linear in B and S)"] --> B["Redesign Attention"]
+    A --> C["Manage KV Memory"]
+    A --> D["Optimize Kernels"]
+    B --> B1["MQA / GQA / MLA"]
+    B --> B2["Local Windowed & Cross-Layer"]
+    C --> C1["PagedAttention (vLLM)"]
+    C --> C2["KV Quantization & Eviction"]
+    D --> D1["FlashAttention (SRAM Fusion)"]
+    D --> D2["Ring Attention (Long Context)"]
+```
+
+*Figure 1: Taxonomy of KV-cache optimization levers. The cache grows linearly with batch size and sequence length, so engines attack attention architecture, memory management, or kernels [1][3][5].*
+
 ## 1. Understanding inference bottlenecks
 
 An **inference server** hosts trained models on hardware accelerators and executes forward passes for incoming requests. It sits inside a broader **inference service** that also receives, routes, batches, and preprocesses requests before sending them to the server.
 
-Optimization always starts by identifying what slows a workload down. Every inference workload hits one of two primary bottlenecks introduced by the Roofline model:
+Optimization always starts by identifying what slows a workload down. Every inference workload hits one of two primary bottlenecks introduced by the Roofline model [2]:
 
 - **Compute-bound:** Completion time is limited by how many arithmetic operations the chip can execute per second (FLOP/s). Image generation models like Stable Diffusion and LLM prefill are typically compute-bound.
 - **Memory-bandwidth-bound:** Completion time is limited by how fast data moves between memory and compute cores (bytes per second). Autoregressive LLM decoding is typically memory-bandwidth-bound.
@@ -53,6 +82,10 @@ Formally, arithmetic intensity is the ratio of math operations performed per byt
 
 $$\text{Arithmetic Intensity} = \frac{\text{FLOPs}}{\text{Bytes Accessed}}$$
 
+- Numerator: floating-point operations required by the workload.
+- Denominator: bytes transferred between memory and compute units.
+- High ratio places a workload under the flat compute roof; low ratio places it under the bandwidth-limited slope [2].
+
 A **roofline chart** plots achievable performance (FLOP/s, log scale) against arithmetic intensity (FLOPs/byte, log scale). Under the sloped left side of the roof, your workload is starving for data (memory-bandwidth-bound); under the flat top of the roof, your chip's math units are saturated (compute-bound).
 
 In transformer inference, the two steps sit on opposite sides of the roof:
@@ -63,6 +96,8 @@ In transformer inference, the two steps sit on opposite sides of the roof:
 ### Online APIs vs. batch APIs
 
 Providers split inference traffic into two API tiers based on latency tolerance:
+
+*Table 1: Online versus batch inference API tiers.*
 
 | Dimension | Online API | Batch API |
 | :--- | :--- | :--- |
@@ -95,6 +130,10 @@ Intuitively, total latency equals the initial wait plus the time to stream every
 
 $$\text{Total Latency} = \text{TTFT} + \text{TPOT} \times N_{\text{output tokens}}$$
 
+- $\text{TTFT}$: prefill latency until the first token appears.
+- $\text{TPOT}$: average inter-token decode latency.
+- $N_{\text{output tokens}}$: number of tokens in the response.
+
 For example, if TTFT is 0.4 s and TPOT is 0.05 s, a 200-token response takes `0.4 + 0.05 × 200 = 10.4 s`.
 
 For agentic or chain-of-thought workflows that hide intermediate reasoning tokens, the model's internal TTFT is much shorter than what the user experiences. Many teams track **time to publish** to measure when the first *user-visible* token appears.
@@ -124,6 +163,10 @@ If a service completes 10 requests per second (RPS), but only 3 satisfy both `TT
 - **MBU (Model Bandwidth Utilization):** Fraction of peak memory bandwidth actually consumed during decoding:
 
 $$\text{MBU} = \frac{\text{Parameter Count} \times \text{Bytes per Parameter} \times \text{Tokens/s}}{\text{Theoretical Peak Bandwidth}}$$
+
+- Parameter count $\times$ bytes per parameter: model weight size read per decode step.
+- Tokens/s: decode throughput achieved.
+- Denominator: GPU's theoretical peak HBM bandwidth in bytes/s.
 
 Let's work a concrete example for a **7B-parameter model in FP16** (2 bytes/parameter) running at **50 tokens/s** on an A100-80GB GPU with **2 TB/s** (`2,000 GB/s`) peak bandwidth:
 
@@ -170,7 +213,7 @@ Model-level optimizations modify the model, its weights, or its decoding algorit
 
 Because each output token requires loading the entire model from HBM, one output token can cost 2–4× more than an input token on commercial APIs — and take roughly as long as processing ~100 input tokens. Three techniques accelerate decoding without losing quality:
 
-1. **Speculative decoding:** A small, fast **draft model** generates `K` candidate tokens sequentially. The large **target model** then verifies all `K` tokens in parallel in a single forward pass — turning sequential decode into parallel, prefill-like work using idle FLOPs. It accepts the longest matching prefix of `j` tokens plus one correction token (`j + 1` tokens in one step). In DeepMind's Chinchilla-70B test, a 4B draft model ran 8× faster per token (1.8 ms vs. 14.1 ms) and cut overall latency by more than half with zero quality change.
+1. **Speculative decoding:** A small, fast **draft model** generates `K` candidate tokens sequentially. The large **target model** then verifies all `K` tokens in parallel in a single forward pass — turning sequential decode into parallel, prefill-like work using idle FLOPs [6]. It accepts the longest matching prefix of `j` tokens plus one correction token (`j + 1` tokens in one step). In DeepMind's Chinchilla-70B test, a 4B draft model ran 8× faster per token (1.8 ms vs. 14.1 ms) and cut overall latency by more than half with zero quality change [6].
 2. **Inference with reference:** Works like speculative decoding without a separate draft model. Whenever the output copies spans verbatim from the input (such as RAG quotes, code edits, or multi-turn chats), it proposes matching spans directly from the prompt for parallel verification — delivering up to ~2× speedup on overlap-heavy workloads.
 3. **Parallel decoding (Medusa and Lookahead):** Breaks strict left-to-right dependence by predicting multiple future tokens at once. **Lookahead decoding** uses iterative Jacobi verification from the same model. **Medusa** attaches extra lightweight decoding heads to a frozen backbone to predict `t+2`, `t+3`, ..., then verifies candidates with tree-based attention.
 
@@ -185,32 +228,15 @@ KV-cache memory scales linearly with batch size and sequence length:
 
 $$\text{KV Cache Bytes} = 2 \times B \times S \times L \times H \times M$$
 
-Here `B` is batch size, `S` is sequence length, `L` is transformer layers, `H` is hidden/model dimension, and `M` is bytes per value (and `2` accounts for both K and V). For **Llama 2 13B** (`L = 40`, `H = 5,120`, `FP16` so `M = 2`), serving `B = 32` users at `S = 2,048` tokens requires:
+- $B$: concurrent batch size (number of sequences).
+- $S$: sequence length in tokens.
+- $L$: number of transformer layers.
+- $H$: hidden / model dimension (per KV head after GQA/MQA sharing).
+- $M$: bytes per cached value (2 for FP16/BF16); the leading $2$ accounts for both K and V.
+
+For **Llama 2 13B** (`L = 40`, `H = 5,120`, `FP16` so `M = 2`), serving `B = 32` users at `S = 2,048` tokens requires:
 
 `2 × 32 × 2,048 × 40 × 5,120 × 2 ≈ 53.7 GB` — roughly **54 GB** just for the KV cache, before counting model weights.
-
-```mermaid
-flowchart LR
-    A["KV-Cache Bottleneck (Linear in B and S)"] --> B["Redesign Attention"]
-    A --> C["Manage KV Memory"]
-    A --> D["Optimize Kernels"]
-    B --> B1["MQA / GQA / MLA"]
-    B --> B2["Local Windowed & Cross-Layer"]
-    C --> C1["PagedAttention (vLLM)"]
-    C --> C2["KV Quantization & Eviction"]
-    D --> D1["FlashAttention (SRAM Fusion)"]
-    D --> D2["Ring Attention (Long Context)"]
-```
-
-- **Redesigning attention (requires training/finetuning):** **Multi-Query Attention (MQA)** shares one set of KV heads across all query heads. **Grouped-Query Attention (GQA)** groups query heads so each group shares KV heads, balancing quality and memory. **Multi-head Latent Attention (MLA)** compresses KV vectors into a low-rank latent space. **Local windowed attention** (interleaved with global layers) and **cross-layer attention** (sharing KV across layers) shrink cache size further — Character.AI cut KV memory by over 20× combining MQA, local/global interleaving, and cross-layer sharing.
-- **KV-cache management:** **PagedAttention** (pioneered by vLLM) splits each request's KV cache into non-contiguous virtual memory blocks, eliminating fragmentation and enabling memory sharing across shared prefixes. **KV-cache quantization** (for example, FP8/INT4 cache) and **selective eviction** shrink footprint without retraining.
-- **Fused kernels and long-context attention:** **FlashAttention** fuses attention matmul, softmax, and dropout inside fast on-chip SRAM so large intermediate attention matrices are never written back to slow HBM. **Ring Attention** distributes long sequence blocks across GPUs in a ring, overlapping KV transfers with attention computation.
-
-**Compilers** such as `torch.compile`, XLA/OpenXLA, TensorRT, Apache TVM, and MLIR **lower** Python model graphs into these hardware-specific kernels automatically. Engine-level comparisons and current serving-stack recommendations are collected in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference Serving and Batching]].
-
-## 5. Inference service optimization
-
-Service-level optimizations improve how requests are scheduled and placed on hardware. They leave the model untouched and should not degrade output quality.
 
 ```mermaid
 flowchart TD
@@ -221,13 +247,25 @@ flowchart TD
     Dec --> Stream["Stream Tokens to Users"]
 ```
 
+*Figure 2: Serving pipeline with prefix caching, continuous batching, and disaggregated prefill/decode pools connected by high-bandwidth links [1][8].*
+
+- **Redesigning attention (requires training/finetuning):** **Multi-Query Attention (MQA)** shares one set of KV heads across all query heads. **Grouped-Query Attention (GQA)** groups query heads so each group shares KV heads, balancing quality and memory [7]. **Multi-head Latent Attention (MLA)** compresses KV vectors into a low-rank latent space. **Local windowed attention** (interleaved with global layers) and **cross-layer attention** (sharing KV across layers) shrink cache size further — Character.AI cut KV memory by over 20× combining MQA, local/global interleaving, and cross-layer sharing.
+- **KV-cache management:** **PagedAttention** (pioneered by vLLM) splits each request's KV cache into non-contiguous virtual memory blocks, eliminating fragmentation and enabling memory sharing across shared prefixes [5]. **KV-cache quantization** (for example, FP8/INT4 cache) and **selective eviction** shrink footprint without retraining.
+- **Fused kernels and long-context attention:** **FlashAttention** fuses attention matmul, softmax, and dropout inside fast on-chip SRAM so large intermediate attention matrices are never written back to slow HBM [3], with FlashAttention-2 improving parallelism and work partitioning [4]. **Ring Attention** distributes long sequence blocks across GPUs in a ring, overlapping KV transfers with attention computation.
+
+**Compilers** such as `torch.compile`, XLA/OpenXLA, TensorRT, Apache TVM, and MLIR **lower** Python model graphs into these hardware-specific kernels automatically. Engine-level comparisons and current serving-stack recommendations are collected in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference Serving and Batching]].
+
+## 5. Inference service optimization
+
+Service-level optimizations improve how requests are scheduled and placed on hardware. They leave the model untouched and should not degrade output quality.
+
 ### Batching strategies
 
 Batching is like putting commuters on a bus instead of everyone driving a separate car — throughput jumps, though naive scheduling adds wait time:
 
 1. **Static batching:** Waits until exactly `N` requests arrive before running. Fast arrivals stall waiting for the last seat to fill.
 2. **Dynamic batching:** Runs when either `N` requests arrive *or* a maximum timeout (for example, 100 ms) expires. Caps latency, though partially empty batches waste compute.
-3. **Continuous batching (in-flight batching):** Introduced by Orca, operates at the **iteration** (token) level rather than the request level. As soon as one request emits its `<eos>` token, it exits immediately and a new request takes its slot — no short request ever waits behind a 1,000-token response.
+3. **Continuous batching (in-flight batching):** Introduced by Orca, operates at the **iteration** (token) level rather than the request level. As soon as one request emits its `<eos>` token, it exits immediately and a new request takes its slot — no short request ever waits behind a 1,000-token response. Modern engines such as DeepSpeed-FastGen [9] and SGLang [8] build on continuous batching and define structured language-model programs with prefix reuse.
 
 ### Decoupling prefill and decode (disaggregated serving)
 
@@ -245,6 +283,8 @@ An alternative on unified GPUs is **chunked prefill**, which splits long prompts
 Applications repeatedly send the same **system prompt**, tool schemas, or long reference document on every call. **Prompt caching** stores the computed KV states for those shared prefixes so you process them once and reuse them across requests. Cache-friendly prompt ordering and routing are expanded in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing|Caching and Model Routing]].
 
 If a 1,000-token system prompt runs across 1 million daily API calls, prompt caching saves **1 billion redundant input tokens per day**. Commercial benchmarks reported by Anthropic show major gains:
+
+*Table 2: Reported prompt-caching latency and cost reductions on representative Anthropic workloads [1].*
 
 | Use case | TTFT without cache | TTFT with cache | Cost reduction |
 | :--- | :--- | :--- | :--- |
@@ -267,6 +307,14 @@ When traffic exceeds one GPU or a model exceeds one GPU's memory, combine four p
 
 > [!question]- Think first: A multi-turn chatbot appends a fresh `current_timestamp` line to line 1 of its system prompt and sees almost zero prompt-cache hits despite 95% identical instructions. What is the single smallest fix?
 > **Solution:** Move `current_timestamp` **after** the static system instructions, tool schemas, and shared documents (into the user turn or trailing block). Prefix caching only reuses tokens up to the first changed token.
+
+## Build and experiment task
+
+Write a small Python script (no GPU required) that models an inference service's **cost, latency, and KV-cache budget** for three configurations of a 13B model (`L = 40`, `H = 5,120`):
+
+1. Compute KV-cache GB for `B ∈ {1, 16, 64}` and `S ∈ {2,048, 8,192}` in `FP16` (`M = 2`) and `INT8` (`M = 1`).
+2. Compute total latency `TTFT + TPOT × N_out` for `N_out ∈ {100, 500, 2,000}` assuming `TTFT = 0.25 s` and `TPOT = 0.04 s`.
+3. Verify your calculator reproduces the book's **Llama 2 13B** checkpoint (`B = 32`, `S = 2,048`, `M = 2` → **~53.7 GB**).
 
 ## Key takeaways
 
@@ -354,12 +402,24 @@ Your API provider supports prompt caching, and you serve a 50,000-token static h
 >
 > **Why:** Prompt caching matches strictly from the start of the prompt (prefix caching); putting dynamic text first invalidates the entire cached KV prefix.
 
-## Build and experiment task
+## References
 
-Write a small Python script (no GPU required) that models an inference service's **cost, latency, and KV-cache budget** for three configurations of a 13B model (`L = 40`, `H = 5,120`):
+[1] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Chapter 9: inference bottlenecks, latency/throughput/goodput metrics, accelerators and memory hierarchy, model-level and service-level optimizations.
 
-1. Compute KV-cache GB for `B ∈ {1, 16, 64}` and `S ∈ {2,048, 8,192}` in `FP16` (`M = 2`) and `INT8` (`M = 1`).
-2. Compute total latency `TTFT + TPOT × N_out` for `N_out ∈ {100, 500, 2,000}` assuming `TTFT = 0.25 s` and `TPOT = 0.04 s`.
-3. Verify your calculator reproduces the book's **Llama 2 13B** checkpoint (`B = 32`, `S = 2,048`, `M = 2` → **~53.7 GB**).
+[2] Samuel Williams, Andrew Waterman, David Patterson (2009). *Roofline: An Insightful Visual Performance Model for Multicore Architectures.* Communications of the ACM, 52(4), 65–76. https://doi.org/10.1145/1498765.1498785 — Introduces the roofline performance model relating arithmetic intensity to compute and memory-bandwidth ceilings.
+
+[3] Tri Dao, Daniel Y. Fu, Stefano Ermon et al. (2022). *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness.* arXiv:2205.14135. https://arxiv.org/abs/2205.14135 — Fuses attention operations in on-chip SRAM to avoid HBM reads/writes of intermediate matrices.
+
+[4] Tri Dao (2023). *FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning.* arXiv:2307.08691. https://arxiv.org/abs/2307.08691 — Improves FlashAttention parallelism and work partitioning for higher GPU utilization.
+
+[5] Woosuk Kwon, Zhuohan Li, Siyuan Zhuang et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention.* arXiv:2309.06180. https://arxiv.org/abs/2309.06180 — PagedAttention and vLLM: virtual-memory paging for KV caches to eliminate fragmentation and enable sharing.
+
+[6] Yaniv Leviathan, Matan Kalman, Yossi Matias (2022). *Fast Inference from Transformers via Speculative Decoding.* arXiv:2211.17192. https://arxiv.org/abs/2211.17192 — Draft-then-verify speculative decoding that accelerates generation without changing outputs.
+
+[7] Joshua Ainslie, James Lee-Thorp, Michiel de Jong et al. (2023). *GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints.* arXiv:2305.13245. https://arxiv.org/abs/2305.13245 — Grouped-Query Attention upcycles multi-head checkpoints into fewer KV-head groups balancing quality and speed.
+
+[8] Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie et al. (2023). *SGLang: Efficient Execution of Structured Language Model Programs.* arXiv:2312.07104. https://arxiv.org/abs/2312.07104 — Structured generation runtime with RadixAttention prefix reuse and fast constrained decoding.
+
+[9] Connor Holmes, Masahiro Tanaka, Michael Wyatt et al. (2024). *DeepSpeed-FastGen: High-throughput Text Generation for LLMs via MII and DeepSpeed-Inference.* arXiv:2401.08671. https://arxiv.org/abs/2401.08671 — Combines dynamic SplitFuse scheduling with continual batching for high-throughput LLM serving.
 
 **Next chapter:** Now that you know how to make models fast and cheap under the hood, move to [[AI/01_Courses/AI_Engineering_Huyen/05_Inference_Architecture_And_Feedback/02_AI_Engineering_Architecture_And_User_Feedback|02 — AI engineering architecture and user feedback]] to assemble the complete production system and close the improvement loop with user signals.

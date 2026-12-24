@@ -35,13 +35,16 @@ tags:
   - cheatsheet
   - decision-matrix
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 
 # AI From Scratch Reference
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Track: [[AI/01_Courses/AI_From_Scratch/INDEX|AI Engineering from Scratch MOC]] · Prev: [[AI/03_Labs_And_Practice/AI_From_Scratch/01_Flagship_Projects_And_Capstones|Flagship projects and capstones walkthrough]] · Triage: [[AI/03_Labs_And_Practice/Troubleshooting/AI_Triage_Runbook|AI Triage Runbook]]
+
+> [!abstract] Abstract
+> This compressed working reference covers the AI Engineering from Scratch curriculum from gradient-based learning and attention [1] through retrieval, fine-tuning, serving, and agent harnesses [2][3]. It consolidates the formulas worth memorizing, including scaled dot-product attention [1], LoRA updates [4], BM25 [5], reciprocal rank fusion [6], and pass@k, alongside architecture and serving decisions grounded in serving systems such as PagedAttention [7]. The reference also documents the repository grader CLI contract and routes every production symptom to the unified triage runbook. Use it as a fast lookup after completing the themed chapters and flagship projects.
 
 **In one sentence:** This is the compressed working reference for the whole AI Engineering from Scratch curriculum: the formulas worth memorizing, the architecture and serving choices that follow from requirements, and the exact repository CLI and grader commands, with triage routed to the unified runbook and terms routed to the canonical glossary.
 
@@ -87,6 +90,8 @@ The formulas below use the exact conventions from the representative code and `c
 | BLEU brevity penalty | $BP = 1$ when $c \ge r$, otherwise $\exp(1-r/c)$ | Penalize candidates shorter than the reference. | [[AI/01_Courses/AI_From_Scratch/04_LLMs_And_Multimodal/02_LLM_Engineering_RAG_And_LoRA\|11 LLM engineering]] |
 | Union duration | $\mathrm{union}([a_i,b_i]) = \sum \mathrm{merged\ interval\ lengths}$ | Merge overlapping intervals before measuring wall or exclusive time. | [[AI/03_Labs_And_Practice/AI_From_Scratch/01_Flagship_Projects_And_Capstones\|18 Projects]] |
 
+*Table 1: Core mathematics, deep learning, retrieval, evaluation, and timing formulas with their reading and defining chapter.*
+
 The most common formula errors are denominator choice and missing guards. Precision uses the requested `k` even when a retriever returns fewer results; recall divides by positive-grade labels only; NDCG divides by ideal DCG and guards `ideal == 0`; perplexity rejects nonpositive log probabilities and must not count padding; `pass@k` uses the unbiased combinatorial estimator, not a naive average.
 
 > [!question]- Think first: Why does the same `hits` count produce different precision and recall denominators?
@@ -110,6 +115,8 @@ flowchart TD
     RAG --> Serve
     Agent --> Serve
 ```
+
+*Figure 1: Architecture and serving decision flowchart routing requirements to RAG, fine-tuning, agents, prompting, and a serving runtime.*
 
 | Requirement | Choose | Why | Chapter |
 |---|---|---|---|
@@ -135,6 +142,8 @@ flowchart TD
 | You need trustworthy evaluation | Deterministic metrics first, calibrated LLM judge second, human anchors for high stakes | Specs and held-out sets beat vibes; freeze judge model versions and report intervals. | [[AI/01_Courses/AI_From_Scratch/04_LLMs_And_Multimodal/02_LLM_Engineering_RAG_And_LoRA\|11 LLM engineering]] |
 | Train a large model on limited memory | LoRA/QLoRA for adaptation; gradient checkpointing, AMP, accumulation, FSDP/ZeRO for pretraining | Trade compute for activation memory and shard parameters/optimizer state across devices. | [[AI/01_Courses/AI_From_Scratch/04_LLMs_And_Multimodal/01_Building_And_Training_LLMs_From_Scratch\|10 LLM from scratch]] |
 | Deploy on the edge or constrained device | Quantized smaller model with an edge runtime | Memory bandwidth and latency dominate; measure quality drop after quantization. | [[AI/01_Courses/AI_From_Scratch/06_Production_And_Safety/01_Inference_Serving_And_Production_Infrastructure\|16 Serving/infra]] |
+
+*Table 2: Architecture and serving decision matrix mapping requirements to mechanisms, rationale, and defining chapters.*
 
 > [!tip] Expert corner
 > Choose the cheapest mechanism that fixes the measured failure. Do not reach for fine-tuning when a chunker or reranker fixes retrieval recall, and do not add an LLM judge when a deterministic exact-match or unit test can decide the task. RAG for facts, fine-tuning for behavior, retrieval rewriting for query mismatch, reranking for ordering, and eval for proof.
@@ -165,6 +174,8 @@ The project grader is `scripts/project_test.py`. It uses Python standard-library
 | `node site/build-projects.js --strict` | Build the static project site and bundle lessons and recordings; strict mode validates figures. |
 | `node --test site/test_projects_data.js site/test_project_certificates.js` | Run the project data and certificate site tests. |
 
+*Table 3: Repository project-grader and site command cheatsheet for `scripts/project_test.py` and static site builds.*
+
 The flagship project demos and input-driving commands are also part of the reference contract:
 
 | Command | What it does |
@@ -177,6 +188,8 @@ The flagship project demos and input-driving commands are also part of the refer
 | `learning-artifacts/tool-call-firewall/firewall <root> <trusted-role> <request-id> read\|write <relative-path> [content-file] [--approve]` | Evaluate one call; writes require the `editor` role with `--approve`, and the CLI replays to prove single-use denial. |
 | `python3 phases/19-capstone-projects/01-terminal-native-coding-agent/code/main.py` | Run the Phase 19 starter capstone demo. |
 | `python3 learning-artifacts/tool-call-firewall/demo.py` or `python3 projects/tool-call-firewall/solution/demo.py` | Run the reference demo that compiles the CLI and exercises read, denied write, and approved write with replay denial. |
+
+*Table 4: Flagship project demo and CLI commands for the retrieval-evaluation lab, agent-trace debugger, and tool-call firewall.*
 
 When you parse the JSON report, these are the fields you can rely on: top level `schemaVersion`, `generatedAt`, `projects`, and aggregate `certificateEligible`; each project entry has `id`, `title`, `mode`, `optionalIncluded`, `manifestHash`, `selectedStages`, `stages`, `allStagesPassed`, and `certificateEligible`; each stage entry has `id`, `number`, `language`, `status` (`pass`, `fail`, `skip`), `tests`, `skippedTests`, `durationMs`, `reason`, and `runners`. Completion eligibility requires all declared stages selected, every stage `pass`, `tests > 0`, `skippedTests == 0`, and `mode == "learner"`.
 
@@ -281,5 +294,16 @@ echo $?
 ```
 
 **Verification criteria:** all three reference reports show strict passing stages in solution mode and non-eligible certificates; the malformed trace exits nonzero with `missing parent`; the repaired trace renders and reports accurate timings; and the copied candidate exits `1` with `regressions: 1` and `deltas[0].query == "restore"` and a negative `delta_ndcg`.
+
+## References
+
+1. **Sebastian Raschka (2024).** *Build a Large Language Model (From Scratch).* Manning Publications. ISBN 978-1-63343-716-6 — Primary book source for tokenization, attention, GPT implementation, and fine-tuning foundations.
+2. **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4 — Primary reference for evaluation, RAG, fine-tuning memory, inference serving, and production feedback loops.
+3. **Shreya Shankar, Hamel Husain (2026).** *Evals for AI Engineers: Improving Applications with Foundation Models.* O'Reilly Media. ISBN 979-8-341-66072-4 — Primary reference for evaluation metrics, judges, and systematic improvement.
+4. **Edward J. Hu, Yelong Shen, Phillip Wallis et al. (2021).** *LoRA: Low-Rank Adaptation of Large Language Models.* arXiv:2106.09685. https://arxiv.org/abs/2106.09685 — Introduces low-rank adapter matrices for parameter-efficient fine-tuning.
+5. **Stephen Robertson, Hugo Zaragoza (2009).** *The Probabilistic Relevance Framework: BM25 and Beyond.* Foundations and Trends in Information Retrieval, 3(4), 333–389. — Derives BM25 term scoring with term-frequency saturation and length normalization.
+6. **Gordon V. Cormack, Charles L. A. Clarke, Stefan Buettcher (2009).** *Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods.* SIGIR 2009, 758–759. — Introduces reciprocal rank fusion for combining dense and lexical ranked lists.
+7. **Woosuk Kwon, Zhuohan Li, Siyuan Zhuang et al. (2023).** *Efficient Memory Management for Large Language Model Serving with PagedAttention.* arXiv:2309.06180. https://arxiv.org/abs/2309.06180 — Introduces paged KV-cache management and continuous batching.
+8. **Tri Dao, Daniel Y. Fu, Stefano Ermon et al. (2022).** *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness.* arXiv:2205.14135. https://arxiv.org/abs/2205.14135 — Reduces attention memory traffic by tiling and online softmax.
 
 **Next chapter:** Return to [[AI/01_Courses/AI_From_Scratch/INDEX|AI Engineering from Scratch MOC]] to pick the next theme or revisit [[AI/01_Courses/AI_From_Scratch/00_Study_Plan|00_Study_Plan]] to convert these references into a scheduled practice plan.

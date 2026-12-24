@@ -16,10 +16,15 @@ sources:
   - "phases/00-setup-and-tooling/04-apis-and-keys/code/first_api_call.py"
   - "phases/00-setup-and-tooling/12-debugging-and-profiling/code/debug_tools.py"
   - "phases/00-setup-and-tooling/13-python-for-ai-engineering/code/main.py"
+  - "Huyen (2025), AI Engineering: Building Applications with Foundation Models, O'Reilly"
+  - "Goodfellow, Bengio & Courville (2016), Deep Learning, MIT Press"
+  - "Williams, Waterman & Patterson (2009), Roofline: An Insightful Visual Performance Model for Multicore Architectures"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
   - "[[AI/01_Courses/AI_From_Scratch/INDEX|AI From Scratch MOC]]"
   - "[[AI/01_Courses/AI_From_Scratch/00_Study_Plan|00_Study_Plan]]"
+  - "[[AI/01_Courses/AI_From_Scratch/01_Foundations/02_Math_Foundations_From_Scratch|02 — Math foundations from scratch]]"
+  - "[[AI/01_Courses/AI_Engineering_Huyen/01_Foundations_And_Models/01_Intro_To_AI_Engineering_And_The_Stack|AI Engineering: intro to the stack]]"
   - "[[AI/03_Labs_And_Practice/AI_From_Scratch/01_Flagship_Projects_And_Capstones|Flagship projects]]"
 tags:
   - ai
@@ -30,17 +35,36 @@ tags:
   - tooling
   - repo-architecture
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
-
 
 # 01 — Repo architecture, setup, and tooling
 
 > Up: [[AI/01_Courses/AI_From_Scratch/INDEX|AI Engineering from Scratch MOC]] · Theme: [[AI/01_Courses/AI_From_Scratch/INDEX#Theme 1 — Foundations: setup, math, and classical ML|Theme 1 — Foundations]] · Prev: [[AI/01_Courses/AI_From_Scratch/00_Study_Plan|00 — Study plan]] · Next: [[AI/01_Courses/AI_From_Scratch/01_Foundations/02_Math_Foundations_From_Scratch|02 — Math foundations from scratch]]
 
+> [!abstract] Abstract
+> A build-from-scratch AI curriculum is itself an engineering system: it needs a stable lesson contract, route-aware environment probes, secret-safe API demonstrations, numeric debugging tools, and an offline staged grader so that 542+ lessons stay coherent and reproducible [1]. This chapter maps the repository layout of `rohitg00/ai-engineering-from-scratch`, traces its stdlib-first validation pipeline from `verify.py` through `audit_lessons.py` and `project_test.py`, and explains how generated surfaces such as `site/data.js` and `catalog.json` must be left to automation. It also establishes the engineering discipline reused in every later chapter: keep credentials in environment variables, make numeric failures visible with shape, NaN, gradient, timing, and memory probes, and demand executable evidence before trusting a framework [1][2]. The chapter closes with a runnable verification drill that modifies the stdlib toolkit and proves the change without third-party dependencies.
+
 **In one sentence:** AI Engineering from Scratch is a 20-phase, 542-lesson curriculum where every algorithm is built from raw math in runnable code before you compare it with a production library, and every lesson ships a reusable artifact.
 
 **If you remember only one thing:** Treat the repository as a few consistent contracts (phase/lesson folders, `docs/en.md` explainer, runnable `code/`, 6-question `quiz.json`, `outputs/` artifact) connected by a stdlib-first validation pipeline, not as a loose pile of files.
+
+> [!info] New to the repository layout?
+> Think of the curriculum as a large library with one catalog rule: every book sits on the same shelf in the same order, has a title page (`docs/en.md`), a working exhibit (`code/`), a short quiz (`quiz.json`), and a take-home item (`outputs/`). A librarian script walks the shelves and rejects any book missing a piece, so no single lesson can quietly drift out of shape.
+
+```mermaid
+flowchart LR
+  REPO["Repository root"] --> PH["phases/: 20 phases of lessons"]
+  REPO --> PROJ["projects/: 80+ workbooks and 3 staged graders"]
+  REPO --> SCR["scripts/: stdlib validation and grading"]
+  REPO --> MAN["manuals/ and learning-paths/"]
+  REPO --> SK["skills/ and outputs/"]
+  PH --> LESSON["One lesson: docs/en.md + code/ + quiz.json + outputs/"]
+  LESSON --> RUN["Run locally and keep evidence"]
+  RUN --> GRADE["scripts/project_test.py stages"]
+```
+
+*Figure 1: Top-level repository architecture showing the five content surfaces, the fixed lesson contract inside every phase folder, and the offline grader that turns learner code into stage evidence [1].*
 
 ## Prerequisites
 
@@ -48,7 +72,7 @@ updated: 2026-12-22
 - Basic terminal fluency: changing directories, reading exit codes, and setting environment variables.
 - Basic Git knowledge, because the curriculum workflow is structured around commits and per-PR validation.
 - Orientation from [[AI/01_Courses/AI_From_Scratch/00_Study_Plan|00 — Study plan]] and [[AI/01_Courses/AI_From_Scratch/INDEX|AI Engineering from Scratch MOC]].
-- Optional background on AI concepts from [[AI/00_MOCs/MOC_AI|AI]].
+- Optional background on AI concepts from [[AI/00_MOCs/MOC_AI|AI]] and [[AI/01_Courses/AI_Engineering_Huyen/01_Foundations_And_Models/01_Intro_To_AI_Engineering_And_The_Stack|the AI engineering stack]].
 
 ## 1. What the repository is and how it is organized
 
@@ -71,6 +95,8 @@ The top-level layout separates content, automation, and generated surfaces. `pha
 | Project grader | `scripts/project_test.py` | Offline stage-based grading for `projects/` |
 | Validation scripts | `scripts/audit_lessons.py`, `scripts/lesson_run.py`, `scripts/build_catalog.py` | Invariant checks, Python smoke checks, and filesystem catalog |
 
+*Table 1: The repository's content, automation, and tooling surfaces, with the path and responsibility of each.*
+
 A lesson follows one tight learning loop. The loop is deliberately repetitive: whether the topic is linear algebra or retrieval evaluation, the order is the same and the evidence requirement is the same.
 
 ```mermaid
@@ -81,6 +107,8 @@ flowchart LR
   D --> E["Ship It: produce a reusable prompt, skill, agent, or MCP server"]
   E --> F["Keep evidence: command, working directory, exit code, output, changed artifact"]
 ```
+
+*Figure 2: The six-step lesson loop enforced by every phase folder, from concrete problem statement to retained runnable evidence [1][2].*
 
 The repository rules in `AGENTS.md` explain why the layout is strict. Lesson folders must contain `docs/en.md` with an H1 and lesson frontmatter, a non-empty `code/` directory, a valid `quiz.json`, and an `outputs/` folder. Fenced code blocks need a language tag. Diagrams use Mermaid or SVG only, never ASCII box drawing. The dependency allowlist is intentionally small: Python uses `numpy`, `torch`, `h5py`, `zstandard`, `safetensors`, and the standard library; TypeScript uses `hono`, `zod`, `ws`, `@hono/node-server`, and Node 20+ stdlib; Rust is stdlib only; Julia uses stdlib modules.
 
@@ -100,6 +128,9 @@ update ROADMAP.md, and let CI rebuild site/data.js and catalog.json.
 ```
 
 The lesson contract in `AGENTS.md` also fixes the quiz shape: exactly 6 questions, one `pre`, three `check`, and two `post`, with a zero-indexed `correct` field. The `scripts/check_quiz_bias.py --check` gate flags questions where the correct option is strictly the longest and beats the next-longest by at least max(10 characters, 20%). `LESSON_TEMPLATE.md` describes the documentation beats (`The Problem`, `The Concept`, `Build It`, `Use It`, `Ship It`, `Exercises`, `Key Terms`, `Further Reading`) and the `outputs/` frontmatter shapes for prompts and skills.
+
+> [!warning] Technical rigor note — generated surfaces and the stdlib-first dependency boundary
+> The repository is a snapshot of a moving curriculum: counts such as 542 lessons, 523 complete in `ROADMAP.md`, and the exact allowlist in `AGENTS.md` are verified against that snapshot and can change upstream. Always re-read `README.md`, `ROADMAP.md`, and `AGENTS.md` before opening a pull request rather than trusting a cached number, and never treat a local `catalog.json` or `site/data.js` edit as a source change because CI overwrites both.
 
 ## 2. Setup, preflight checks, and dependency boundaries
 
@@ -182,6 +213,11 @@ python3 phases/00-setup-and-tooling/13-python-for-ai-engineering/code/main.py
 > [!question]- Think first: Why does `dot` use `zip(a, b, strict=True)` instead of a plain loop over `range(len(a))`, and what failure mode does it eliminate?
 > **Solution:** `strict=True` raises when the two sequences have different lengths. A plain index loop over `len(a)` would either raise an `IndexError` late on `b[i]` or, in zip-without-strict, silently drop the tail. In ML code, silently truncating a feature vector is far worse than a loud error because it can produce plausible-looking wrong numbers. The explicit length check makes dimension mismatches fail fast.
 
+Fast failures are especially important in the timing and memory demonstrations that follow.
+
+> [!warning] Technical rigor note — profiling scope and the roofline mental model
+> Timing 1000×1000 versus 5000×5000 matrix multiplies in pure Python teaches overhead separation but does not measure accelerator throughput; production kernel analysis uses the roofline model, which bounds achievable performance by the minimum of peak compute and memory-bandwidth limits [3]. Treat `Timer` and `tracemalloc` as first-pass localization tools, then confirm hot spots with a profiler and, for GPU work, with device-level timing and memory counters.
+
 ## 5. Projects, shipped artifacts, and the validation pipeline
 
 Projects turn lessons into staged, graded builds. `scripts/project_test.py` loads a manifest from `projects/<project_id>/project.json`, validates the project ID with the slug regex `^[a-z0-9]+(?:-[a-z0-9]+)*$`, and checks that every path stays inside its root using `contained(root, candidate)`. `load_project` verifies that the manifest `id` matches the directory and that `stages` is non-empty with unique slug IDs. `runner_specs` resolves each stage's language, runner `argv`, timeout, and required executables, where `LANGUAGES` is `{"python", "typescript", "rust", "go"}`.
@@ -190,7 +226,7 @@ Grading is offline and standard-library first. `runner_result` builds a command 
 
 ```mermaid
 flowchart TD
-  A["Learner workspace passed with --path"] --> B["load_project() validates projects/<id>/project.json"]
+  A["Learner workspace passed with --path"] --> B["load_project() validates projects/{id}/project.json"]
   B --> C["runner_specs() resolves language, argv, timeout, and requires"]
   C --> D["runner_result() prepares env and runs stage tests"]
   D --> E["test_counts() parses tests and skips"]
@@ -198,6 +234,8 @@ flowchart TD
   F --> G["report JSON with schemaVersion 1"]
   G --> H["certificateEligible true only when all stages pass in learner mode"]
 ```
+
+*Figure 3: The offline staged grading pipeline in `scripts/project_test.py`, from manifest validation and runner resolution to the certificate-eligibility decision [1].*
 
 `init_workspace` copies starter files from each stage's `starter/` directory into a learner workspace and refuses to write inside the project's own source directory. That is why the README commands create a separate `learning-artifacts/` directory. `main()` supports `--init`, `--stage`, `--only`, `--all`, `--path`, `--solution`, `--strict`, `--optional`, `--report`, `--force`, `--list`, and `--verbose`. A stage passes only when tests actually ran, none failed, and none were skipped; `certificateEligible` is true only when all stages pass and the workspace is not the reference solution.
 
@@ -217,6 +255,30 @@ Learning routes under `learning-paths/` are JSON manifests such as `learning-pat
 
 > [!question]- Think first: A stage returns status `pass` with `tests: 4` and `skippedTests: 1`. Does the stage count as a pass, and is the report certificate-eligible?
 > **Solution:** No. `runner_result` marks any stage with skipped or pending tests as `skip`, not `pass`, and `run_stage` propagates `skip`. In `main()`, `certificateEligible` requires `allStagesPassed`, which requires every stage to be `pass` with `tests > 0` and `skippedTests == 0` in learner mode. This prevents a "pass" that silently skipped the hard assertions.
+
+## Build and experiment task
+
+Run the setup preflight and make one small, verifiable change to the stdlib toolkit.
+
+1. From the repository root, run the beginner preflight and record the exit code and `Next:` line:
+
+   ```bash
+   python3 phases/00-setup-and-tooling/01-dev-environment/code/verify.py --route beginner
+   ```
+
+2. Run the standard-library toolkit and save its output:
+
+   ```bash
+   python3 phases/00-setup-and-tooling/13-python-for-ai-engineering/code/main.py
+   ```
+
+3. Modify `dot` in `phases/00-setup-and-tooling/13-python-for-ai-engineering/code/main.py` to reject mismatched lengths with a clearer custom `ValueError` message. Keep `zip(..., strict=True)` or check lengths explicitly before the comprehension.
+
+4. Add a check in `run_demo` or a small snippet that compares `dot([1, 2], [3])` behavior, and prove your change raises instead of returning a truncated result.
+
+5. Rerun the module and confirm `roundtrip_equal` is still `True`, the reported timings still print, and `dot` rejects mismatched vectors with your message.
+
+**Verification criteria:** `verify.py --route beginner` exits 0 on a correctly configured machine, `main.py` still exits 0, `roundtrip_equal` remains `True`, and a mismatched `dot` call raises an explicit error rather than silently truncating.
 
 ## Key takeaways
 
@@ -305,28 +367,16 @@ Why is `scripts/project_test.py` described as "offline, standard-library runners
 >
 > **Why:** A stdlib-only grader stays reproducible across machines and matches the curriculum's dependency allowlist.
 
-## Build and experiment task
+## References
 
-Run the setup preflight and make one small, verifiable change to the stdlib toolkit.
+[1] Huyen, C. (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media, ISBN 978-1-098-16630-4. — Primary engineering framing for route-aware setup, API integration, evaluation, and the production stack the curriculum builds toward.
 
-1. From the repository root, run the beginner preflight and record the exit code and `Next:` line:
+[2] Goodfellow, I., Bengio, Y., & Courville, A. (2016). *Deep Learning.* MIT Press. — Foundational reference for the Build It / Use It loop, standard-library numerical hygiene, and the math/autodiff layers linked from this chapter.
 
-   ```bash
-   python3 phases/00-setup-and-tooling/01-dev-environment/code/verify.py --route beginner
-   ```
+[3] Williams, S., Waterman, A., & Patterson, D. (2009). *Roofline: An Insightful Visual Performance Model for Multicore Architectures.* Communications of the ACM, 52(4), 65–76. DOI: 10.1145/1498765.1498785. — Bounds performance by compute and memory bandwidth; the model behind the profiling rigor note.
 
-2. Run the standard-library toolkit and save its output:
+[4] Repository `rohitg00/ai-engineering-from-scratch` (MIT). https://github.com/rohitg00/ai-engineering-from-scratch — Primary source for the lesson contract, `verify.py`, `debug_tools.py`, `scripts/project_test.py`, and all commands in this chapter.
 
-   ```bash
-   python3 phases/00-setup-and-tooling/13-python-for-ai-engineering/code/main.py
-   ```
-
-3. Modify `dot` in `phases/00-setup-and-tooling/13-python-for-ai-engineering/code/main.py` to reject mismatched lengths with a clearer custom `ValueError` message. Keep `zip(..., strict=True)` or check lengths explicitly before the comprehension.
-
-4. Add a check in `run_demo` or a small snippet that compares `dot([1, 2], [3])` behavior, and prove your change raises instead of returning a truncated result.
-
-5. Rerun the module and confirm `roundtrip_equal` is still `True`, the reported timings still print, and `dot` rejects mismatched vectors with your message.
-
-**Verification criteria:** `verify.py --route beginner` exits 0 on a correctly configured machine, `main.py` still exits 0, `roundtrip_equal` remains `True`, and a mismatched `dot` call raises an explicit error rather than silently truncating.
+---
 
 **Next chapter:** Continue to [[AI/01_Courses/AI_From_Scratch/01_Foundations/02_Math_Foundations_From_Scratch|02 — Math foundations from scratch]], where the vectors, gradients, and probabilities behind this toolchain are built from scratch.

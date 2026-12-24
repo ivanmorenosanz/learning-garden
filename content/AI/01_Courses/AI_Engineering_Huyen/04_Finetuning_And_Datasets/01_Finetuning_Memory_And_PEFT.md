@@ -5,6 +5,14 @@ level: intermediate
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 7"
+  - "Hu et al. (2021) — LoRA: Low-Rank Adaptation of Large Language Models"
+  - "Dettmers et al. (2023) — QLoRA: Efficient Finetuning of Quantized LLMs"
+  - "Ouyang et al. (2022) — Training language models to follow instructions with human feedback"
+  - "Rajbhandari et al. (2019) — ZeRO: Memory Optimizations Toward Training Trillion Parameter Models"
+  - "Shoeybi et al. (2019) — Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism"
+  - "Kingma & Ba (2014) — Adam: A Method for Stochastic Optimization"
+  - "Loshchilov & Hutter (2017) — Decoupled Weight Decay Regularization"
+  - "Brown et al. (2020) — Language Models are Few-Shot Learners"
 related:
   - "[[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering (Chip Huyen)]]"
   - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory|Finetuning, Datasets, and GPU Memory]]"
@@ -20,12 +28,15 @@ tags:
   - model-merging
   - course
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # 01 — Finetuning, memory bottlenecks, and PEFT
 
 > Up: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering index]] · Theme: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering#Theme 4 — Adaptation: finetuning and dataset engineering|Theme 4 — Adaptation: finetuning and dataset engineering]] · Prev: [[AI/01_Courses/AI_Engineering_Huyen/03_Prompting_RAG_And_Agents/02_RAG_Agents_And_Memory|02 — RAG, agents, and memory]] · Next: [[AI/01_Courses/AI_Engineering_Huyen/04_Finetuning_And_Datasets/02_Dataset_Engineering_And_Synthesis|02 — Dataset engineering and synthesis]]
+
+> [!abstract] Abstract
+> Finetuning adapts a foundation model by continuing gradient-based optimization on task data, promising better format adherence, domain behavior, and distillation than prompting alone [1]. Unlike inference, each training step stores activations, one gradient per trainable parameter, and optimizer states — two more per parameter for Adam [7] — so full finetuning with Adam costs roughly $8N$ bytes in a simplified 16-bit accounting and $16N$ bytes in realistic BF16 mixed precision before activations, placing a 7B model at 56–112 GB and a 70B model at 560–1,120 GB [1]. Parameter-efficient finetuning (PEFT) sidesteps this bill: LoRA freezes the base weight $W$ and learns a low-rank update $\Delta W = \frac{\alpha}{r}BA$ that can be merged into $W$ at zero inference latency [2], while QLoRA combines 4-bit NormalFloat base weights, double quantization, and paged optimizers to finetune a 65B model on a single 48 GB GPU [3]. The chapter also covers the decision boundary against RAG ("form vs. facts"), quantization formats such as BF16 and NF4, multi-adapter serving, and model merging across task specialists.
 
 **In one sentence:** Finetuning adapts a foundation model's behavior by updating some or all of its weights, which introduces heavy GPU memory bottlenecks that modern techniques like quantization, LoRA, QLoRA, and model merging solve.
 
@@ -38,17 +49,38 @@ updated: 2026-12-22
 - Prompt engineering, few-shot examples, and RAG fundamentals: [[AI/01_Courses/AI_Engineering_Huyen/03_Prompting_RAG_And_Agents/01_Prompt_Engineering_And_Defense|01 — Prompt engineering and defense]] and [[AI/01_Courses/AI_Engineering_Huyen/03_Prompting_RAG_And_Agents/02_RAG_Agents_And_Memory|02 — RAG, agents, and memory]].
 - Deep dive that pairs with this chapter: [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory|Finetuning, Datasets, and GPU Memory]] for activation checkpointing, mixed-precision accounting, LoRA sizing, and dataset pipelines.
 
+> [!info] New to finetuning?
+> Think of a foundation model as a chef trained in thousands of restaurants. Prompting is handing the chef a recipe card for tonight's dish; RAG is handing the chef a folder of the restaurant's current menu and supplier lists. Finetuning is sending the chef to a week-long specialization course so knife skills and plating become second nature. The course works wonders for style and technique, but it requires expensive training facilities (GPU memory), a carefully prepared curriculum (data), and retraining whenever the menu changes. That is why most kitchens start with recipe cards and folders, and only send chefs to specialization when behavior—not facts—is the bottleneck.
+
+```mermaid
+flowchart TD
+    A["Define eval criteria and benchmark"] --> B["Prompt engineering (systematic versioning)"]
+    B --> C["Add few-shot examples (1 to 50)"]
+    C --> D{"Main failure mode?"}
+    D -->|"Missing or outdated facts"| E["Simple RAG (e.g., BM25)"]
+    D -->|"Wrong style, format, or safety"| F["Finetuning (PEFT / LoRA)"]
+    E --> G{"Still failing?"}
+    G -->|"Information gaps"| H["Hybrid / embedding RAG"]
+    G -->|"Behavioral gaps"| F
+    H --> I["Combine RAG + finetuning if justified"]
+    F --> I
+```
+
+*Figure 1: Diagnostic decision tree for model adaptation. Information-based failures route to RAG; behavior-based failures route to finetuning, and both can be combined when evidence justifies it [1].*
+
 ## 1. Finetuning overview: transfer learning and training stages
 
 Finetuning is adapting an existing base model to a specific task by further training the whole model or part of it. Unlike prompt engineering or RAG—which leave weights frozen and change the input context—finetuning directly modifies the model's parameters.
 
 In plain terms, finetuning is a form of **transfer learning**. Instead of teaching a model to read language and solve your specialized task from scratch, you start with a model that already learned rich language patterns from massive pre-training data and nudge that knowledge toward your target behavior. This dramatically improves **sample efficiency**: a task like legal question answering might require millions of examples from scratch, but only a few hundred examples when finetuning a strong base model.
 
-Think of it like learning a second musical instrument: if you already know piano, you transfer concepts like rhythm, pitch, and harmony rather than starting from zero. InstructGPT framed finetuning as *unlocking* capabilities the base model already possesses internally but that are hard to trigger reliably through prompting alone.
+Think of it like learning a second musical instrument: if you already know piano, you transfer concepts like rhythm, pitch, and harmony rather than starting from zero. InstructGPT framed finetuning as *unlocking* capabilities the base model already possesses internally but that are hard to trigger reliably through prompting alone [4].
 
 Finetuning is not the only transfer learning method. **Feature-based transfer** uses a pre-trained model to extract vector embeddings and feeds them into a separate downstream model (such as a classifier head). Finetuning, by contrast, continues training the neural network itself.
 
 Because any training performed after pre-training counts as finetuning, it appears in several distinct forms:
+
+*Table 1: Finetuning stages grouped by training objective, data format, and primary use case [1].*
 
 | Stage / Type | Training objective | Typical data format | Primary use case |
 | --- | --- | --- | --- |
@@ -91,6 +123,8 @@ When prompting hits a ceiling, diagnose *why* the model is failing:
 
 In *Fine-Tuning or Retrieval?* (Ovadia et al., 2024), RAG dramatically beat finetuning on current-events question answering—and **base model + RAG** even outperformed **finetuned model + RAG** on that factual task:
 
+*Table 2: Accuracy on current-events QA across base, RAG, and finetuned variants (Ovadia et al. 2024, as reported in [1]). Bold marks the best result per row.*
+
 | Model | Base | Base + RAG | FT-reg | FT-par | FT-reg + RAG | FT-par + RAG |
 | --- | --- | --- | --- | --- | --- | --- |
 | Mistral-7B | 0.481 | **0.875** | 0.504 | 0.588 | 0.810 | 0.830 |
@@ -98,20 +132,6 @@ In *Fine-Tuning or Retrieval?* (Ovadia et al., 2024), RAG dramatically beat fine
 | Orca 2-7B | 0.456 | **0.876** | 0.511 | 0.566 | 0.820 | 0.826 |
 
 Still, RAG and finetuning are not mutually exclusive. In the same study's MMLU experiments, combining RAG with a finetuned model improved performance 43% of the time (while offering no gain over RAG alone 57% of the time).
-
-```mermaid
-flowchart TD
-    A["Define eval criteria and benchmark"] --> B["Prompt engineering (systematic versioning)"]
-    B --> C["Add few-shot examples (1 to 50)"]
-    C --> D{"Main failure mode?"}
-    D -->|"Missing or outdated facts"| E["Simple RAG (e.g., BM25)"]
-    D -->|"Wrong style, format, or safety"| F["Finetuning (PEFT / LoRA)"]
-    E --> G{"Still failing?"}
-    G -->|"Information gaps"| H["Hybrid / embedding RAG"]
-    G -->|"Behavioral gaps"| F
-    H --> I["Combine RAG + finetuning if justified"]
-    F --> I
-```
 
 > [!question]- Think first: Your legal Q&A assistant cites last year's tax brackets and also refuses to output your custom XML schema. Which adaptation step do you try first, and why?
 > **Solution:** Start with **RAG** (even simple keyword/BM25 search) to fix the outdated tax brackets, because information-based failures are cheaper and safer to solve with retrieval than by baking changing facts into weights. Add **finetuning** (or constrained decoding) afterward only if the model still fails to follow your custom XML schema.
@@ -128,7 +148,7 @@ During **training**, each step runs both a forward pass and a **backward pass** 
 
 1. Compute the **loss** (how far the predicted output is from the ground truth).
 2. Compute one **gradient** per **trainable parameter** (how much each weight contributed to the error). Frozen parameters do not need gradients.
-3. Update each trainable parameter using an **optimizer**. For transformers, **Adam** is the dominant optimizer.
+3. Update each trainable parameter using an **optimizer**. For transformers, **Adam** is the dominant optimizer [7], typically decoupled from weight decay via AdamW [8].
 
 Each optimizer keeps extra state values for every trainable parameter:
 
@@ -144,6 +164,9 @@ For **inference**, you store model weights plus activations and the KV cache (co
 
 $$\text{Inference memory} \approx N \times M \times 1.2$$
 
+- $N$: parameter count; $M$: bytes per parameter (2 for FP16/BF16, 4 for FP32).
+- The $1.2$ factor approximates activation and KV-cache overhead.
+
 For **training**, you store four components:
 
 $$\text{Training memory} = \text{model weights} + \text{activations} + \text{gradients} + \text{optimizer states}$$
@@ -151,6 +174,8 @@ $$\text{Training memory} = \text{model weights} + \text{activations} + \text{gra
 With **Adam**, every trainable parameter stores 3 extra values: 1 gradient + 2 optimizer states. That is why reducing the number of trainable parameters saves massive memory.
 
 Let's work through concrete numbers using 2 bytes per value (16-bit precision), excluding activations for a moment to isolate weights, gradients, and optimizer states:
+
+*Table 3: Simplified 16-bit full-finetuning memory budget (weights + gradients + Adam states, excluding activations) versus inference estimate [1].*
 
 | Model size ($N$) | Weights (FP32, 4 B) | Weights (FP16/BF16, 2 B) | Inference est. (16-bit, $\times 1.2$) | Full FT gradients + Adam (16-bit) | Total full FT (no activations) |
 | --- | --- | --- | --- | --- | --- |
@@ -161,7 +186,7 @@ Let's work through concrete numbers using 2 bytes per value (16-bit precision), 
 Now compare what happens if you train only **1B** trainable parameters on the 13B model instead of all 13B: gradients + Adam states drop from $78\text{ GB}$ down to $1\text{B} \times 3 \times 2\text{ B} = 6\text{ GB}$!
 
 > [!warning] Technical rigor note: 8N pure-16-bit estimate vs. 16N mixed-precision training
-> The table above uses Chip Huyen's simplified **pure 16-bit** formula (`8N` bytes: $2N$ weights + $2N$ gradients + $4N$ Adam states), giving **56 GB** for 7B, **104 GB** for 13B, and **560 GB** for 70B. Real PyTorch **BF16 mixed-precision training** keeps an **FP32 master weight copy** plus **FP32 Adam momentum and variance**, which is `16N` bytes ($2N$ weights + $2N$ gradients + $4N$ master + $8N$ Adam states) and doubles the memory to **112 GB** for 7B, **208 GB** for 13B, and **1,120 GB** for 70B **before activations**. Use `16N` for real capacity planning and treat `8N` as an idealized lower bound.
+> The table above uses Chip Huyen's simplified **pure 16-bit** formula (`8N` bytes: $2N$ weights + $2N$ gradients + $4N$ Adam states), giving **56 GB** for 7B, **104 GB** for 13B, and **560 GB** for 70B. Real PyTorch **BF16 mixed-precision training** keeps an **FP32 master weight copy** plus **FP32 Adam momentum and variance**, which is `16N` bytes ($2N$ weights + $2N$ gradients + $4N$ master + $8N$ Adam states) and doubles the memory to **112 GB** for 7B, **208 GB** for 13B, and **1,120 GB** for 70B **before activations**. Use `16N` for real capacity planning and treat `8N` as an idealized lower bound. Distributed memory optimizations such as ZeRO shard these states across devices [5], and tensor/pipeline parallelism partitions weights themselves [6].
 
 Even after accounting for weights, gradients, and optimizer states, one major memory term is still missing from both estimates.
 
@@ -170,6 +195,8 @@ Even after accounting for weights, gradients, and optimizer states, one major me
 ### Numerical representations and quantization
 
 Every number in a neural network takes a fixed number of bits, split between **sign** (1 bit), **range** (exponent bits, controlling how large/small a number can be), and **precision** (significand/mantissa bits, controlling decimal detail).
+
+*Table 4: Numerical formats used in LLM training, finetuning, and inference.*
 
 | Format | Bits | Bytes | Range vs. precision trade-off | Typical role |
 | --- | --- | --- | --- | --- |
@@ -205,19 +232,24 @@ PEFT methods fall into two main families:
 
 ### LoRA: zero-latency low-rank adaptation
 
-**LoRA (Low-Rank Adaptation)** solves the inference-latency penalty of early adapters. Instead of adding new sequential layers, LoRA approximates the weight update $\Delta W$ for a frozen matrix $W \in \mathbb{R}^{n \times m}$ as the product of two tiny matrices: $A \in \mathbb{R}^{n \times r}$ and $B \in \mathbb{R}^{r \times m}$, where the **rank** $r$ is much smaller than $n$ or $m$.
+**LoRA (Low-Rank Adaptation)** solves the inference-latency penalty of early adapters [2]. Instead of adding new sequential layers, LoRA approximates the weight update $\Delta W$ for a frozen matrix $W \in \mathbb{R}^{n \times m}$ as the product of two tiny matrices: $A \in \mathbb{R}^{n \times r}$ and $B \in \mathbb{R}^{r \times m}$, where the **rank** $r$ is much smaller than $n$ or $m$.
 
 Think of it like compressing a large grid into two thin strips: a $9 \times 9$ matrix has 81 parameters, whereas a $9 \times 1$ strip multiplied by a $1 \times 9$ strip uses only **18 parameters** ($r = 1$). Because the updated matrix has the exact same shape as $W$, you can merge it right back before serving:
 
 $$W' = W + \frac{\alpha}{r} B A$$
 
+- $W \in \mathbb{R}^{n \times m}$: frozen pre-trained weight matrix.
+- $A \in \mathbb{R}^{n \times r}$, $B \in \mathbb{R}^{r \times m}$: trainable low-rank factors; $r \ll \min(n, m)$.
+- $\alpha$: scaling hyperparameter controlling adapter strength; the effective scale is $\alpha / r$ [2].
+- $W'$: merged weight with identical shape to $W$, so serving latency is unchanged.
+
 Here $\alpha$ is a scaling hyperparameter that controls how strongly the adapter influences the base weights (practitioners commonly test $\alpha : r$ ratios between 1:8 and 8:1). During training, **$W$ stays frozen** and only $A$ and $B$ receive gradients and Adam optimizer states.
 
-Why does such a tiny update work so well? Foundation models have a very **low intrinsic dimension** after pre-training: pre-training compresses task knowledge so that adapting it to a downstream task requires moving in only a small subspace of the full weight space. On GPT-3 175B, LoRA matched or beat full finetuning using only ~4.7M trainable parameters (0.0027% of the model).
+Why does such a tiny update work so well? Foundation models have a very **low intrinsic dimension** after pre-training: pre-training compresses task knowledge so that adapting it to a downstream task requires moving in only a small subspace of the full weight space. On GPT-3 175B [9], LoRA matched or beat full finetuning using only ~4.7M trainable parameters (0.0027% of the model) [2].
 
 ### Where to apply LoRA and choosing rank $r$
 
-- **Target matrices:** In transformers, LoRA is most commonly applied to attention projections ($W_q, W_k, W_v, W_o$). Under a fixed 18M parameter budget on GPT-3 175B, Hu et al. (2021) found that applying $r = 2$ to **all four** attention matrices outperformed $r = 8$ on a single matrix (and if picking only two, $W_q$ and $W_v$ worked best). Empirical work also shows strong gains from adding LoRA to feedforward (MLP) layers.
+- **Target matrices:** In transformers, LoRA is most commonly applied to attention projections ($W_q, W_k, W_v, W_o$). Under a fixed 18M parameter budget on GPT-3 175B, Hu et al. (2021) found that applying $r = 2$ to **all four** attention matrices outperformed $r = 8$ on a single matrix (and if picking only two, $W_q$ and $W_v$ worked best) [2]. Empirical work also shows strong gains from adding LoRA to feedforward (MLP) layers.
 - **Rank $r$:** Values between **4 and 64** work well for most tasks. Increasing $r$ far beyond what the task needs rarely improves quality and can increase overfitting.
 
 ### Serving multiple LoRA adapters
@@ -243,19 +275,26 @@ flowchart LR
     SUM --> Y["Output y"]
 ```
 
+*Figure 2: Multi-LoRA serving. One shared frozen base matrix $W$ stays resident in GPU memory while small per-customer $(A, B)$ adapters are loaded and combined on demand [1][2].*
+
 ### QLoRA: 4-bit base weights + paged optimizers
 
-Because LoRA adapter weights are already tiny (e.g., ~6.55 MB in 16-bit for Llama 2 13B at $r=2$ across all four attention matrices $W_q, W_k, W_v, W_o$, or 3.28M parameters, compared to **26 GB** for the base weights), shrinking the adapters further barely moves the needle. **QLoRA** (Dettmers et al., 2023) attacks the real bottleneck—the base weights—with three innovations:
+Because LoRA adapter weights are already tiny (e.g., ~6.55 MB in 16-bit for Llama 2 13B at $r=2$ across all four attention matrices $W_q, W_k, W_v, W_o$, or 3.28M parameters, compared to **26 GB** for the base weights), shrinking the adapters further barely moves the needle. **QLoRA** (Dettmers et al., 2023) attacks the real bottleneck—the base weights—with three innovations [3]:
 
 1. **4-bit NormalFloat (NF4):** Stores frozen base weights in 4-bit bins tuned for normally distributed pre-trained weights, then dequantizes them to BF16 on the fly during forward/backward computation.
 2. **Double quantization:** Quantizes the quantization constants themselves to save additional memory.
 3. **Paged optimizers:** Automatically pages optimizer states between GPU VRAM and CPU RAM during memory spikes (such as long sequences) to avoid out-of-memory crashes.
 
-Together, these allowed QLoRA to finetune a **65B-parameter model (Guanaco) on a single 48 GB GPU**, at the cost of slower training time due to constant quantization/dequantization.
+Together, these allowed QLoRA to finetune a **65B-parameter model (Guanaco) on a single 48 GB GPU**, at the cost of slower training time due to constant quantization/dequantization [3].
+
+> [!warning] Technical rigor note: QLoRA memory savings are not free latency
+> NF4 dequantization runs on every forward and backward pass, so QLoRA cuts VRAM dramatically while increasing wall-clock step time [3]. Report both peak memory and tokens/second when comparing QLoRA to BF16 LoRA; a configuration that fits on one GPU is useful only if the resulting training budget still permits adequate epochs and evaluation.
 
 ## 5. Model merging and multi-task finetuning
 
 When you need one model to handle multiple tasks, you have three main strategies:
+
+*Table 5: Three strategies for multi-task adaptation and their primary trade-offs.*
 
 | Strategy | How it works | Main trade-off |
 | --- | --- | --- |
@@ -298,6 +337,17 @@ Start with **LoRA** before attempting full finetuning—especially if your datas
 
 > [!question]- Think first: During SFT on 5,000 examples, your training loss drops from 1.8 to 0.2, while your validation loss drops from 1.8 to 1.1 and then climbs back to 1.6. What is happening, and what should you change?
 > **Solution:** The model is **overfitting** to the training examples. Reduce the number of epochs (or add more diverse training data / lower the LoRA rank / apply regularization) and roll back to the checkpoint with the lowest validation loss.
+
+## Build and experiment task
+
+Run a local memory-budget and LoRA parameter sizing script (no GPU required) in Python:
+
+1. Write a short script `finetune_budget.py` that accepts `params_b`, `precision_bytes`, `optimizer` (`sgd`, `momentum`, `adam`), `lora_rank`, `num_layers`, `d_model`, and `targets` (e.g., `["q", "v"]` or `["q", "k", "v", "o"]`).
+2. Compute and print:
+   - Inference memory (`N * M * 1.2`) in GB.
+   - Full finetuning memory (weights + gradients + optimizer states, noting activations separately).
+   - LoRA trainable parameter count: `2 * d_model * lora_rank * len(targets) * num_layers`, and its gradient + Adam state memory in MB.
+3. Verify your script reproduces the book's GPT-3 175B example (`num_layers=96`, `d_model=12288`, `r=2`, `targets=["q","k","v","o"]` → **18,874,368** trainable params) and the 7B/13B/70B simplified full-finetuning table above.
 
 ## Key takeaways
 
@@ -347,7 +397,7 @@ What happens to inference latency when you serve a **single** finetuned LoRA mod
 > [!success]- Show solution
 > **Answer:** A single LoRA adapter adds **zero extra inference latency**.
 >
-> **Why:** Because $\Delta W = \frac{\alpha}{r}BA$ has the exact same matrix dimensions as $W$, you can merge it directly into $W' = W + \Delta W$ before deployment. Serial adapters add new layers to the forward pass, slowing inference.
+> **Why:** Because $\Delta W = \frac{\alpha}{r}BA$ has the exact same matrix dimensions as $W$, you can merge it directly into $W' = W + \Delta W$ before deployment. Serial adapters add new layers to the forward pass, slowing inference [2].
 
 ### Question 5
 
@@ -365,7 +415,7 @@ What are the three main memory-saving components of **QLoRA** that allowed finet
 > [!success]- Show solution
 > **Answer:** **4-bit NormalFloat (NF4)** quantization, **double quantization**, and **paged optimizers**.
 >
-> **Why:** Since LoRA adapter weights are already tiny, QLoRA compresses the huge frozen base weights into 4-bit bins tuned for normal distributions, quantizes the quantization constants themselves, and pages optimizer spikes between GPU and CPU memory.
+> **Why:** Since LoRA adapter weights are already tiny, QLoRA compresses the huge frozen base weights into 4-bit bins tuned for normal distributions, quantizes the quantization constants themselves, and pages optimizer spikes between GPU and CPU memory [3].
 
 ### Question 7
 
@@ -385,15 +435,24 @@ Your GPU can only fit a micro-batch size of 2 during finetuning, causing unstabl
 >
 > **Why:** Instead of updating weights after every batch of 2, the optimizer accumulates gradients across 8 consecutive micro-batches and performs one stable update equivalent to a batch size of 16.
 
-## Build and experiment task
+## References
 
-Run a local memory-budget and LoRA parameter sizing script (no GPU required) in Python:
+[1] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Chapter 7: finetuning stages, when to finetune, memory accounting, quantization, PEFT/LoRA/QLoRA, model merging, and finetuning hyperparameters.
 
-1. Write a short script `finetune_budget.py` that accepts `params_b`, `precision_bytes`, `optimizer` (`sgd`, `momentum`, `adam`), `lora_rank`, `num_layers`, `d_model`, and `targets` (e.g., `["q", "v"]` or `["q", "k", "v", "o"]`).
-2. Compute and print:
-   - Inference memory (`N * M * 1.2`) in GB.
-   - Full finetuning memory (weights + gradients + optimizer states, noting activations separately).
-   - LoRA trainable parameter count: `2 * d_model * lora_rank * len(targets) * num_layers`, and its gradient + Adam state memory in MB.
-3. Verify your script reproduces the book's GPT-3 175B example (`num_layers=96`, `d_model=12288`, `r=2`, `targets=["q","k","v","o"]` → **18,874,368** trainable params) and the 7B/13B/70B simplified full-finetuning table above.
+[2] Edward J. Hu, Yelong Shen, Phillip Wallis et al. (2021). *LoRA: Low-Rank Adaptation of Large Language Models.* arXiv:2106.09685. https://arxiv.org/abs/2106.09685 — Introduces low-rank adapter matrices that are merged into frozen weights for zero added inference latency.
+
+[3] Tim Dettmers, Artidoro Pagnoni, Ari Holtzman et al. (2023). *QLoRA: Efficient Finetuning of Quantized LLMs.* arXiv:2305.14314. https://arxiv.org/abs/2305.14314 — Combines 4-bit NF4 base weights, double quantization, and paged optimizers to finetune a 65B model on one 48 GB GPU.
+
+[4] Long Ouyang, Jeff Wu, Xu Jiang et al. (2022). *Training language models to follow instructions with human feedback.* arXiv:2203.02155. https://arxiv.org/abs/2203.02155 — InstructGPT: supervised instruction finetuning plus preference-based RLHF for aligning language models.
+
+[5] Samyam Rajbhandari, Jeff Rasley, Olatunji Ruwase et al. (2019). *ZeRO: Memory Optimizations Toward Training Trillion Parameter Models.* arXiv:1910.02054. https://arxiv.org/abs/1910.02054 — Shards optimizer states, gradients, and parameters across devices to reduce training memory.
+
+[6] Mohammad Shoeybi, Mostofa Patwary, Raul Puri et al. (2019). *Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism.* arXiv:1909.08053. https://arxiv.org/abs/1909.08053 — Introduces efficient intra-layer tensor model parallelism for large transformer training.
+
+[7] Diederik P. Kingma, Jimmy Ba (2014). *Adam: A Method for Stochastic Optimization.* arXiv:1412.6980. https://arxiv.org/abs/1412.6980 — Defines the Adam optimizer and its first- and second-moment state buffers.
+
+[8] Ilya Loshchilov, Frank Hutter (2017). *Decoupled Weight Decay Regularization.* arXiv:1711.05101. https://arxiv.org/abs/1711.05101 — Shows why weight decay should be decoupled from adaptive gradient updates (AdamW).
+
+[9] Tom B. Brown, Benjamin Mann, Nick Ryder et al. (2020). *Language Models are Few-Shot Learners.* arXiv:2005.14165. https://arxiv.org/abs/2005.14165 — GPT-3: establishes the 175B-parameter model referenced in the LoRA experiments.
 
 **Next chapter:** Once you know *how* to finetune efficiently, the real bottleneck shifts to **what** you train on. Continue to [[AI/01_Courses/AI_Engineering_Huyen/04_Finetuning_And_Datasets/02_Dataset_Engineering_And_Synthesis|02 — Dataset engineering and synthesis]].

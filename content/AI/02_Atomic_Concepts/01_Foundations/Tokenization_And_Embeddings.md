@@ -5,6 +5,7 @@ level: intermediate
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 2"
+  - "Raschka, Build a Large Language Model (From Scratch) (2024), Chapter 2"
   - "AI Engineering from Scratch, Phase 5 — NLP Foundations, Tokenization, and Pre-Transformer Models"
   - "AI Engineering from Scratch, Phase 10 — LLMs from Scratch, Lessons 01–02 (Tokenizers)"
   - "AI Engineering from Scratch, Phase 12 — Multimodal AI, Lesson 02 (CLIP Contrastive Pretraining)"
@@ -24,12 +25,15 @@ tags:
   - word2vec
   - contrastive-learning
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Tokenization and Embeddings
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#01 — Foundations and core models|01 — Foundations and core models]]
+
+> [!abstract] Abstract
+> Tokenization maps raw text or bytes into discrete integer IDs through a learned subword vocabulary, and embeddings map those IDs or whole passages into dense vectors whose geometry encodes similarity [1][2]. Byte-pair encoding constructs the vocabulary by iteratively merging the most frequent adjacent symbol pairs, while contrastive objectives such as InfoNCE shape embedding spaces by aligning matched pairs and repelling in-batch negatives [2][3][4]. Tokenizer choices directly control context length, multilingual cost, and structured-output reliability, and they define the input interface every language model inherits [1]. This note covers classical representations, subword algorithms, sliding-window training data, constrained decoding, and retrieval embeddings.
 
 **In one sentence:** Tokenization turns raw text into the discrete integer IDs a language model actually reads, and embeddings turn those IDs (or whole passages, images, and query terms) into dense vectors whose geometry encodes meaning so models can compare, retrieve, and reason over them.
 
@@ -53,6 +57,7 @@ flowchart LR
     IDS --> EMB["Embedding lookup + position signal"]
     EMB --> MODEL["Transformer blocks"]
 ```
+*Figure 1: End-to-end text pipeline from raw characters to transformer input embeddings.*
 
 ## 2. Internal mechanics (deep dive)
 
@@ -60,7 +65,7 @@ flowchart LR
 
 The first pipeline is always normalization: tokenize into words or punctuation, optionally stem or lemmatize, and build a vocabulary. **Tokenization** decides what counts as a unit; **stemming** crudely chops suffixes with heuristic rules; **lemmatization** uses part-of-speech context to map a word to its dictionary form. The concrete difference: stemming `"better"` leaves it unchanged, while lemmatization with an adjective tag maps `"better"` to `"good"`. That matters when downstream features should treat inflected forms as one concept.
 
-**Bag-of-words** builds a vector of counts over the vocabulary; it is simple, interpretable, and order-blind. **TF-IDF** multiplies term frequency (normalized by document length) by an inverse document frequency computed with smoothing:
+**Bag-of-words** builds a vector of counts over the vocabulary; it is simple, interpretable, and order-blind. **TF-IDF** multiplies term frequency (normalized by document length) by an inverse document frequency computed with smoothing [5]:
 
 ```text
 tfidf(t, d) = tf(t, d) * [log((n_docs + 1) / (df(t) + 1)) + 1]
@@ -68,6 +73,8 @@ cosine_similarity(a, b) = (a · b) / (||a|| * ||b||)
 ```
 
 The `+1` terms avoid division by zero and keep IDF strictly positive for every term, including the most common one. Length normalization turns raw counts into a rate so long documents do not dominate, and L2 normalization makes cosine similarity stable across document lengths. The trade-offs are sharp: bag-of-words cannot tell `"dog bites man"` from `"man bites dog"`, and TF-IDF cannot generalize to synonyms it never saw in the vocabulary.
+
+*Table 1: Text representation families.*
 
 | Representation | Captures | Loses | Typical use |
 |---|---|---|---|
@@ -119,7 +126,16 @@ A nearest-neighbor list can look convincing while still reflecting frequency and
 
 ### 2.3 Subword tokenization: BPE, WordPiece, Unigram, and SentencePiece
 
-Subword tokenization sits between word-level and character-level vocabularies. **Byte Pair Encoding (BPE)** starts from characters (or raw bytes) and repeatedly merges the most frequent adjacent pair into a new token. Frequency-weighted pair counts drive each merge; frequent words become single tokens, rare words break into meaningful pieces, and every string stays representable. The merge sequence is itself a rule list: encoding new text replays the learned merges in the order they were learned.
+Subword tokenization sits between word-level and character-level vocabularies. **Byte Pair Encoding (BPE)** starts from characters (or raw bytes) and repeatedly merges the most frequent adjacent pair into a new token [2]. Frequency-weighted pair counts drive each merge; frequent words become single tokens, rare words break into meaningful pieces, and every string stays representable. The merge sequence is itself a rule list: encoding new text replays the learned merges in the order they were learned [3].
+
+| Symbol | Meaning |
+|---|---|
+| `count(A, B)` | Weighted frequency of adjacent symbol pair $(A, B)$ across pre-tokenized words |
+| `</w>` | End-of-word boundary marker in classic character-level BPE |
+| `merges` | Ordered list of pair-to-new-token rules; part of the tokenizer artifact |
+| `vocab_size` | Base vocabulary size plus the number of learned merges |
+
+*Table 2: Subword tokenizer algorithms.*
 
 | Algorithm | Merge criterion | Typical user | Vocabulary size |
 |---|---|---|---|
@@ -128,7 +144,7 @@ Subword tokenization sits between word-level and character-level vocabularies. *
 | WordPiece | Likelihood gain `count(AB) / (count(A) * count(B))` | BERT family | 30,522 |
 | SentencePiece | BPE merges or Unigram pruning on raw text | Llama 2, T5 | 32,000 |
 
-**Byte-level BPE** starts from all 256 possible bytes, so it can encode any language, code snippet, or emoji without an unknown token. **SentencePiece** skips language-specific pre-tokenization rules, which matters for Chinese, Japanese, Thai, and other scripts that do not separate words with spaces. Unigram tokenization takes the complementary route: start from a large candidate vocabulary and prune pieces whose removal least increases corpus loss.
+**Byte-level BPE** starts from all 256 possible bytes, so it can encode any language, code snippet, or emoji without an unknown token [3]. **SentencePiece** skips language-specific pre-tokenization rules, which matters for Chinese, Japanese, Thai, and other scripts that do not separate words with spaces. Unigram tokenization takes the complementary route: start from a large candidate vocabulary and prune pieces whose removal least increases corpus loss.
 
 A classic character-level BPE demo appends an end-of-word marker such as `</w>` to every word before merging. Without `</w>`, the merge table cannot tell whether a pair occurs at the end of a word or in the middle, so `"low"` as a suffix in `"lower"` and `"low"` as a complete word would share merge rules and produce ambiguous tokens. Keeping a distinct boundary symbol lets the tokenizer learn morphology and sentence-level tokens separately and keeps detokenization unambiguous.
 
@@ -184,6 +200,7 @@ flowchart TD
     CHECK -->|"Yes"| TABLE["Freeze merge table as model artifact"]
     TABLE --> ENC["Encode text by replaying merges in order"]
 ```
+*Figure 2: BPE training loop producing an immutable merge table artifact.*
 
 Production tokenizers are written in Rust or C++ (`tiktoken`, Hugging Face `tokenizers`), which is why they encode fast enough to sit on the inference hot path. Chat templates are the part that bites production teams most often: a model does not see `{"role": "user", ...}` as JSON, it sees the flattened token sequence the template produces.
 
@@ -193,6 +210,8 @@ Production tokenizers are written in Rust or C++ (`tiktoken`, Hugging Face `toke
 ### 2.4 The multilingual tokenization tax
 
 Because tokenizers are trained predominantly on English text, conveying the same meaning in non-Latin scripts can require far more tokens. English makes up **45.88%** of Common Crawl — nearly **8×** more than the second-most common language, Russian (**5.97%**). High-speaker languages such as Punjabi (**113M** speakers, **0.0061%** of Common Crawl), Swahili (**0.0077%**), and Urdu (**0.0274%**) are severely underrepresented, creating a world-population-to-Common-Crawl ratio of 231× for Punjabi and 115× for Swahili, compared to 0.40× for English.
+
+*Table 3: Evidence of tokenization and data imbalance.*
 
 | Evidence | Finding | Consequence |
 |---|---|---|
@@ -257,16 +276,22 @@ The boundary information learned during subword tokenization carries over into g
 
 ### 2.6 Dense embeddings, contrastive training, and InfoNCE
 
-Modern embedding models extend static vectors to whole passages or queries. A dense embedding maps text to a fixed-length vector, and similarity search ranks by cosine or dot product. **InfoNCE** (contrastive training) treats every other example in a batch as a negative: given normalized image or text embeddings `i` and `t` and a learned temperature `tau`, the similarity matrix is `S[i][j] = cos(x_i, y_j) / tau`, and symmetric cross-entropy with the diagonal as the positive pair pulls matching pairs together while pushing all off-diagonal pairs apart.
+Modern embedding models extend static vectors to whole passages or queries. A dense embedding maps text to a fixed-length vector, and similarity search ranks by cosine or dot product. **InfoNCE** (contrastive training) treats every other example in a batch as a negative: given normalized image or text embeddings `i` and `t` and a learned temperature `tau`, the similarity matrix is `S[i][j] = cos(x_i, y_j) / tau`, and symmetric cross-entropy with the diagonal as the positive pair pulls matching pairs together while pushing all off-diagonal pairs apart [4].
 
 ```text
 S[i][j] = (i · t^T)[i][j] / tau
 L_infonce = 1/2 * ( mean_i CE(S[i, :], target=i) + mean_j CE(S[:, j], target=j) )
 ```
 
+| Symbol | Meaning |
+|---|---|
+| `i`, `t` | L2-normalized embeddings of paired modalities or query/passage |
+| `tau` | Temperature controlling softmax sharpness; learned as `log(1/tau)` |
+| `S` | Batch similarity matrix of shape `batch x batch` |
+
 Averaging cross-entropy over both rows and columns makes every off-diagonal pair a negative in both towers and produces a more balanced contrastive signal. The temperature `tau` controls softmax sharpness; models learn `log(1/tau)` and clip it to avoid collapse. **SigLIP** swaps the row-wise softmax for a pairwise sigmoid loss with a learnable bias, making the loss decomposable per pair and avoiding the global normalization bottleneck at large batch sizes. Large batches matter in InfoNCE because more negatives produce a sharper signal.
 
-The same contrastive objective shows up in embedding models for search: the training batch is the set of negatives, the positive is the paired passage or caption, and the learned geometry is what vector indexes later traverse. Modern embedding models add **Matryoshka representations**, which train the vector so that any prefix of its dimensions is still a useful embedding; truncation lets you trade storage and latency for quality at query time. Slicing changes the vector norm, so renormalize after truncating and measure retrieval recall at the smaller dimension before shipping.
+The same contrastive objective shows up in embedding models for search: the training batch is the set of negatives, the positive is the paired passage or caption, and the learned geometry is what vector indexes later traverse. Modern embedding models add **Matryoshka representations**, which train the vector so that any prefix of its dimensions is still a useful embedding; truncation lets you trade storage and latency for quality at query time [6]. Slicing changes the vector norm, so renormalize after truncating and measure retrieval recall at the smaller dimension before shipping.
 
 **Sparse embeddings** such as learned term weights are complementary: they reward exact term matches that dense models sometimes smear out. A hash-based toy embedding (`hash_embed(text, dim)`) shows the geometry mechanics without training; production systems use trained encoders and evaluate them on a representative query set.
 
@@ -284,9 +309,52 @@ def truncate_matryoshka(vec, new_dim):
     return l2_normalize(vec[:new_dim])
 ```
 
-### 2.7 Token-to-character heuristics and context budgeting
+### 2.7 Sliding-window datasets for next-token prediction
+
+A causal language model trains on input-target pairs where each target is the next token shifted by one position [3]. Given a token array of length $N$, context length $T$, and stride $S$, a sliding-window dataset produces examples:
+
+$$
+X_k = \text{tokens}[k : k+T], \qquad Y_k = \text{tokens}[k+1 : k+T+1], \quad k = 0, S, 2S, \dots
+$$
+
+| Symbol | Meaning |
+|---|---|
+| $T$ | Context length: number of input tokens per training example |
+| $S$ | Stride between consecutive windows; $S = T$ gives non-overlapping windows |
+| $X_k$ | Input token window of length $T$ |
+| $Y_k$ | Target window shifted one position to the right |
+
+```python
+import torch
+from torch.utils.data import Dataset
+
+class GPTDatasetV1(Dataset):
+    def __init__(self, txt, tokenizer, max_length, stride):
+        self.input_ids, self.target_ids = [], []
+        ids = tokenizer.encode(txt)
+        for i in range(0, len(ids) - max_length, stride):
+            inp = torch.tensor(ids[i:i + max_length])
+            tgt = torch.tensor(ids[i + 1:i + max_length + 1])
+            self.input_ids.append(inp)
+            self.target_ids.append(tgt)
+
+    def __len__(self):
+        return len(self.input_ids)
+
+    def __getitem__(self, idx):
+        return self.input_ids[idx], self.target_ids[idx]
+```
+
+Smaller stride produces more overlapping windows and thus more training examples from the same corpus at higher memory cost; a stride equal to the context length produces disjoint windows with no overlap. Each window carries its own causal mask so position $i$ may attend only to positions $\le i$, preventing any target from leaking into its own prediction (see [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, Attention, and KV Cache]]).
+
+> [!question]- Think first: A 10,000-token corpus is chunked with context length 256 and stride 128. How many training examples are produced, and how does doubling the stride affect data reuse?
+> **Solution:** The loop runs for $k = 0, 128, \dots$ while $k + 256 < 10000$, giving $\lceil (10000 - 256)/128 \rceil = 77$ examples. Doubling the stride to 256 halves the number of windows to 39 and removes half the overlap, reducing memory and data-reuse redundancy but exposing fewer shifted views of each token position.
+
+### 2.8 Token-to-character heuristics and context budgeting
 
 To size chunks, top-K budgets, latency, and cost, you need practical token estimates. Modern tokenizers use vocabularies of roughly 100,000–200,000 subword pieces (for example `o200k_base` or `cl100k_base`).
+
+*Table 4: Practical token-count heuristics.*
 
 | Content type | Practical heuristic | Notes |
 |---|---|---|
@@ -298,9 +366,9 @@ To size chunks, top-K budgets, latency, and cost, you need practical token estim
 
 **Implication:** always measure chunk sizes and prompt budgets with the actual tokenizer (`tiktoken` or the embedding model's tokenizer), never with `len(text.split())` or a raw character count.
 
-### 2.8 Classic retrieval building blocks that sit on embeddings
+### 2.9 Classic retrieval building blocks that sit on embeddings
 
-The pre-transformer NLP track also builds the retrieval primitives that modern RAG pipelines reuse. **BM25** scores documents for a query using term-frequency saturation and length normalization:
+The pre-transformer NLP track also builds the retrieval primitives that modern RAG pipelines reuse. **BM25** scores documents for a query using term-frequency saturation and length normalization [5]:
 
 ```text
 score(q, d) = sum_t idf(t) * (f(t, d) * (k1 + 1)) / (f(t, d) + k1 * (1 - b + b * dl / avg_dl))
@@ -312,6 +380,8 @@ Tokenization also constrains chunking. Chunking strategies include fixed-size wi
 
 ## 3. Cross-domain connections
 
+*Table 5: Cross-domain links inside Learning.*
+
 | Related domain | Verified note | How it connects |
 |---|---|---|
 | Networking / HTTP | [[Networking/HTTP/01_HTTP_Downloads_Ranges_and_Integrity\|HTTP Downloads, Ranges, and Integrity]] | Corpus fetchers use byte ranges and checksums to ingest and verify training data before tokenization turns bytes into IDs |
@@ -320,6 +390,8 @@ Tokenization also constrains chunking. Chunking strategies include fixed-size wi
 | Self-Hosting / Data Durability | [[Self-Hosting/05_Data_Durability_Backups_and_CouchDB_Sync\|Data Durability, Backups, and CouchDB Sync]] | Embedding indexes and vocabularies are derived artifacts whose rebuild cost and consistency depend on durable source copies |
 
 ## 4. Common traps and troubleshooting
+
+*Table 6: Tokenization and embedding troubleshooting.*
 
 | Symptom | Likely root cause | Diagnostic signal | Fix |
 |---|---|---|---|
@@ -337,6 +409,8 @@ Tokenization also constrains chunking. Chunking strategies include fixed-size wi
 **Good:** treat the tokenizer, merge table, special tokens, and chat template as a single immutable artifact, hash it, and validate encode/decode round-trips in CI.
 
 ## 5. Expert judgment (when to use and when not to)
+
+*Table 7: Option selection across lexical, subword, and dense representations.*
 
 | Option | Cost | Latency | Complexity | Best fit |
 |---|---|---|---|---|
@@ -356,6 +430,7 @@ Tokenization also constrains chunking. Chunking strategies include fixed-size wi
 ## 6. Sources and evolution
 
 - **Chip Huyen, *AI Engineering*, Chapter 2:** training-data imbalance statistics (Common Crawl shares, world-population ratio), the MASSIVE multilingual tokenization tax (7 / 32 / 72 tokens), quality and safety gaps, and the five levels of structured-output enforcement including constrained sampling and the LinkedIn 90% → 99.99% YAML result.
+- **Raschka, *Build a Large Language Model (From Scratch)*, Chapter 2:** byte-level BPE with `tiktoken`, vocabulary-size trade-offs, sliding-window `GPTDatasetV1` input/target construction, stride, context length, and causal masking preface [3].
 - **AI Engineering from Scratch, Phase 5:** normalization, stemming vs lemmatization, BoW/TF-IDF formula, Word2Vec skip-gram with negative sampling, GloVe/FastText, BPE with `</w>`, dot and additive attention lineage, FSM constrained decoding (`PhoneFSM`, `mask_logits`), Matryoshka/sparse embedding mechanics, BM25/RRF, and chunking strategies.
 - **AI Engineering from Scratch, Phase 10, Lessons 01–02:** production tokenizer design (byte-level BPE, pre-tokenization, special-token handling, chat templates), BPE training/merge mechanics, vocabulary-size trade-offs, and the four-algorithm comparison table.
 - **AI Engineering from Scratch, Phase 12, Lesson 02:** InfoNCE symmetric contrastive loss, temperature scaling, SigLIP pairwise sigmoid variant, and zero-shot classification via shared embedding space.
@@ -363,30 +438,67 @@ Tokenization also constrains chunking. Chunking strategies include fixed-size wi
 
 ## Active recall
 
-**1. A production tokenizer is byte-level BPE, so every byte is already representable. Why is pre-tokenization still required, and what goes wrong without it?**
+### Question 1
 
-> [!info]- Solution
+A production tokenizer is byte-level BPE, so every byte is already representable. Why is pre-tokenization still required, and what goes wrong without it?
+
+> [!success]- Show solution
 > **Answer:** Pre-tokenization splits text at word and whitespace boundaries before merges run, constraining the vocabulary to reusable morphemes. Without it, merges cross word boundaries and spend vocabulary slots on common phrases like `"the cat"`, which wastes capacity and generalizes poorly to new text.
 >
 > **Why:** Byte coverage guarantees representability but says nothing about where merges should stop; pre-tokenization supplies that locality constraint.
 
-**2. How does a constrained decoder guarantee valid JSON or phone numbers without retrying, and why is `-inf` the right mask value?**
+### Question 2
 
-> [!info]- Solution
+How does a constrained decoder guarantee valid JSON or phone numbers without retrying, and why is `-inf` the right mask value?
+
+> [!success]- Show solution
 > **Answer:** An FSM or grammar tracks the set of valid next tokens from the current state; invalid token logits are set to `-inf` before softmax, so their probability becomes exactly zero and sampling only traverses valid transitions. Setting them to `0` would leave them on the same scale as valid logits and still give them probability.
 >
 > **Why:** Syntax validity is enforced in logit space at each step rather than checked after generation, so every sample is valid by construction; factual correctness is a separate guarantee.
 
-**3. A user reports a 6× token bill increase for the same prompts after adding a Spanish-speaking region. Explain the mechanism and the two measurements you would take.**
+### Question 3
 
-> [!info]- Solution
+A user reports a 6× token bill increase for the same prompts after adding a Spanish-speaking region. Explain the mechanism and the two measurements you would take.
+
+> [!success]- Show solution
 > **Answer:** English-centric tokenizers allocate fewer merges to non-English character sequences, so inflected or non-Latin scripts fragment into more subword tokens. Measure tokens per equivalent message with the deployed tokenizer per language (not word counts), and measure median tokens/message against the MASSIVE-style baseline; consider a multilingual tokenizer or per-language cost budgeting.
 >
 > **Why:** Billing and latency scale with tokens, not words, and tokenizer merge allocation is a corpus artifact that large models do not fix automatically.
 
-**4. What is the difference between a TF-IDF search baseline, Word2Vec, and an InfoNCE-trained embedding model, and when does each still win?**
+### Question 4
 
-> [!info]- Solution
+What is the difference between a TF-IDF search baseline, Word2Vec, and an InfoNCE-trained embedding model, and when does each still win?
+
+> [!success]- Show solution
 > **Answer:** TF-IDF scores exact term rarity across a corpus with no learned semantics; Word2Vec learns one static vector per word type from local context; InfoNCE trains a shared embedding space with in-batch negatives so whole passages, queries, or images and text align. TF-IDF still wins on exact identifiers and error codes, static embeddings on cheap similarity, and contrastive embeddings on paraphrase and cross-modal retrieval.
 >
 > **Why:** Each learns a different relation (term statistics vs distributional word similarity vs task-shaped pairwise geometry), so production retrieval often fuses lexical and dense signals with reciprocal rank fusion.
+
+### Question 5
+
+With context length 8 and stride 4, how do overlapping sliding windows affect what the model sees compared with stride 8, and what mask must accompany every window?
+
+> [!success]- Show solution
+> **Answer:** Stride 4 produces overlapping windows shifted by four tokens, so each token appears in multiple examples under different future targets, increasing sample count and data reuse at twice the memory. Stride 8 produces non-overlapping windows. Every window needs a causal mask preventing position $i$ from attending to positions $> i$ so future targets are not leaked into predictions.
+>
+> **Why:** Next-token prediction shifts targets by one and relies on strict causality inside each window; overlap changes sample efficiency, not the causality requirement.
+
+### Question 6
+
+An embedding index is rebuilt with a newer encoder while the query encoder remains the old model. What fails and how do you detect it?
+
+> [!success]- Show solution
+> **Answer:** The query and document vectors live in different coordinate systems, so cosine similarities are meaningless and retrieval quality collapses or returns random documents. Compare embedding dimension and model version hash between query and index, and run a labeled recall evaluation before and after any encoder change; rebuild the full index whenever the encoder changes.
+>
+> **Why:** Contrastive embedding geometry is defined only for vectors produced by the same trained model in the same space; vector dimension equality does not imply space compatibility.
+
+## References
+
+1. **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4 — Chapter 2 reference on tokenization, data imbalance, and structured outputs [1].
+2. **Rico Sennrich, Barry Haddow, Alexandra Birch (2015).** *Neural Machine Translation of Rare Words with Subword Units.* arXiv:1508.07909. https://arxiv.org/abs/1508.07909 — introduces BPE subword segmentation for neural MT [2].
+3. **Sebastian Raschka (2024).** *Build a Large Language Model (From Scratch).* Manning Publications. ISBN 978-1-63343-716-6 — byte-level BPE with tiktoken, GPTDatasetV1 sliding windows, and causal attention preparation [3].
+4. **Alec Radford, Jong Wook Kim, Chris Hallacy et al. (2021).** *Learning Transferable Visual Models From Natural Language Supervision.* arXiv:2103.00020. https://arxiv.org/abs/2103.00020 — CLIP and InfoNCE contrastive pretraining in a shared text-image space [4].
+5. **Stephen Robertson, Hugo Zaragoza (2009).** *The Probabilistic Relevance Framework: BM25 and Beyond.* Foundations and Trends in Information Retrieval, 3(4), 333–389 — principled derivation of BM25 scoring [5].
+6. **Aditya Kusupati, Gantavya Bhatt, Aniket Rege et al. (2022).** *Matryoshka Representation Learning.* arXiv:2205.13147. https://arxiv.org/abs/2205.13147 — nested-dimension representations that support prefix truncation [6].
+7. **Jacob Devlin, Ming-Wei Chang, Kenton Lee et al. (2018).** *BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding.* arXiv:1810.04805. https://arxiv.org/abs/1810.04805 — WordPiece tokenization and masked-token pretraining context.
+8. **Tom B. Brown, Benjamin Mann, Nick Ryder et al. (2020).** *Language Models are Few-Shot Learners.* arXiv:2005.14165. https://arxiv.org/abs/2005.14165 — GPT-3 byte-level BPE vocabulary and next-token training context.

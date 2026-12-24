@@ -5,8 +5,14 @@ level: fundamentals
 status: consolidated
 sources:
   - "AI knowledge base migration audit (2026-12-22)"
+  - "Marc Peter Deisenroth, A. Aldo Faisal & Cheng Soon Ong, Mathematics for Machine Learning (Cambridge University Press, 2020)"
+  - "Simon J. D. Prince, Understanding Deep Learning (MIT Press, 2023/2026)"
+  - "Sebastian Raschka, Build a Large Language Model (From Scratch) (Manning, 2024)"
+  - "Sebastian Raschka, Build a Reasoning Model (From Scratch) (Manning, 2026)"
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025)"
-  - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026)"
+  - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly Media, 2026)"
+  - "Maarten Grootendorst & Jay Alammar, An Illustrated Guide to AI Agents (O'Reilly Media, 2025/2026)"
+  - "Chris Fregly, AI Systems Performance Engineering (O'Reilly Media, 2025)"
   - "Model Context Protocol official documentation"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
@@ -20,7 +26,7 @@ tags:
   - meta
   - changelog
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # AI Engineering Knowledge Base — CHANGELOG
@@ -29,7 +35,7 @@ updated: 2026-12-22
 
 **In one sentence:** This log records the knowledge-base refactoring in dated waves so every structural decision, merge, and conflict resolution can be traced and reproduced.
 
-**If you remember only one thing:** The refactor moves `Learning/AI/` from overlapping course folders into one Zettelkasten structure with 38 canonical atomic concepts, six sequential courses, and shared labs, while preserving every unique technical detail from the source notes.
+**If you remember only one thing:** The knowledge base now sits on one Zettelkasten structure with 43 canonical atomic concepts, twelve courses arranged across a seven-stage mastery curriculum, and shared labs, while preserving every unique technical detail from the source notes.
 
 ## Refactoring status
 
@@ -40,6 +46,7 @@ updated: 2026-12-22
 | Wave 2 — Remaining atoms and slim courses | Complete | 2026-12-22 | All 30 remaining canonical atomic concepts drafted and verified, bringing coverage to 38/38 single-source-of-truth atoms; six courses slimmed and linked into `01_Courses/`. |
 | Wave 3 — Practice assets and reference | Complete | 2026-12-22 | All six courses slimmed into `01_Courses/`, the Spanish MCP note translated to English `05_MCP_Client_Server_Wire_Protocol.md`, labs, cheat sheets, exams, and triage relocated to `03_Labs_And_Practice/`, unified `AI_Glossary.md` created, `AI.md` entry page created, and `MOC_AI.md` finalized. |
 | Wave 4 — Verification and publication | Queued | — | Update 27 external backlinks, remote-locked LiveSync batch push and legacy path removal, mirror refresh, `vault-graph` audit, and Learning Garden publish. |
+| Wave 5 — Academic paper overhaul and 7-stage book mastery expansion | Complete | 2026-12-24 | New book-based stage tracks (Mathematics for Machine Learning, Understanding Deep Learning, Build a Large Language Model From Scratch, Build a Reasoning Model From Scratch, An Illustrated Guide to AI Agents, and Bonus Stage 7 AI Systems Performance Engineering), full academic-paper redo of all existing courses and 43 atomic concepts, study plans for all twelve courses, new labs/cheat sheets, and the 40-question comprehensive mastery exam. |
 
 ## Phase 1 — Audit completion (2026-12-22)
 
@@ -125,6 +132,78 @@ Wave 4 is queued and deliberately runs after the Wave 3 review so all writes are
 | `vault-graph` audit | Broken links, orphans, and unintended inbound links are checked and cleared across the vault. |
 | Learning Garden publish | Public-safe `Learning/` content is verified and published after the mirror refresh. |
 
+## Wave 5 — Academic Paper Overhaul & 7-Stage Book Mastery Expansion (2026-12-24)
+
+Wave 5 rebuilt the AI knowledge base around primary textbooks, verified academic literature, and a single seven-stage mastery curriculum. It introduces the new book-based stage courses, redoes every existing course chapter and all 43 atomic concepts in the visual academic-paper format (abstract, hero Mermaid figures, formal definitions with symbol legends, worked numerics, runnable code, comparative tables, hidden-solution checkpoints and chapter exams, and verified primary references), and completes study plans for every course.
+
+### New book-based stage courses
+
+| Stage | Course | Path | Study plan | Scope |
+|---|---|---|---|---|
+| **1 — Math** | Mathematics for Machine Learning (Deisenroth, Faisal & Ong) | [[AI/01_Courses/Math_For_ML/Math_For_ML\|Math_For_ML]] | [[AI/01_Courses/Math_For_ML/00_Study_Plan\|10-day study plan]] | Linear algebra, analytic geometry, matrix decompositions, vector calculus and backpropagation, probability and change of variables, continuous optimization, linear regression, PCA, GMMs/EM, and SVMs. |
+| **2 — Deep Learning** | Understanding Deep Learning (Simon J.D. Prince) | [[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning\|Understanding_Deep_Learning]] | [[AI/01_Courses/Understanding_Deep_Learning/00_Study_Plan\|12-day study plan]] | Supervised learning, losses/MLE, SGD/momentum/Adam, backpropagation and initialization, performance and double descent, CNNs/ResNets, normalization, transformers, GNNs, GANs/flows, VAEs, diffusion and score matching, RL, and theory. |
+| **3A — Inside LLMs (1)** | Build a Large Language Model From Scratch (Sebastian Raschka) | [[AI/01_Courses/Build_LLM_From_Scratch/Build_LLM_From_Scratch\|Build_LLM_From_Scratch]] | [[AI/01_Courses/Build_LLM_From_Scratch/00_Study_Plan\|7-day study plan]] | BPE tokenization, sliding-window datasets, embeddings, causal and multi-head attention, full GPT implementation, pretraining, decoding, classification/instruction fine-tuning, and LoRA. |
+| **3B — Inside LLMs (2)** | Build a Reasoning Model From Scratch (Sebastian Raschka) | [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/Build_Reasoning_Model_From_Scratch\|Build_Reasoning_Model_From_Scratch]] | [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/00_Study_Plan\|9-day study plan]] | Reasoning models and text generation, deterministic math verifiers, CoT sampling and self-consistency, self-refinement and log-prob scoring, RLVR/GRPO, clipping/KL/format rewards, and reasoning distillation. |
+| **6 — AI Agents** | An Illustrated Guide to AI Agents (Grootendorst & Alammar) | [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents\|Illustrated_Guide_To_AI_Agents]] | [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/00_Study_Plan\|6-day study plan]] | CoALA memory architectures and context engineering, tool usage and tool learning, MCP and protocols, planning and reflection, evaluation touchpoints, single-/multi-agent architectures, multimodal and coding agents, fine-tuning, and SLMs. |
+| **7 (Bonus) — Hardware & Serving** | AI Systems Performance Engineering (Chris Fregly) | [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering\|AI_Systems_Performance_Engineering]] | [[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan\|7-day study plan]] | Superchips, OS/Kubernetes and goodput, NCCL/RDMA and storage I/O, GPU architecture/CUDA/Roofline, kernel fusion/Triton/compiler and parallelism, disaggregated prefill–decode, KV cache, and dynamic serving optimization. |
+
+*Table 1: New book-based courses added in Wave 5 and their study plans.*
+
+### Existing courses upgraded and companion study plans added
+
+| Course | Upgrade outcome | Study plan |
+|---|---|---|
+| **AI Engineering** (Chip Huyen) | All ten chapters rewritten in academic-paper format with formal derivations, runnable numerics, figures, tables, hidden-solution checkpoints/exams, and verified references. | [[AI/01_Courses/AI_Engineering_Huyen/00_Study_Plan\|12-day study plan]] |
+| **Agent Evaluation / Evals for AI Engineers** (Shankar & Husain) | All themes and chapters upgraded to academic-paper format, anchored in the verification and statistics literature. | [[AI/01_Courses/Agent_Evaluation/00_Study_Plan\|16-day study plan]] |
+| **AI Engineering from Scratch** | Index, study plan, and all theme chapters upgraded to the academic-paper standard and cross-linked to the new deep book courses. | [[AI/01_Courses/AI_From_Scratch/00_Study_Plan\|12-day study plan]] |
+| **AI Platform Engineering** | Full course upgraded with academic-paper chapters; new study plan added. | [[AI/01_Courses/AI_Platform_Engineering/00_Study_Plan\|6-day study plan]] |
+| **RAG Mastery** | Full course upgraded with academic-paper chapters; new study plan added. | [[AI/01_Courses/RAG_Mastery/00_Study_Plan\|6-day study plan]] |
+| **Agents, MCP, and SDLC** | Full course upgraded with academic-paper chapters; new study plan added. | [[AI/01_Courses/Agents_MCP_And_SDLC/00_Study_Plan\|7-day study plan]] |
+
+### Atomic concept layer — 43 canonical concepts
+
+All 38 existing atomic concepts were redone in full academic-paper format (preserving every unique formula, worked example, rigor note, and cross-domain link while enriching them with the new textbooks), and five brand-new canonical concepts were added.
+
+| # | New atomic concept | Group | Core scope |
+|---:|---|---|---|
+| 1 | [[AI/02_Atomic_Concepts/01_Foundations/Probability_Distributions_Bayesian_Inference_And_Information_Theory\|Probability, distributions, Bayesian inference, and information theory]] | 01 Foundations | Probability spaces, Bayes' rule, multivariate Gaussians, conjugacy, exponential family, change of variables, MLE/MAP, GMMs/EM, entropy, cross-entropy, and KL divergence. |
+| 2 | [[AI/02_Atomic_Concepts/01_Foundations/CNNs_ResNets_Normalization_And_GNNs\|CNNs, ResNets, normalization, and GNNs]] | 01 Foundations | Translation equivariance and receptive fields, residual gradient highways, BatchNorm vs LayerNorm vs RMSNorm, message-passing GCN/GAT, and over-smoothing. |
+| 3 | [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_Theory_Double_Descent_And_Generalization\|Deep learning theory, double descent, and generalization]] | 01 Foundations | Bias–variance breakdown, interpolation threshold, double descent, neural tangent kernel, overparameterization, and generalization theory. |
+| 4 | [[AI/02_Atomic_Concepts/01_Foundations/Reasoning_Models_RLVR_GRPO_And_Test_Time_Compute\|Reasoning models, RLVR, GRPO, and test-time compute]] | 01 Foundations | Chain-of-thought, self-consistency, deterministic verifiers, GRPO, clipping/KL/format rewards, distillation, and inference-time scaling. |
+| 5 | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU architecture, CUDA roofline, and distributed training]] | 05 Production | SIMT/SM execution, coalescing, shared-memory tiling, Roofline and ridge point, kernel fusion, DP/TP/PP/ZeRO, and communication overlap. |
+
+*Table 2: The five new canonical atomic concepts added in Wave 5 (bringing coverage to 43/43).*
+
+| Group | Canonical atoms | Status |
+|---|---:|---|
+| 01 — Foundations and core models | 11 | Complete |
+| 02 — LLM applications and RAG | 6 | Complete |
+| 03 — Prompting, agents, and protocols | 9 | Complete |
+| 04 — Evaluation, observability, and alignment | 9 | Complete |
+| 05 — Production infrastructure and governance | 8 | Complete |
+| **Total** | **43** | **43/43 consolidated** |
+
+### New labs, cheat sheets, and comprehensive exam
+
+| Asset | Path | Scope |
+|---|---|---|
+| Lab pack | [[AI/03_Labs_And_Practice/Math_And_Deep_Learning/01_Math_And_Deep_Learning_6_Labs\|Math and Deep Learning — 6 Labs]] | Gram-Schmidt/SVD compression, PCA/GMM/EM from scratch, reverse-mode autograd, initialization/normalization ablations, double-descent experiment, and DDPM/VAE trainers. |
+| Lab pack | [[AI/03_Labs_And_Practice/LLMs_And_Reasoning/01_LLM_And_Reasoning_Model_6_Labs\|LLMs and Reasoning Models — 6 Labs]] | BPE/GPT datasets, causal attention and GPT/KV-cache benchmark, pretraining/sampling, SymPy math verifier, self-consistency/refinement, and pure PyTorch GRPO. |
+| Lab pack | [[AI/03_Labs_And_Practice/Agents_And_Systems_Perf/01_AI_Agents_And_Systems_Perf_5_Labs\|AI Agents and Systems Performance — 5 Labs]] | Agent memory, multi-agent patterns, Roofline calculator, kernel fusion benchmark, and disaggregated prefill–decode simulation. |
+| Cheat sheet | [[AI/03_Labs_And_Practice/Cheat_Sheets/Math_And_Deep_Learning_Cheat_Sheet\|Math and Deep Learning Cheat Sheet]] | Formula cards and decision tables for Stages 1–2. |
+| Cheat sheet | [[AI/03_Labs_And_Practice/Cheat_Sheets/LLM_Reasoning_And_Systems_Perf_Cheat_Sheet\|LLM, Reasoning, and Systems Performance Cheat Sheet]] | Formula cards and decision tables for Stages 3A–3B and 7. |
+| Practice exam | [[AI/03_Labs_And_Practice/Practice_Exams/GOAT_AI_Comprehensive_Exam_40Q\|Comprehensive AI Mastery — 40-Question Exam]] | 40 closed-book questions across all seven stages (5 per block), hidden solutions, pass bar 32/40, stage-level recovery map, and verified references. |
+
+### Verification and publication
+
+| Step | Outcome |
+|---|---|
+| Live arXiv verification (2026-12-24) | Every academic citation was verified live against the arXiv API and DOI/venue records, producing the 86+ paper registry used across all notes; no fabricated citations remain. |
+| Public-safety and format audit | Automated checks confirmed no private/internal references, no outside-`Learning/` wikilinks or embeds, no unescaped pipes in table wikilinks, valid frontmatter, and the required academic-paper + mastery structure on every note. |
+| LiveSync and Learning Garden publication | Staging content was promoted through the LiveSync CLI into CouchDB, the read-only mirror was refreshed, and the `Learning/` tree was published to GitHub Pages after the privacy gate passed. |
+
 ## History
 
 **2026-12-22:** Phase 1 audit completed with 79 files inventoried, 28 overlap clusters, 8 conflict and rigor groups, 27 external inbound notes, and 34 verified cross-domain targets. Wave 1 pilot completed with 8 consolidated atomic concepts, the master map of content, this changelog, and three templates. Wave 2 completed the remaining 30 atomic concepts and slimmed the six courses (38/38 atoms consolidated). Wave 3 completed course placement in `01_Courses/`, translated the MCP wire-protocol note to English, relocated labs, cheat sheets, exams, and triage into `03_Labs_And_Practice/`, created the 298-term unified `AI_Glossary.md`, created the `AI.md` entry page, and finalized `MOC_AI.md`. Wave 4 remains queued for external backlink updates, remote-locked LiveSync batch push and legacy path removal, mirror refresh, `vault-graph` audit, and Learning Garden publication.
+
+**2026-12-24:** Wave 5 completed the academic paper overhaul and 7-stage book mastery expansion: added Mathematics for Machine Learning, Understanding Deep Learning, Build a Large Language Model From Scratch, Build a Reasoning Model From Scratch, An Illustrated Guide to AI Agents, and Bonus Stage 7 AI Systems Performance Engineering; redid all existing courses and all 43 atomic concepts (adding 5 new atoms) in the visual academic-paper format with verified live-arXiv references; added study plans for AI Platform Engineering, RAG Mastery, and Agents/MCP/SDLC; added 3 lab packs, 2 cheat sheets, and the 40-question comprehensive mastery exam; and prepared the LiveSync and Learning Garden publication.

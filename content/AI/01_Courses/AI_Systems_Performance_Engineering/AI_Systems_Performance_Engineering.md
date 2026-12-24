@@ -1,0 +1,122 @@
+---
+type: course
+domain: AI
+level: advanced
+status: consolidated
+sources:
+  - "Fregly, C. (2025). AI Systems Performance Engineering: Optimizing Hardware, Software, and Algorithms for AI. O'Reilly Media, chapters 1–20 and Appendix A."
+  - "Williams, S., Waterman, A., Patterson, D. (2009). Roofline: An Insightful Visual Performance Model for Multicore Architectures. Communications of the ACM 52(4), 65–76. DOI: 10.1145/1498765.1498785."
+  - "Dao, T., Fu, D. Y., Ermon, S., et al. (2022). FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness. arXiv:2205.14135."
+  - "Dao, T. (2023). FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning. arXiv:2307.08691."
+  - "Rajbhandari, S., Rasley, J., Ruwase, O., et al. (2019). ZeRO: Memory Optimizations Toward Training Trillion Parameter Models. arXiv:1910.02054."
+  - "Shoeybi, M., Patwary, M., Puri, R., et al. (2019). Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism. arXiv:1909.08053."
+  - "DeepSeek-AI, Liu, A., Feng, B., et al. (2024). DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model. arXiv:2405.04434."
+  - "DeepSeek-AI, Liu, A., Feng, B., et al. (2024). DeepSeek-V3 Technical Report. arXiv:2412.19437."
+  - "Kwon, W., Li, Z., Zhuang, S., et al. (2023). Efficient Memory Management for Large Language Model Serving with PagedAttention. arXiv:2309.06180."
+  - "Zheng, L., Yin, L., Xie, Z., et al. (2023). SGLang: Efficient Execution of Structured Language Model Programs. arXiv:2312.07104."
+  - "Leviathan, Y., Kalman, M., Matias, Y. (2022). Fast Inference from Transformers via Speculative Decoding. arXiv:2211.17192."
+related:
+  - "[[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan|00 — Study plan]]"
+  - "[[AI/01_Courses/AI_Systems_Performance_Engineering/01_Hardware_Networking_And_Storage/01_AI_Superchips_OS_Kubernetes_And_Goodput|01 — AI superchips, OS, Kubernetes, and goodput]]"
+  - "[[AI/01_Courses/AI_Systems_Performance_Engineering/01_Hardware_Networking_And_Storage/02_Distributed_Networking_NCCL_RDMA_And_Storage_IO|02 — Distributed networking, NCCL, RDMA, and storage I/O]]"
+  - "[[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/01_GPU_Architecture_CUDA_Roofline_And_Memory_Patterns|01 — GPU architecture, CUDA, Roofline, and memory patterns]]"
+  - "[[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/02_Kernel_Fusion_Triton_PyTorch_Compiler_And_Parallelism|02 — Kernel fusion, Triton, PyTorch compiler, and parallelism]]"
+  - "[[AI/01_Courses/AI_Systems_Performance_Engineering/03_Inference_At_Scale/01_Disaggregated_Prefill_Decode_KV_Cache_And_Dynamic_Optimization|01 — Disaggregated prefill-decode, KV cache, and dynamic optimization]]"
+  - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
+  - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training|GPU architecture, CUDA, Roofline, and distributed training]]"
+  - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference serving and batching]]"
+  - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory|Finetuning, datasets, and GPU memory]]"
+  - "[[AI/99_Meta/AI_Glossary|AI Glossary]]"
+tags:
+  - ai
+  - ai-systems
+  - performance-engineering
+  - gpu
+  - cuda
+  - course
+created: 2026-12-24
+updated: 2026-12-24
+---
+
+# AI systems performance engineering — course index
+
+> Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Study plan: [[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan|00 — Study plan]] · Glossary: [[AI/99_Meta/AI_Glossary|AI Glossary]]
+
+> [!abstract] Abstract
+> This course is a chapter-by-chapter mastery track through Chris Fregly's *AI Systems Performance Engineering* (O'Reilly, 2025), organized into five chapters across three themes. It spans the full stack that determines AI workload performance: superchip hardware, interconnects and storage, operating-system and Kubernetes scheduling, CUDA kernel design and the Roofline model, compiler-driven fusion with parallelism strategies, and disaggregated LLM inference with KV-cache management. Empirical claims are anchored in the primary literature, including the Roofline model [1], FlashAttention and FlashAttention-2 [2][3], ZeRO and Megatron-LM [4][5], DeepSeek-V2 and DeepSeek-V3 [6][7], PagedAttention and SGLang [8][9], and speculative decoding [10]. Every chapter pairs formal models and legends with runnable PyTorch, CUDA, and Triton snippets, minimal-ink comparison tables, hidden-solution exams, and verified primary references.
+
+**In one sentence:** This index maps a five-chapter path that turns hardware topology, memory traffic, kernel scheduling, and serving-phase separation into quantitative tools for reducing latency and maximizing useful work per GPU-second.
+
+**If you remember only one thing:** Performance is a ratio of useful work to the slowest bottleneck, and on modern AI systems that bottleneck is almost always data movement — between HBM and SMs, between GPUs over NVLink or RDMA, between storage and device memory, or between prefill and decode phases.
+
+## Start here
+
+1. **[[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan|00 — Study plan]]** — the seven-day mastery ladder, PyTorch/CUDA profiling setup checklist, six Topic AI tutor prompts, role-play personas, and the D+1/D+3/D+7/D+16 review tracker.
+2. **[[AI/01_Courses/AI_Systems_Performance_Engineering/01_Hardware_Networking_And_Storage/01_AI_Superchips_OS_Kubernetes_And_Goodput|01 — AI superchips, OS, Kubernetes, and goodput]]** (Fregly Ch. 1–3) — begin here after the setup checklist.
+3. Keep [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training|GPU architecture, CUDA, Roofline, and distributed training]] and [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference serving and batching]] open as canonical single-source-of-truth references.
+
+## The 60-second mental model
+
+An AI workload is a pipeline that executes on a hierarchy of resources: a Grace Blackwell superchip joins CPU and GPU over NVLink-C2C at roughly 900 GB/s; eight GPUs share a rack-scale NVLink/NVSwitch domain at multi-terabyte-per-second aggregate bandwidth; nodes talk over InfiniBand or RoCE with GPUDirect RDMA; and storage streams directly to GPU memory through GPUDirect Storage or a parallel filesystem. Inside one GPU, streaming multiprocessors fetch operands from HBM3e at up to 8 TB/s through L2, L1/shared memory, and registers, while Tensor Cores multiply tiles in BF16, FP8, or FP4. The Roofline model bounds achievable throughput by the minimum of peak compute and arithmetic intensity times memory bandwidth, so every optimization is either fewer bytes moved per FLOP, better overlap of memory and compute, or better scheduling of the hardware that is waiting. At cluster and serving scale, the same logic recurs: goodput counts only requests that meet their SLOs, communication must overlap with computation, and prefill and decode should be separated so a compute-bound prompt sweep does not stall a memory-bound token stream.
+
+```mermaid
+flowchart TD
+    A["Workload: training or inference"] --> B["Roofline: compute vs memory bound"]
+    B --> C["Hardware & topology: CPU-GPU superchip, NVLink, RDMA, storage"]
+    B --> D["Kernels: coalescing, occupancy, fusion, Tensor Cores"]
+    C --> E["Cluster: OS, NUMA, containers, topology-aware Kubernetes"]
+    D --> F["Compilers & parallelism: torch.compile, Triton, DP/TP/PP/EP"]
+    E --> G["Serving: disaggregated prefill-decode, KV cache, routing"]
+    F --> G
+    G --> H["Measured outcome: goodput, TTFT, TPOT, cost per token"]
+    H -.->|"profile and re-optimize"| B
+```
+
+*Figure 1: The three-theme optimization loop. Roofline analysis in the center classifies every bottleneck as compute-bound or memory-bound; hardware topology, kernels, compilers and parallelism, and serving architecture are the levers, and measured goodput feeds back into the next profiling pass.*
+
+## Theme 1 — Hardware, networking, and storage
+
+This theme follows Fregly Chapters 1–3 and establishes the physical substrate: what a GPU actually is, how CPUs and GPUs are fused into superchips, how devices are wired together, and how the operating system and container orchestrator feed them.
+
+| # | Chapter | Fregly chapters | Core mechanism | Primary verified sources |
+| --- | --- | --- | --- | --- |
+| 01 | [[AI/01_Courses/AI_Systems_Performance_Engineering/01_Hardware_Networking_And_Storage/01_AI_Superchips_OS_Kubernetes_And_Goodput\|01 — AI superchips, OS, Kubernetes, and goodput]] | 1–3 | Mechanical sympathy, goodput versus raw FLOPS, Grace-Blackwell superchips, NVLink/NVSwitch topology, power and liquid cooling, NUMA, MIG, container runtime, topology-aware Kubernetes GPU scheduling | Fregly Ch. 1–3 |
+| 02 | [[AI/01_Courses/AI_Systems_Performance_Engineering/01_Hardware_Networking_And_Storage/02_Distributed_Networking_NCCL_RDMA_And_Storage_IO\|02 — Distributed networking, NCCL, RDMA, and storage I/O]] | 4–5 | Overlapping communication and compute, GPUDirect RDMA, NCCL ring versus tree all-reduce, NVLS/SHARP, NIXL, GPUDirect Storage, parallel filesystems and DeepSeek 3FS, fast GPU checkpointing | Fregly Ch. 4–5 |
+
+## Theme 2 — GPU kernels and compilers
+
+This theme follows Fregly Chapters 6–14 and moves inside the GPU: execution model, memory hierarchy, Roofline arithmetic intensity, latency hiding, kernel fusion, compiler code generation, and the distributed parallelism strategies that let a model span many GPUs.
+
+| # | Chapter | Fregly chapters | Core mechanism | Primary verified sources |
+| --- | --- | --- | --- | --- |
+| 01 | [[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/01_GPU_Architecture_CUDA_Roofline_And_Memory_Patterns\|01 — GPU architecture, CUDA, Roofline, and memory patterns]] | 6–8 | SMs, warps, occupancy, Roofline model, arithmetic intensity, global memory coalescing, shared-memory tiling and bank conflicts, warp shuffle, TMA, Nsight Compute stall diagnosis | Williams et al. 2009 [1]; Fregly Ch. 6–8 |
+| 02 | [[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/02_Kernel_Fusion_Triton_PyTorch_Compiler_And_Parallelism\|02 — Kernel fusion, Triton, PyTorch compiler, and parallelism]] | 9–14 | Kernel fusion and arithmetic intensity, Tensor Cores and BF16/FP8 mixed precision, CUTLASS and inline PTX, FlashAttention, `torch.compile` graph breaks, OpenAI Triton kernels, DP/ZeRO, Megatron-LM TP/PP, MoE expert parallelism | Dao et al. 2022 [2]; Dao 2023 [3]; Rajbhandari et al. 2019 [4]; Shoeybi et al. 2019 [5]; DeepSeek-V3 2024 [7] |
+
+## Theme 3 — Inference at scale
+
+This theme follows Fregly Chapters 15–20 and Appendix A, applying the kernel and cluster toolbox to LLM serving: separating prefill from decode, managing KV cache across pools and nodes, specializing decode kernels, and tuning dynamically against latency SLOs.
+
+| # | Chapter | Fregly chapters | Core mechanism | Primary verified sources |
+| --- | --- | --- | --- | --- |
+| 01 | [[AI/01_Courses/AI_Systems_Performance_Engineering/03_Inference_At_Scale/01_Disaggregated_Prefill_Decode_KV_Cache_And_Dynamic_Optimization\|01 — Disaggregated prefill-decode, KV cache, and dynamic optimization]] | 15–20, App. A | Disaggregated prefill-decode, KV cache reuse/pools/zero-copy transfer, FlashMLA, PagedAttention, RadixAttention, speculative decoding, SLO admission control, production checklist | Kwon et al. 2023 [8]; Zheng et al. 2023 [9]; Leviathan et al. 2022 [10]; DeepSeek-V2 2024 [6]; Fregly Ch. 15–20 |
+
+## Canonical atomic concepts
+
+Each chapter develops its own derivations and code, but the long-lived definitions live in the vault's atomic concept notes. Read the relevant atomic concept before deep-diving a chapter that leans on it.
+
+| Atomic concept | Canonical note | Used by |
+| --- | --- | --- |
+| GPU architecture, CUDA, Roofline, and distributed training | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU architecture, CUDA, Roofline, and distributed training]] | Theme 1 Ch. 02; Theme 2 Ch. 01–02 |
+| Inference serving and batching | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching\|Inference serving and batching]] | Theme 3 Ch. 01 |
+| Finetuning, datasets, and GPU memory | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory\|Finetuning, datasets, and GPU memory]] | Theme 2 Ch. 02; Theme 3 Ch. 01 |
+| Transformers, attention, and KV cache | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, attention, and KV cache]] | Theme 2 Ch. 02; Theme 3 Ch. 01 |
+
+## How this course connects to the rest of Learning/AI
+
+- **Transformer mechanics and KV cache:** [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, attention, and KV cache]] supplies the attention equations that FlashAttention, PagedAttention, and RadixAttention optimize; [[AI/01_Courses/AI_Systems_Performance_Engineering/03_Inference_At_Scale/01_Disaggregated_Prefill_Decode_KV_Cache_And_Dynamic_Optimization|Theme 3 Ch. 01]] applies them under serving constraints.
+- **Serving and batching:** [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference serving and batching]] covers vLLM/SGLang request lifecycles, continuous batching, and quantization; this course adds the hardware, kernel, and disaggregated-cluster layer underneath.
+- **Memory and finetuning:** [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory|Finetuning, datasets, and GPU memory]] covers optimizer-state accounting and LoRA/QLoRA; Theme 2 Ch. 02 connects that accounting to ZeRO and Megatron-LM parallelism.
+- **Caching and routing:** [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing|Caching and model routing]] and [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering|Prompt caching and context engineering]] pair with RadixAttention prefix reuse and MoE routing in Theme 3.
+- **Observability:** [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Observability_OTel_And_Continual_Improvement|Observability, OTel, and continual improvement]] complements the DCGM, Prometheus, and Nsight metrics covered in Theme 3.
+
+**Next step:** Open [[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan|00 — Study plan]] and complete its setup checklist before starting Chapter 01.

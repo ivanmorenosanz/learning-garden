@@ -5,6 +5,13 @@ level: intermediate
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 8"
+  - "Brown et al. (2020) — Language Models are Few-Shot Learners"
+  - "Wei et al. (2022) — Chain-of-Thought Prompting Elicits Reasoning in Large Language Models"
+  - "Schick et al. (2023) — Toolformer: Language Models Can Teach Themselves to Use Tools"
+  - "Sennrich et al. (2015) — Neural Machine Translation of Rare Words with Subword Units"
+  - "Chen et al. (2021) — Evaluating Large Language Models Trained on Code"
+  - "Shankar et al. (2024) — Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences"
+  - "Hoffmann et al. (2022) — Training Compute-Optimal Large Language Models"
 related:
   - "[[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering (Chip Huyen)]]"
   - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory|Finetuning, Datasets, and GPU Memory]]"
@@ -19,12 +26,15 @@ tags:
   - deduplication
   - course
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # 02 — Dataset engineering and synthesis
 
 > Up: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering index]] · Theme: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering#Theme 4 — Adaptation: finetuning and dataset engineering|Theme 4 — Adaptation: finetuning and dataset engineering]] · Prev: [[AI/01_Courses/AI_Engineering_Huyen/04_Finetuning_And_Datasets/01_Finetuning_Memory_And_PEFT|01 — Finetuning, memory bottlenecks, and PEFT]] · Next: [[AI/01_Courses/AI_Engineering_Huyen/05_Inference_Architecture_And_Feedback/01_Inference_Optimization|01 — Inference optimization]]
+
+> [!abstract] Abstract
+> In the foundation-model era, model architectures are largely fixed and differentiation shifts to data-centric engineering: curating, filtering, mixing, formatting, and verifying the training corpus [1]. Counts of data-workers grew from two on GPT-3 [2] to dozens on GPT-4, while empirical studies show that small, clean, aligned datasets can match or exceed orders-of-magnitude larger noisy sets [1]. Quality is governed by six criteria — relevance, task alignment, consistency, correct formatting, uniqueness, and compliance — and by coverage across real-world input diversity; Llama 3, for example, devoted roughly 42% of pre-training and 36% of SFT tokens to math, reasoning, and code before shifting preference finetuning toward everyday knowledge [1]. Synthetic data scales coverage and privacy-safe examples, best when programmatically verifiable through tests, linters, compilers, back-translation [5], or order-swapped AI judges [7], and mixed with real human data to prevent model collapse. The chapter closes with a processing pipeline: inspect, deduplicate, clean/filter, and format training examples to match inference tokenization exactly.
 
 **In one sentence:** Dataset engineering turns raw, noisy text into clean, diverse, verified, and properly formatted training examples—because even infinite compute cannot rescue a model trained on bad data.
 
@@ -37,17 +47,32 @@ updated: 2026-12-22
 - Chat templates and prompt formatting: [[AI/01_Courses/AI_Engineering_Huyen/03_Prompting_RAG_And_Agents/01_Prompt_Engineering_And_Defense|01 — Prompt engineering and defense]].
 - Deep dive that pairs with this chapter: [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory|Finetuning, Datasets, and GPU Memory]] for the full dataset-curation, synthesis, and formatting playbook.
 
+> [!info] New to dataset engineering?
+> Think of cooking for a huge restaurant. **Quality** is whether the vegetables are fresh — a single rotten tomato can ruin the pot. **Coverage** is whether the menu has enough variety for every kind of guest, from vegan to nut-allergic. **Quantity** is how many pots you cook. A novice cook asks only "how many potatoes do I need?" A seasoned chef inspects every crate, checks that labels match the recipe, removes spoiled items, washes and chops consistently, and keeps a few proven ingredients on hand rather than relying entirely on lab-grown substitutes. Dataset engineering is that kitchen discipline applied to training text.
+
+```mermaid
+flowchart TD
+    Raw["Raw data (immutable copy)"] --> Inspect["1. Inspect samples and distributions"]
+    Inspect --> Dedup["2. Deduplicate (exact / MinHash / ANN)"]
+    Dedup --> Clean["3. Clean, filter, verify"]
+    Clean --> Format["4. Format to exact chat template"]
+    Format --> Mix["Mix real + verified synthetic data"]
+    Mix --> Train["Finetuning / SFT"]
+```
+
+*Figure 1: The four-step dataset processing pipeline (inspect, deduplicate, clean/filter, format) followed by controlled mixing of real and verified synthetic data [1].*
+
 ## 1. Data-centric AI in the foundation model era
 
 Historically, machine learning progress was **model-centric**: teams held a fixed benchmark dataset (like ImageNet) and competed to invent better architectures or training tricks. In the foundation model era, most teams do not train architectures from scratch—they differentiate through **data-centric AI**.
 
 Data-centric AI holds the model architecture relatively fixed and focuses on improving the **dataset**: fixing label errors, adding edge cases, deduplicating, filtering, and designing better data mixes. Competitions like **DataComp** (2023 for CLIP, 2024 for language models), **DataPerf**, and **dcbench** reflect this shift.
 
-The scale of effort has changed dramatically too. GPT-3 (2020) credited just **2 people** with data collection, filtering, deduplication, and overlap analysis. By GPT-4 (2023), **80 people** were credited on data processes—before counting external contractors—and **11 researchers** worked on ChatML formatting alone.
+The scale of effort has changed dramatically too. GPT-3 (2020) credited just **2 people** with data collection, filtering, deduplication, and overlap analysis [2]. By GPT-4 (2023), **80 people** were credited on data processes—before counting external contractors—and **11 researchers** worked on ChatML formatting alone [1].
 
 Different training phases demand different datasets and units of measurement:
 
-- **Pre-training / continued pre-training:** Raw unlabeled sequences, measured in **tokens** (e.g., Llama 2 used 2 trillion tokens; Llama 3 used ~16 trillion).
+- **Pre-training / continued pre-training:** Raw unlabeled sequences, measured in **tokens** (e.g., Llama 2 used 2 trillion tokens; Llama 3 used ~16 trillion) [1].
 - **Supervised finetuning (SFT):** `(instruction, response)` pairs, measured in **examples** (often hundreds to tens of thousands).
 - **Preference finetuning:** `(instruction, winning response, losing response)` triplets, or `((instruction, response), score)` for reward models.
 
@@ -57,8 +82,8 @@ Think of training a model like cooking: **data quality** is the freshness of you
 
 Training data also teaches *specific behaviors*—and removing bad examples helps the model *unlearn* bad habits (like unsolicited rewriting during fact-checking):
 
-- **Chain-of-thought (CoT) reasoning:** To make a model reason step-by-step instead of guessing a final answer, include explicit step-by-step reasoning traces in SFT. *Scaling Instruction-Finetuned Language Models* showed CoT traces can nearly double accuracy on reasoning tasks.
-- **Tool use:** Human workflows (clicking through a browser) are not always optimal for AI agents (calling a search API once). Tool-use data often requires multi-message formats with headers indicating source/destination (e.g., sending one message to a code interpreter and another to the user) and relies heavily on simulated or synthetic traces.
+- **Chain-of-thought (CoT) reasoning:** To make a model reason step-by-step instead of guessing a final answer, include explicit step-by-step reasoning traces in SFT. *Scaling Instruction-Finetuned Language Models* showed CoT traces can nearly double accuracy on reasoning tasks, building on chain-of-thought prompting [3].
+- **Tool use:** Human workflows (clicking through a browser) are not always optimal for AI agents (calling a search API once). Tool-use data often requires multi-message formats with headers indicating source/destination (e.g., sending one message to a code interpreter and another to the user) and relies heavily on simulated or synthetic traces; Toolformer demonstrated self-supervised learning of API calls [4].
 - **Single-turn vs. multi-turn:** Single-turn teaches isolated instruction following; multi-turn teaches clarification, back-and-forth debugging, and error recovery.
 
 ### The six criteria of data quality
@@ -79,6 +104,8 @@ High-quality finetuning data meets six criteria:
 Coverage ensures the model sees the full range of real-world user inputs: short and detailed prompts, typos, multiple languages, open-ended and yes/no outputs, and varying lengths. Zhou et al. (2023) compared three 2,000-example datasets on a 7B model: *high-quality only*, *diverse only*, and *both high-quality and diverse*—the combination consistently won.
 
 Different training phases also need different domain mixes. Look at Llama 3's published mix:
+
+*Table 1: Llama 3 domain mix by training stage, showing how reasoning-heavy data dominates pre-training and SFT while preference tuning shifts toward everyday knowledge [1].*
 
 | Domain | Pre-training | SFT | Preference finetuning |
 | --- | --- | --- | --- |
@@ -124,10 +151,10 @@ Teams synthesize data for five main reasons: increasing **quantity**, increasing
 Modern LLMs unlock far richer synthesis than traditional rule-based templates (like Faker):
 
 - **Simulations & self-play:** Simulating API responses (*StableToolBench*) without live calls, or running two models against each other (e.g., support agent vs. customer).
-- **Paraphrasing & translation:** *MetaMath* rewrote 15,000 MATH and GSM-8K problems into ~400,000 variations. For translation (natural language or code), **back-translation** checks quality: translate $X \to Y \to X'$ and keep $Y$ only if $X'$ faithfully matches $X$.
+- **Paraphrasing & translation:** *MetaMath* rewrote 15,000 MATH and GSM-8K problems into ~400,000 variations. For translation (natural language or code), **back-translation** checks quality: translate $X \to Y \to X'$ and keep $Y$ only if $X'$ faithfully matches $X$ [5].
 - **Instruction synthesis (Self-Instruct / Alpaca):** Start from a small seed set (Alpaca used 175 human-written tasks) and prompt a strong LLM to generate thousands of diverse `(instruction, response)` pairs. *UltraChat* expanded 30 topics $\times$ 30–50 subtopics into multi-turn dialogues.
 - **Reverse instruction:** Instead of asking an LLM to write long answers (which invites hallucinations), take high-quality human documents (books, Wikipedia, docs) and ask the LLM to generate the *prompt* that would elicit that document.
-- **AI preference pairs:** Use an AI judge to pick `(winning, losing)` pairs—but run the judge **twice with swapped response order** and keep the triplet only when both runs agree, eliminating position bias.
+- **AI preference pairs:** Use an AI judge to pick `(winning, losing)` pairs—but run the judge **twice with swapped response order** and keep the triplet only when both runs agree, eliminating position bias [1], consistent with calibration practices for LLM validators [7].
 
 ### Case study: Llama 3's verifiable coding synthesis pipeline
 
@@ -143,6 +170,8 @@ flowchart LR
     D -->|"Pass all checks"| F["Include in SFT dataset"]
 ```
 
+*Figure 2: Automated generate-test-repair pipeline for verifiable synthetic coding data. Only solutions passing parser, linter, and unit-test gates enter the SFT dataset [1]; executable test gating follows the paradigm established by Codex/HumanEval [6].*
+
 Roughly 20% of initially failing solutions self-corrected using execution feedback, turning failed drafts into high-quality training traces.
 
 ### Verification, distillation, and limitations
@@ -157,6 +186,9 @@ Synthetic data is powerful, but it has **four hard limitations**:
 2. **Superficial imitation:** Imitating a strong teacher can teach a weaker student the *style* of confident solutions without actual reasoning ability, increasing hallucinations (*The False Promise of Imitating Proprietary LLMs*, 2023).
 3. **Model collapse:** Recursively training models on their own (or other AIs') unverified outputs causes them to forget rare events and narrow their distributions. Because models favor probable tokens over rare tails, each generation loses diversity—shrinking the tails until quality irreversibly degrades. Research (*Is Model Collapse Inevitable?*, Gerstgrasser et al., 2024) shows that **mixing real data with synthetic data** prevents collapse.
 4. **Obscure data lineage:** If a teacher model memorized copyrighted text or evaluation benchmarks, its synthetic outputs can silently leak copyright risks or **contaminate your benchmarks**.
+
+> [!warning] Technical rigor note: synthetic verification gates are distribution selectors, not truth guarantees
+> Programmatic checks such as unit tests and linters verify only the property they encode; a solution can pass every test while remaining stylistically narrow or exploiting test cases. Use multiple independent checks (tests, back-translation, rubric judges with order swapping, human spot audits) and track synthetic share as an explicit hyperparameter, because compute-optimal scaling laws assume a data distribution that recursive synthesis can silently shift [8].
 
 Training a model indiscriminately on its own raw outputs degrades performance over time. Always gate synthetic data with **programmatic verification** (tests, linters, compilers, back-translation) and keep a healthy anchor of **real human data**.
 
@@ -201,6 +233,19 @@ Notice also that finetuning prompts do not need the bulky instructions and few-s
 
 > [!question]- Think first: You scraped 50,000 product reviews from the web to finetune a summarizer, and noticed your training sequences are suspiciously long with poor summary quality. What are the first two processing steps you check?
 > **Solution:** (1) **Inspect raw examples** and strip extraneous **HTML/Markdown tokens** (which can bloat token counts by 60% and hurt accuracy). (2) **Deduplicate** exact and near-duplicate reviews (e.g., with MinHash or exact hashing) to eliminate repeated boilerplate and prevent train/test contamination.
+
+## Build and experiment task
+
+Build a tiny local **dataset quality & deduplication auditor** in Python on 20–50 sample JSONL `(instruction, response)` records:
+
+1. Include intentional defects: 2 exact duplicates, 1 near-duplicate, 2 rows containing HTML tags (`<div>`, `<br>`), 1 overly short response, and 1 malformed JSON line.
+2. Write `audit_dataset.py` to:
+   - Parse and count malformed rows.
+   - Print length distributions (`min`, `median`, `p95`, `max` character/word counts).
+   - Detect and remove exact duplicates and HTML tags.
+   - Flag examples with identical instructions but conflicting responses.
+   - Export the cleaned records in a consistent chat-template JSONL format without modifying the raw input file.
+3. Verify the raw file is untouched and the output JSONL passes a round-trip format check.
 
 ## Key takeaways
 
@@ -288,17 +333,22 @@ Your finetuned model learned classification from training inputs formatted as `"
 >
 > **Why:** Finetuned models rely tightly on the exact delimiters, whitespace, and chat templates seen during training. Any mismatch pushes the input slightly out of distribution.
 
-## Build and experiment task
+## References
 
-Build a tiny local **dataset quality & deduplication auditor** in Python on 20–50 sample JSONL `(instruction, response)` records:
+[1] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Chapter 8: data-centric AI, quality criteria, coverage and domain mixes, data quantity, acquisition, augmentation, synthesis, model collapse, and the data processing pipeline.
 
-1. Include intentional defects: 2 exact duplicates, 1 near-duplicate, 2 rows containing HTML tags (`<div>`, `<br>`), 1 overly short response, and 1 malformed JSON line.
-2. Write `audit_dataset.py` to:
-   - Parse and count malformed rows.
-   - Print length distributions (`min`, `median`, `p95`, `max` character/word counts).
-   - Detect and remove exact duplicates and HTML tags.
-   - Flag examples with identical instructions but conflicting responses.
-   - Export the cleaned records in a consistent chat-template JSONL format without modifying the raw input file.
-3. Verify the raw file is untouched and the output JSONL passes a round-trip format check.
+[2] Tom B. Brown, Benjamin Mann, Nick Ryder et al. (2020). *Language Models are Few-Shot Learners.* arXiv:2005.14165. https://arxiv.org/abs/2005.14165 — GPT-3: reports the training corpus construction and small data-team effort cited in the text.
+
+[3] Jason Wei, Xuezhi Wang, Dale Schuurmans et al. (2022). *Chain-of-Thought Prompting Elicits Reasoning in Large Language Models.* arXiv:2201.11903. https://arxiv.org/abs/2201.11903 — Shows that explicit step-by-step reasoning traces elicit multi-step reasoning in large language models.
+
+[4] Timo Schick, Jane Dwivedi-Yu, Roberto Dessì et al. (2023). *Toolformer: Language Models Can Teach Themselves to Use Tools.* arXiv:2302.04761. https://arxiv.org/abs/2302.04761 — Demonstrates self-supervised generation of API-call training data for tool use.
+
+[5] Rico Sennrich, Barry Haddow, Alexandra Birch (2015). *Neural Machine Translation of Rare Words with Subword Units.* arXiv:1508.07909. https://arxiv.org/abs/1508.07909 — Introduces BPE subword units and back-translation for data augmentation in neural machine translation.
+
+[6] Mark Chen, Jerry Tworek, Heewoo Jun et al. (2021). *Evaluating Large Language Models Trained on Code.* arXiv:2107.03374. https://arxiv.org/abs/2107.03374 — Codex and HumanEval: establishes executable unit-test evaluation for generated code used in synthesis pipelines.
+
+[7] Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024). *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Studies how to align LLM judges and validators with human preferences, including reducing rater bias.
+
+[8] Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch et al. (2022). *Training Compute-Optimal Large Language Models.* arXiv:2203.15556. https://arxiv.org/abs/2203.15556 — Chinchilla scaling laws showing model size and training tokens should scale jointly for compute-optimal training.
 
 **Next chapter:** Your model is finetuned on clean, verified data. Now let's make it fast and cheap to serve in production: [[AI/01_Courses/AI_Engineering_Huyen/05_Inference_Architecture_And_Feedback/01_Inference_Optimization|01 — Inference optimization]].

@@ -25,10 +25,17 @@ sources:
   - "phases/06-speech-and-audio/14-voice-activity-detection-turn-taking/code/main.py"
   - "phases/06-speech-and-audio/15-streaming-speech-to-speech-moshi-hibiki/code/main.py"
   - "phases/06-speech-and-audio/16-anti-spoofing-audio-watermarking/code/main.py"
+  - "Prince (2023/2026), Understanding Deep Learning, MIT Press"
+  - "LeCun, Bottou, Bengio & Haffner (1998), Gradient-Based Learning Applied to Document Recognition"
+  - "He, Zhang, Ren & Sun (2015), Deep Residual Learning for Image Recognition, arXiv:1512.03385"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion|Generative models, multimodal, and diffusion]]"
   - "[[AI/01_Courses/AI_From_Scratch/00_Study_Plan|00_Study_Plan]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/02_Generalization_And_Modern_Architectures/02_Convolutional_And_Residual_Networks|UDL: convolutional and residual networks]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/02_Generalization_And_Modern_Architectures/03_Transformers_And_Self_Attention|UDL: transformers and self-attention]]"
+  - "[[AI/01_Courses/AI_From_Scratch/02_Neural_Networks_And_Modalities/01_Deep_Learning_Core_And_Autograd|01 — Deep learning core and autograd]]"
+  - "[[AI/02_Atomic_Concepts/01_Foundations/Tokenization_And_Embeddings|Tokenization and embeddings]]"
 tags:
   - ai
   - ai-engineering
@@ -40,17 +47,34 @@ tags:
   - vision-transformers
   - speech-recognition
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
-
 
 # 02 — Computer vision and audio foundations
 
 > Up: [[AI/01_Courses/AI_From_Scratch/INDEX|AI Engineering from Scratch MOC]] · Theme: [[AI/01_Courses/AI_From_Scratch/INDEX#Theme 2 — Deep learning, vision, NLP, and speech|Theme 2 — Deep learning, vision, NLP, and speech]] · Prev: [[AI/01_Courses/AI_From_Scratch/02_Neural_Networks_And_Modalities/01_Deep_Learning_Core_And_Autograd|01 — Deep learning core and autograd]] · Next: [[AI/01_Courses/AI_From_Scratch/02_Neural_Networks_And_Modalities/03_NLP_Tokenization_And_PreTransformer_Models|03 — NLP, tokenization, and pre-transformer models]]
 
+> [!abstract] Abstract
+> Vision and audio are signal-processing problems with the same architectural arc: move raw high-dimensional samples into representations where convolutions, attention, or sequence models can exploit structure [1]. This chapter implements two-dimensional convolution from scratch and via `im2col`, builds LeNet-to-ResNet backbones with residual skip connections, and covers detection, segmentation, and 3D scene representations before moving to Vision Transformers and CLIP contrastive alignment [2][3][4][5]. On the audio side it derives waveforms, sampling and aliasing, the Short-Time Fourier Transform, Mel filterbanks, and log-Mel features, then applies them to CTC speech recognition, Whisper-style encoder-decoder models, TTS, residual vector quantization codecs, streaming voice, and audio anti-spoofing [1]. Every modality ends with its own evaluation granularity, from per-class IoU to word error rate.
+
 **In one sentence:** Vision and audio are two sides of the same signal-processing problem: move raw high-dimensional samples into representations where convolutions, attention, and sequence models can find structure.
 
 **If you remember only one thing:** Inductive bias is the whole design story: convolutions assume local translation-equivariant patterns, spectrograms turn sound into a 2D time-frequency image, and transformers trade that bias for scale and flexibility.
+
+> [!info] New to vision and audio models?
+> Think of a camera and a microphone as two ways of sampling a continuous world. An image is a frozen grid of brightness measurements; a sound is a long ribbon of air-pressure readings. A convolution is a small stencil slid over the grid looking for edges, while a Mel spectrogram is a stack of tuning-fork filters that turns the ribbon into a picture of which pitches are present over time — and once sound is a picture, the same visual machinery can read it.
+
+```mermaid
+flowchart LR
+  IMG["Image: pixel grid (C, H, W)"] --> CONV["Convolution / CNN backbone"]
+  CONV --> DET["Detection, segmentation, 3D"]
+  CONV --> VIT["Patch tokens / ViT / CLIP"]
+  WAV["Audio waveform samples"] --> STFT["Framing + STFT + Mel + log"]
+  STFT --> FEAT["Log-Mel spectrogram"]
+  FEAT --> ASR["CTC ASR, Whisper, TTS, RVQ codecs"]
+```
+
+*Figure 1: The shared representation pipeline for vision and audio: raw samples are mapped into structured grids (feature maps or log-Mel spectrograms) that convolutional, transformer, and sequence models consume [1][2].*
 
 ## Prerequisites
 
@@ -58,22 +82,33 @@ updated: 2026-12-22
 - [[AI/01_Courses/AI_From_Scratch/01_Foundations/02_Math_Foundations_From_Scratch|02 — Math foundations from scratch]] for matrices, norms, Fourier intuition, and numerical stability.
 - Python with NumPy for phase 4 and PyTorch for the deep vision lessons; phase 6 early demos use only the standard library.
 
-
 ## Theory anchors
 
-Deep theory and math live in the canonical atomic concepts; this chapter keeps the repository-specific walkthrough, code paths, and commands.
+Deep theory and math live in the canonical atomic concepts and textbook course; this chapter keeps the repository-specific walkthrough, code paths, and commands.
 
 - [[AI/02_Atomic_Concepts/01_Foundations/Generative_Models_Multimodal_And_Diffusion|Generative models, multimodal, and diffusion]]
+- [[AI/01_Courses/Understanding_Deep_Learning/02_Generalization_And_Modern_Architectures/02_Convolutional_And_Residual_Networks|UDL: convolutional and residual networks]]
+- [[AI/01_Courses/Understanding_Deep_Learning/02_Generalization_And_Modern_Architectures/03_Transformers_And_Self_Attention|UDL: transformers and self-attention]]
 
 ## 1. Images, convolutions, and CNN backbones
 
-An image is a grid of numbers, usually shaped `(channels, height, width)` or `(height, width, channels)`. A convolution slides a small learnable kernel across the spatial grid, multiplying and summing a local patch at every position. Unlike a fully connected layer that mixes every pixel with every other pixel, a convolution reuses the same kernel everywhere, so it learns local patterns with far fewer parameters and preserves spatial layout.
+An image is a grid of numbers, usually shaped `(channels, height, width)` or `(height, width, channels)`. A convolution slides a small learnable kernel across the spatial grid, multiplying and summing a local patch at every position. Unlike a fully connected layer that mixes every pixel with every other pixel, a convolution reuses the same kernel everywhere, so it learns local patterns with far fewer parameters and preserves spatial layout [2].
 
-The forward size formula is `H_out = (H_in + 2*padding - kernel) // stride + 1`. Padding preserves border size, stride downsamples, and kernel size controls the local receptive field. Stacking convolutions grows the receptive field without needing a huge kernel.
+The forward size formula is:
+
+$$H_{\text{out}} = \left\lfloor \frac{H_{\text{in}} + 2p - k}{s} \right\rfloor + 1 \tag{1}$$
+
+- $H_{\text{in}}$ — input height (width uses the same formula with $W_{\text{in}}$);
+- $p$ — padding added to each border;
+- $k$ — kernel size;
+- $s$ — stride;
+- $H_{\text{out}}$ — output feature-map height.
+
+Padding preserves border size, stride downsamples, and kernel size controls the local receptive field. Stacking convolutions grows the receptive field without needing a huge kernel.
 
 `phases/04-computer-vision/02-convolutions-from-scratch/code/main.py` implements the mechanics directly: `pad2d`, `output_size(h_in, k, p, s)`, `conv2d_naive`, `im2col`, `conv2d_im2col`, `receptive_field(layers)`, and `apply_kernel`. The naive version loops over output channels, rows, and columns and sums `patch * w[oc]`. The `im2col` version flattens every receptive patch into a matrix column so the convolution becomes a single matrix multiply `w_flat @ cols`, which is how real libraries map convolution onto BLAS. `test_against_naive` checks that both paths agree within floating-point tolerance, and `KERNELS` includes identity, blur, sharpen, Sobel X, and Sobel Y.
 
-The backbone lessons build the same pattern on top of PyTorch modules. `phases/04-computer-vision/03-cnns-lenet-to-resnet/code/main.py` defines `LeNet5`, `VGGBlock`, `MiniVGG`, `BasicBlock`, and `TinyResNet`, with a `summary` helper and `per_group_params`. `BasicBlock` is the residual idea: the block computes a residual and adds the input back through a skip connection, so gradients have a short path through deep stacks. Older plain stacks such as `MiniVGG` must learn the identity mapping from scratch, which gets harder as depth grows.
+The backbone lessons build the same pattern on top of PyTorch modules. `phases/04-computer-vision/03-cnns-lenet-to-resnet/code/main.py` defines `LeNet5`, `VGGBlock`, `MiniVGG`, `BasicBlock`, and `TinyResNet`, with a `summary` helper and `per_group_params`. `BasicBlock` is the residual idea [3]: the block computes a residual and adds the input back through a skip connection, so gradients have a short path through deep stacks. Older plain stacks such as `MiniVGG` must learn the identity mapping from scratch, which gets harder as depth grows.
 
 ### Convolution data flow from scratch
 
@@ -86,6 +121,8 @@ flowchart LR
     MATMUL --> OUT["Output feature map (C_out, H_out, W_out)"]
     OUT --> RF["receptive_field grows with depth"]
 ```
+
+*Figure 2: The from-scratch convolution pipeline in `02-convolutions-from-scratch/code/main.py`: padding, kernel sliding, `im2col` rearrangement, BLAS-friendly matrix multiplication, and receptive-field growth with depth [2].*
 
 **Bad:** use a fully connected layer on a 224x224 RGB image first and treat every pixel position as independent; the parameter count explodes and translation invariance is lost.
 
@@ -114,18 +151,20 @@ Video and 3D extend the same ideas. `phases/04-computer-vision/28-world-models-v
 | Instance segmentation | Mask per object | `phases/04-computer-vision/08-instance-segmentation-mask-rcnn/code/main.py` | Mask loss plus box and class loss |
 | 3D scene | Gaussians or depth | `phases/04-computer-vision/22-3d-gaussian-splatting/code/main.py` | Rasterization reconstruction error |
 
+*Table 1: Comparative map of vision tasks, their output granularity, representative Phase 04 files, and the key loss or metric used to evaluate each.*
+
 **Bad:** compare raw box coordinates from `decode` without clamping the exponential width and height terms; a wild prediction sends `exp()` to infinity.
 
 **Good:** clamp the encoded terms before `exp()`, apply `nms`, and report per-class metrics alongside aggregate metrics.
 
-> [!warning] Production trap
-> A detector that looks good on average mAP can still fail badly on small or rare objects because the grid-cell assignment and objectness balance favor large, frequent objects. Always inspect per-class and per-scale results, not only a single summary number.
+> [!warning] Technical rigor note — aggregate mAP hides rare-object failures
+> A detector that looks good on average mAP can still fail badly on small or rare objects because the grid-cell assignment and objectness balance favor large, frequent objects. Always inspect per-class and per-scale results, not only a single summary number. The same caution applies to segmentation, where mean IoU can mask a collapsed minority class, and to 3D rasterization, where depth sorting and view-dependent color need separate checks.
 
 ## 3. Vision transformers, CLIP, OCR, and open-vocabulary segmentation
 
-A Vision Transformer turns an image into a sequence of patch tokens. `phases/04-computer-vision/14-vision-transformers/code/main.py` defines `PatchEmbedding(in_channels=3, patch_size=16, dim=192, image_size=64)`, `Block(dim, num_heads, mlp_ratio=4, dropout=0.0)`, and `ViT(...)`. `PatchEmbedding` uses a convolution with `kernel_size=patch_size` and `stride=patch_size` to split the image into non-overlapping patches, then flattens and transposes them into tokens. `ViT.forward` prepends a learnable `cls_token`, adds the learned `pos_embed`, runs the transformer blocks, and classifies from the normalized class token. The trade-off is explicit: ViT discards the strong local prior of convolution and needs more data or pretraining to compete, but at scale it captures long-range dependencies cleanly.
+A Vision Transformer turns an image into a sequence of patch tokens [4]. `phases/04-computer-vision/14-vision-transformers/code/main.py` defines `PatchEmbedding(in_channels=3, patch_size=16, dim=192, image_size=64)`, `Block(dim, num_heads, mlp_ratio=4, dropout=0.0)`, and `ViT(...)`. `PatchEmbedding` uses a convolution with `kernel_size=patch_size` and `stride=patch_size` to split the image into non-overlapping patches, then flattens and transposes them into tokens. `ViT.forward` prepends a learnable `cls_token`, adds the learned `pos_embed`, runs the transformer blocks, and classifies from the normalized class token. The trade-off is explicit: ViT discards the strong local prior of convolution and needs more data or pretraining to compete, but at scale it captures long-range dependencies cleanly.
 
-Contrastive language-image pretraining aligns two towers in a shared embedding space. `phases/04-computer-vision/18-open-vocab-clip/code/main.py` defines `TwoTower`, `clip_loss`, and `zero_shot_classify`. `TwoTower` projects image features and text features into a shared space and L2-normalizes them, with a learnable `logit_scale`. `clip_loss(i, t, logit_scale)` computes scaled similarity `logit_scale * i @ t.T` and applies symmetric cross-entropy with the diagonal as the positive pair, so matching image-text pairs are pulled together and all off-diagonal pairs are pushed apart. `zero_shot_classify` encodes class-name text and selects the most similar class embedding; no classifier head needs retraining for new labels.
+Contrastive language-image pretraining aligns two towers in a shared embedding space [5]. `phases/04-computer-vision/18-open-vocab-clip/code/main.py` defines `TwoTower`, `clip_loss`, and `zero_shot_classify`. `TwoTower` projects image features and text features into a shared space and L2-normalizes them, with a learnable `logit_scale`. `clip_loss(i, t, logit_scale)` computes scaled similarity `logit_scale * i @ t.T` and applies symmetric cross-entropy with the diagonal as the positive pair, so matching image-text pairs are pulled together and all off-diagonal pairs are pushed apart. `zero_shot_classify` encodes class-name text and selects the most similar class embedding; no classifier head needs retraining for new labels.
 
 OCR combines convolutional feature extraction with sequence decoding. `phases/04-computer-vision/19-ocr-document-understanding/code/main.py` defines `ctc_loss`, `greedy_ctc_decode`, and `TinyCRNN`. `TinyCRNN` runs a CNN stack, collapses the height dimension, feeds a bidirectional LSTM, and outputs per-timestep log probabilities. `greedy_ctc_decode` takes the argmax per timestep, collapses repeated symbols, and removes the blank token, so a single character repeated across consecutive frames is not duplicated in the output.
 
@@ -161,6 +200,8 @@ flowchart LR
     FEAT --> MODEL["Audio classifier or speech model"]
 ```
 
+*Figure 3: The waveform-to-feature pipeline in `02-spectrograms-mel-features/code/main.py`, where each live signal segment is framed, windowed, transformed to the frequency domain, warped by Mel filters, and log-compressed [1].*
+
 **Bad:** downsample by simple decimation to save compute; high-frequency content folds into low-frequency bins and corrupts the signal.
 
 **Good:** apply an anti-aliasing low-pass filter before downsampling, then compute a framed STFT and a Mel filterbank.
@@ -194,6 +235,8 @@ Audio anti-spoofing and watermarking guard against synthetic or cloned speech. `
 | RVQ codec | Waveform or feature vector | Discrete codebook indices | `phases/06-speech-and-audio/13-neural-audio-codecs/code/main.py` |
 | VAD and turn detection | 20 ms chunks | Speech start and end events | `phases/06-speech-and-audio/14-voice-activity-detection-turn-taking/code/main.py` |
 | Anti-spoofing and watermarking | Audio and payload bits | Score and recovered bits | `phases/06-speech-and-audio/16-anti-spoofing-audio-watermarking/code/main.py` |
+
+*Table 2: Comparative summary of the speech and audio system components implemented in Phase 06, with each component's input, output, and source lesson.*
 
 **Bad:** feed a 10-minute recording into a Whisper-style encoder as one pass without chunking; positional context overflows and memory grows with input length.
 
@@ -250,6 +293,21 @@ To modify an experiment safely, change a single coefficient or constant and pred
 | How sound becomes features | `phases/06-speech-and-audio/02-spectrograms-mel-features/code/main.py` | `stft_magnitude`, `mel_filterbank`, `log_transform` |
 | How ASR alignment works | `phases/06-speech-and-audio/04-speech-recognition-asr/code/main.py` | `ctc_greedy`, `ctc_beam`, `wer` |
 | How discrete audio tokens work | `phases/06-speech-and-audio/13-neural-audio-codecs/code/main.py` | `rvq_encode`, `rvq_decode` |
+
+*Table 3: Guided reading map for the Phase 04 and Phase 06 lessons, pairing each concept with the file and symbols that implement it.*
+
+## Build and experiment task
+
+Goal: measure how a convolution and a Mel filterbank each reshape information, using the repo's own functions.
+
+1. Run `python3 phases/04-computer-vision/02-convolutions-from-scratch/code/main.py` and record the `conv equivalence` error and the `output_size` cheatsheet.
+2. In a temporary script, import or copy `conv2d_naive`, `pad2d`, `output_size`, and `KERNELS` from `phases/04-computer-vision/02-convolutions-from-scratch/code/main.py`. Apply `sobel_x` and `sobel_y` to `synthetic_step_image` and check that one responds on vertical edges and the other on horizontal edges.
+3. Change `padding` from 1 to 0 and `stride` from 1 to 2. Verify the output shape matches `output_size` and inspect how the edge response changes.
+4. Run `python3 phases/06-speech-and-audio/02-spectrograms-mel-features/code/main.py` and record the Mel spectrogram shape and pitch results.
+5. In a temporary script, change `n_mels` from the default to 16 and then to 64 using `mel_filterbank`. Compare the number of output bins and how energy is grouped, and explain which setting preserves low-frequency detail.
+6. Finally, run `python3 phases/06-speech-and-audio/04-speech-recognition-asr/code/main.py` and compare `ctc_greedy` and `ctc_beam` outputs on the corrupted inputs; note where beam search recovers a character that greedy decoding loses.
+
+**Verification criteria:** convolution shapes match the size formula for every padding and stride combination you try, Sobel X and Y respond to orthogonal edges, Mel bin counts match `n_mels`, and you can explain at least one case where beam CTC disagrees with greedy CTC.
 
 ## Key takeaways
 
@@ -338,17 +396,22 @@ In `phases/06-speech-and-audio/01-audio-fundamentals/code/main.py`, why does `do
 >
 > **Why:** The sampling theorem requires the signal bandwidth to stay below half the sample rate; filtering enforces that condition.
 
-## Build and experiment task
+## References
 
-Goal: measure how a convolution and a Mel filterbank each reshape information, using the repo's own functions.
+[1] Prince, S. J. D. (2023/2026). *Understanding Deep Learning.* MIT Press, ISBN 978-0-262-04864-4. — Textbook companion for convolution, residual networks, vision transformers, and the representation learning behind the vision lessons.
 
-1. Run `python3 phases/04-computer-vision/02-convolutions-from-scratch/code/main.py` and record the `conv equivalence` error and the `output_size` cheatsheet.
-2. In a temporary script, import or copy `conv2d_naive`, `pad2d`, `output_size`, and `KERNELS` from `phases/04-computer-vision/02-convolutions-from-scratch/code/main.py`. Apply `sobel_x` and `sobel_y` to `synthetic_step_image` and check that one responds on vertical edges and the other on horizontal edges.
-3. Change `padding` from 1 to 0 and `stride` from 1 to 2. Verify the output shape matches `output_size` and inspect how the edge response changes.
-4. Run `python3 phases/06-speech-and-audio/02-spectrograms-mel-features/code/main.py` and record the Mel spectrogram shape and pitch results.
-5. In a temporary script, change `n_mels` from the default to 16 and then to 64 using `mel_filterbank`. Compare the number of output bins and how energy is grouped, and explain which setting preserves low-frequency detail.
-6. Finally, run `python3 phases/06-speech-and-audio/04-speech-recognition-asr/code/main.py` and compare `ctc_greedy` and `ctc_beam` outputs on the corrupted inputs; note where beam search recovers a character that greedy decoding loses.
+[2] LeCun, Y., Bottou, L., Bengio, Y., & Haffner, P. (1998). *Gradient-Based Learning Applied to Document Recognition.* Proceedings of the IEEE, 86(11), 2278–2324. — Foundational CNN paper behind LeNet and the local weight-sharing argument in `03-cnns-lenet-to-resnet`.
 
-**Verification criteria:** convolution shapes match the size formula for every padding and stride combination you try, Sobel X and Y respond to orthogonal edges, Mel bin counts match `n_mels`, and you can explain at least one case where beam CTC disagrees with greedy CTC.
+[3] He, K., Zhang, X., Ren, S., & Sun, J. (2015). *Deep Residual Learning for Image Recognition.* arXiv:1512.03385. https://arxiv.org/abs/1512.03385 — Introduces residual skip connections implemented in `BasicBlock` and `TinyResNet`.
 
-**Next chapter:** [[AI/01_Courses/AI_From_Scratch/02_Neural_Networks_And_Modalities/03_NLP_Tokenization_And_PreTransformer_Models|03 — NLP, tokenization, and pre-transformer models]]
+[4] Dosovitskiy, A., Beyer, L., Kolesnikov, A., et al. (2020). *An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale.* arXiv:2010.11929. https://arxiv.org/abs/2010.11929 — Introduces the Vision Transformer patch-token architecture built in `14-vision-transformers`.
+
+[5] Radford, A., Kim, J. W., Hallacy, C., et al. (2021). *Learning Transferable Visual Models From Natural Language Supervision.* arXiv:2103.00020. https://arxiv.org/abs/2103.00020 — Introduces CLIP contrastive image-text pretraining and zero-shot classification implemented in `18-open-vocab-clip`.
+
+[6] Krizhevsky, A., Sutskever, I., & Hinton, G. E. (2012). *ImageNet Classification with Deep Convolutional Neural Networks.* NeurIPS 2012. — Landmark demonstration that deep convolutional networks scale with data and compute, motivating the backbone progression.
+
+[7] Shannon, C. E. (1948). *A Mathematical Theory of Communication.* Bell System Technical Journal, 27(3), 379–423. DOI: 10.1002/j.1538-7305.1948.tb01338.x. — Information-theoretic foundation for sampling, coding, and the compression view of neural audio codecs.
+
+---
+
+**Next chapter:** [[AI/01_Courses/AI_From_Scratch/02_Neural_Networks_And_Modalities/03_NLP_Tokenization_And_PreTransformer_Models|03 — NLP, tokenization, and pre-transformer models]] turns the same representational lens to text, tokens, embeddings, and retrieval.

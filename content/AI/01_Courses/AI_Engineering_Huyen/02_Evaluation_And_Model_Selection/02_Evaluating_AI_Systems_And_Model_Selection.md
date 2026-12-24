@@ -5,6 +5,10 @@ level: intermediate
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 4"
+  - "Jimenez et al. (2023), SWE-bench: Can Language Models Resolve Real-World GitHub Issues?, arXiv:2310.06770"
+  - "Es et al. (2023), Ragas: Automated Evaluation of Retrieval Augmented Generation, arXiv:2309.15217"
+  - "Shankar et al. (2024), Who Validates the Validators?, arXiv:2404.12272"
+  - "Zheng et al. (2023), Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena, arXiv:2306.05685"
 related:
   - "[[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering (Chip Huyen)]]"
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes|Agent Benchmarks and Archetypes]]"
@@ -19,22 +23,41 @@ tags:
   - benchmarks
   - course
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # 02 — Evaluating AI systems and model selection
 
 > Up: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering index]] · Theme: [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering#Theme 2 — Evaluation methodology and model selection|Theme 2 — Evaluation methodology and model selection]] · Prev: [[AI/01_Courses/AI_Engineering_Huyen/02_Evaluation_And_Model_Selection/01_Evaluation_Methodology_And_Judges|01 — Evaluation methodology and AI judges]] · Next: [[AI/01_Courses/AI_Engineering_Huyen/03_Prompting_RAG_And_Agents/01_Prompt_Engineering_And_Defense|01 — Prompt engineering and defense]]
 
+> [!abstract] Abstract
+> Selecting a foundation model and trusting its evaluation requires turning application requirements into measurable criteria before writing prompts or retrieval code [1]. This chapter defines four evaluation buckets—domain-specific capability, generation quality, instruction-following, and cost/latency—and maps each to concrete methods including MCQ benchmarks, functional correctness, factuality verifiers such as SelfCheckGPT, SAFE, and NLI entailment, and programmatic instruction checks like IFEval. It then compares commercial model APIs against self-hosted open-weight models across seven axes (privacy, data lineage, performance, functionality, cost, control, and edge deployment) and exposes the pitfalls of public benchmark suites: inter-benchmark correlation, aggregation distortion, and training-set contamination. Finally, it prescribes a three-step custom evaluation pipeline—component and end-to-end evaluation, a versioned rubric, and sliced plus bootstrapped statistical analysis—grounded in benchmark design such as SWE-bench [2] and RAG evaluation frameworks such as Ragas [3], with validation of evaluators against human labels [4][5].
+
 **In one sentence:** Selecting the right foundation model and building a trustworthy evaluation pipeline requires defining clear application criteria first, navigating contaminated public benchmarks with skepticism, weighing API vs. self-hosting trade-offs across seven axes, and validating the pipeline itself with slicing and bootstrapping.
 
 **If you remember only one thing:** Public benchmarks only filter out obviously bad models—you need your own sliced, bootstrapped evaluation pipeline to pick the *best* model for your actual application.
+
+> [!info] New to evaluating AI systems?
+> Imagine hiring a translator for a hospital. A language test score tells you whether the candidate speaks the language at all—it is a coarse filter. It does not tell you whether they handle medical terminology, follow a required report format, finish before a patient conference starts, or fit the hospital's budget. Building an AI evaluation pipeline is the same: first state the job requirements, then screen candidates cheaply, then test the shortlist on your own realistic cases.
 
 ## Prerequisites
 
 - [[AI/01_Courses/AI_Engineering_Huyen/02_Evaluation_And_Model_Selection/01_Evaluation_Methodology_And_Judges|01 — Evaluation methodology and AI judges]] — perplexity, `pass@k`, lexical/semantic similarity, AI as a judge, and comparative evaluation.
 - Agent-specific evaluation patterns (trajectories, tool-call grading, sandboxes) are expanded in [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Benchmarks_And_Archetypes|Agent Benchmarks and Archetypes]].
 - Deep dives that pair with this chapter: [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Optimization_Cascades_And_Routing|Agent Optimization, Cascades, and Routing]] for model selection, routing, and cost-quality cascades, and [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Eval_Harnesses_CI_CD_And_Swiss_Cheese|Eval Harnesses, CI/CD, and Swiss Cheese]] for turning the pipeline into automated regression gates.
+
+```mermaid
+flowchart TB
+    R["Define application requirements<br/>domain, generation, instruction, cost/latency"] --> H["Filter hard constraints<br/>privacy, edge, latency SLA, budget"]
+    H --> M["Choose hosting mode<br/>API vs. hosted open-weight vs. self-hosted"]
+    M --> B["Screen smoke candidates with public benchmarks<br/>check correlation and contamination"]
+    B --> S["Shortlist 2–4 models"]
+    S --> P["Run custom evaluation pipeline<br/>slice data, bootstrap confidence, audit rubric"]
+    P --> D["Select model and monitor regressions<br/>version dataset, rubric, judge, prompt, config"]
+    D -->|"new model or provider update"| P
+```
+
+*Figure 1: The evaluation-driven model selection loop. Requirements and hard constraints come first, public benchmarks serve only as a coarse filter, and the custom sliced evaluation pipeline remains the decision gate and regression monitor [1].*
 
 ## 1. Evaluation-driven development and core criteria
 
@@ -49,11 +72,13 @@ Which is worse: an AI application that has never been deployed, or one running i
 | **Instruction-following** | Does the output obey format and content rules? | Output is JSON with exactly 5 bullets under 200 words | Programmatic checks (IFEval), decomposed yes/no rubrics (INFOBench), persona/roleplay judges |
 | **Cost and latency** | Is it fast and affordable enough to serve? | Total response under 3s and cost under $0.005/contract | Token pricing, TTFT, TPOT/TBT, GPU memory footprint, Pareto frontier filtering |
 
+*Table 1: Four evaluation criteria buckets with concrete examples and standard measurement methods [1].*
+
 ### Domain-specific capability
 
 Non-coding domain skills are commonly tested with **multiple-choice questions (MCQs)**—in 2024, **75%** of tasks in EleutherAI's `lm-evaluation-harness` were MCQs (including MMLU, AGIEval, and ARC-C). MCQs are easy to grade against a random baseline (e.g., `25%` for 4 choices), but they test *recognition* rather than *generation* and can fluctuate sharply from tiny prompt formatting changes (like adding an extra space or the phrase `"Choices:"`).
 
-For coding and SQL, functional correctness matters most, but **efficiency** and **readability** matter too. **BIRD-SQL** scores both execution accuracy and runtime efficiency relative to a ground-truth SQL query.
+For coding and SQL, functional correctness matters most, but **efficiency** and **readability** matter too. **BIRD-SQL** scores both execution accuracy and runtime efficiency relative to a ground-truth SQL query. Realistic repository-level coding benchmarks such as SWE-bench evaluate whether a model can resolve actual GitHub issues through executable tests [2].
 
 ### Generation capability: factual consistency and safety
 
@@ -116,6 +141,8 @@ First, clarify terminology and licensing: most "open-source" models are actually
 | **Control & transparency** | Subject to rate limits, unannounced model updates, over-censoring refusals, and vendor shutdown risk | Freeze exact model versions forever; customize safety filters and avoid vendor lock-in |
 | **On-device / edge** | Requires internet connectivity | Can run locally on-device or offline |
 
+*Table 2: Seven-axis comparison of model APIs versus self-hosted open-weight models [1].*
+
 **Bad:** Self-hosting a 70B model on day one because "API tokens feel expensive," before measuring whether your traffic volume even justifies a dedicated GPU cluster and serving engineer.
 
 **Good:** Prototyping fast behind an OpenAI-compatible API abstraction layer to validate product value and collect evaluation data, then re-evaluating self-hosting once volume, privacy mandates, or custom finetuning requirements justify the engineering cost.
@@ -129,6 +156,8 @@ flowchart TD
     E --> F["Run Custom Evaluation Pipeline (Sliced & Bootstrapped)"]
     F --> G["Select Model & Track Regressions"]
 ```
+
+*Figure 2: Model selection workflow from requirements to a shortlist and custom evaluation. Public benchmarks are a screening filter, not the final decision [1].*
 
 ## 3. Navigating public benchmarks and data contamination
 
@@ -154,12 +183,25 @@ Two common detection methods exist:
 
 In GPT-3's analysis, OpenAI found 13 benchmarks with at least 40% overlap with training data. Public benchmarks increasingly keep **private hold-out splits** to detect cheating and preserve signal.
 
+| Detection method | Mechanism | Requires training data? | Cost | Reliability |
+| --- | --- | --- | --- | --- |
+| N-gram overlap | Flag examples sharing long token sequences (e.g., 13 tokens) with training corpus | Yes | High | High when corpus is available |
+| Perplexity check | Look for suspiciously low PPL on benchmark examples | No | Low | Medium; false positives on formulaic text |
+| Private hold-out split | Keep evaluation examples unreleased or rotated | Partial coordination | Moderate | Strongest long-term defense against memorization |
+
+*Table 3: Data contamination detection methods and trade-offs [1].*
+
+> [!warning] Technical rigor note: benchmark numbers are not transferable capabilities
+> Two biases compound in public leaderboards: **contamination** inflates scores through memorization, and **benchmark correlation** double-counts one capability (ARC-C, MMLU, and WinoGrande at 0.87–0.90 Pearson) while leaving truthfulness, instruction-following, and domain grounding under-measured. Perplexity-based contamination checks are cheap but not definitive, and even de-contaminated benchmarks can disagree with your production prompt format. Always re-measure the shortlist on your own sliced hold-out set before committing to a model or a price increase.
+
+Translate the benchmark-correlation warning into a concrete evaluation-budget decision.
+
 > [!question]- Think first: Two benchmarks on your internal leaderboard have a Pearson correlation of 0.94 across your 10 candidate models, and running both doubles your evaluation bill. What should you do?
 > **Solution:** Drop one (or down-weight both) so you do not double-count the same underlying capability and waste budget. Replace the redundant benchmark with an uncorrelated one targeting a separate failure mode—like truthfulness, instruction-following, or latency.
 
 ## 4. Designing your evaluation pipeline
 
-Once you have shortlisted candidates, build a **repeatable custom evaluation pipeline** using three core steps—then continuously evaluate and iterate on the pipeline itself.
+Once you have shortlisted candidates, build a **repeatable custom evaluation pipeline** using three core steps—then continuously evaluate and iterate on the pipeline itself. Automated RAG metrics such as those proposed by Ragas illustrate how component-level faithfulness, answer relevance, and context relevance can be combined into a single report [3].
 
 ### Step 1: Evaluate all components in the system
 
@@ -180,11 +222,17 @@ Mix and match methods to balance cost and signal: for example, run a cheap speci
 | **Model A** | **93%** (81/87) | **73%** (192/263) | 78% (273/350) |
 | **Model B** | 87% (234/270) | 69% (55/80) | **83%** (289/350) |
 
+*Table 4: Simpson's paradox in evaluation slices. Model A wins in both subgroups (93% vs. 87% and 73% vs. 69%) yet loses overall (78% vs. 83%) because Model B's samples skew toward the easier Group 1 [1].*
+
 Model B looks better overall (`83%` vs. `78%`) only because most of its samples fell into the easier Group 1!
 
 To check whether your evaluation set is **large enough**, use **bootstrapping**: draw $M$ samples *with replacement* from your $M$-example eval set repeatedly, re-score the model each time, and inspect the spread. Wildly varying bootstrap scores mean your dataset is too small.
 
 For comparing two models or prompts at **95% confidence**, OpenAI's rough rule of thumb is that **each 3× smaller score difference requires 10× more examples**:
+
+$$n \approx 10 \left(\frac{0.30}{\Delta}\right)^2,$$
+
+where $n$ is the approximate number of evaluation examples needed for 95% confidence and $\Delta$ is the score difference to detect (as a proportion). For example, $\Delta = 0.10$ gives $n \approx 90$ (~100), and $\Delta = 0.01$ gives $n \approx 9{,}000$ (~10,000).
 
 | Score difference to detect | Approximate sample size needed (95% confidence) |
 | --- | --- |
@@ -193,14 +241,16 @@ For comparing two models or prompts at **95% confidence**, OpenAI's rough rule o
 | `3%` | `~1,000` examples |
 | `1%` | `~10,000` examples |
 
+*Table 5: Sample-size scaling for detecting score differences at 95% confidence [1].*
+
 As a reference point, the median benchmark in `lm-evaluation-harness` has **1,000** examples (mean `2,159`), and the Inverse Scaling prize recommends at least **300** examples (preferring `1,000+`).
 
 ### Evaluate and iterate on the pipeline itself
 
 Continuously audit your pipeline with four questions:
 
-1. **Right signals?** Do higher eval scores correlate with better user and business outcomes?
-2. **Reliable?** Do repeated runs agree (e.g., judge `temperature: 0`), and is bootstrap variance low?
+1. **Right signals?** Do higher eval scores correlate with better user and business outcomes? Explicitly validate judge criteria against human labels rather than assuming the judge prompt is right [4].
+2. **Reliable?** Do repeated runs agree (e.g., judge `temperature: 0` [5]), and is bootstrap variance low?
 3. **Uncorrelated metrics?** Are you double-counting redundant benchmarks?
 4. **Acceptable cost and latency?** Is eval overhead sustainable for both offline CI and online sampling?
 
@@ -208,6 +258,15 @@ Track every experiment variable—dataset version, rubric text, judge model, pro
 
 > [!question]- Think first: Your new prompt scores 3% higher than the old prompt on a 100-example evaluation set. Should you ship it immediately?
 > **Solution:** No—100 examples gives roughly 95% confidence only for detecting a **~10%** difference. A 3% gap on 100 samples is well inside sampling noise; expand your test set toward **~1,000 examples** (or run bootstrapping) before trusting that the gain is real.
+
+## Build and experiment task
+
+Design a mini **evaluation specification** (markdown doc or JSON config) for one AI application you plan to build:
+
+1. Write 1 concrete criterion per bucket (domain-specific, generation/factual consistency, instruction-following, cost/latency hard constraint).
+2. Define 3 data slices (e.g., `normal`, `niche/long`, `out-of-scope`).
+3. Draft a **10-line YAML or JSON rubric** versioning your evaluator (`rubric_version`, `judge_model`, `temperature: 0`, `scoring_scale`, `pass_threshold`).
+4. **Verification:** Confirm every subjective criterion pairs with a concrete yes/no or `1–5` rubric plus at least one failure example, and note the approximate sample size required for your target effect size.
 
 ## Key takeaways
 
@@ -295,13 +354,16 @@ Give two reasons why a high-ranking model on a public leaderboard might perform 
 >
 > **Why:** Leaderboards act as coarse filters for shortlisting candidates; only your custom sliced evaluation suite predicts production performance.
 
-## Build and experiment task
+## References
 
-Design a mini **evaluation specification** (markdown doc or JSON config) for one AI application you plan to build:
+[1] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models*. O'Reilly Media. ISBN 978-1-098-16630-4. https://www.oreilly.com/library/view/ai-engineering/9781098166298/ — primary textbook; Chapter 4 defines evaluation-driven development, the seven-axis build-vs-buy matrix, benchmark traps, and the three-step evaluation pipeline.
 
-1. Write 1 concrete criterion per bucket (domain-specific, generation/factual consistency, instruction-following, cost/latency hard constraint).
-2. Define 3 data slices (e.g., `normal`, `niche/long`, `out-of-scope`).
-3. Draft a **10-line YAML or JSON rubric** versioning your evaluator (`rubric_version`, `judge_model`, `temperature: 0`, `scoring_scale`, `pass_threshold`).
-4. **Verification:** Confirm every subjective criterion pairs with a concrete yes/no or `1–5` rubric plus at least one failure example, and note the approximate sample size required for your target effect size.
+[2] Carlos E. Jimenez, John Yang, Alexander Wettig et al. (2023). *SWE-bench: Can Language Models Resolve Real-World GitHub Issues?*. arXiv:2310.06770. https://arxiv.org/abs/2310.06770 — introduces repository-level executable coding evaluation from real GitHub issues.
+
+[3] Shahul Es, Jithin James, Luis Espinosa-Anke et al. (2023). *Ragas: Automated Evaluation of Retrieval Augmented Generation*. arXiv:2309.15217. https://arxiv.org/abs/2309.15217 — proposes reference-free component metrics (faithfulness, answer relevance, context relevance) for RAG pipelines.
+
+[4] Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024). *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences*. arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — shows how to validate and iteratively align LLM judge criteria with human preferences.
+
+[5] Lianmin Zheng, Wei-Lin Chiang, Ying Sheng et al. (2023). *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena*. arXiv:2306.05685. https://arxiv.org/abs/2306.05685 — documents judge biases and agreement properties that motivate fixed judge configurations and temperature-zero evaluation.
 
 **Next chapter:** [[AI/01_Courses/AI_Engineering_Huyen/03_Prompting_RAG_And_Agents/01_Prompt_Engineering_And_Defense|01 — Prompt engineering and defense]] — applying your new evaluation pipeline to systematically craft, test, and defend prompts in production.

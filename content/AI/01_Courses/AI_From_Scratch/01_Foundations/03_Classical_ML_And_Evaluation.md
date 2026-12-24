@@ -14,10 +14,17 @@ sources:
   - "phases/02-ml-fundamentals/11-ensemble-methods/code/ensembles.py"
   - "phases/02-ml-fundamentals/20-model-monitoring-and-drift/code/main.py"
   - "phases/02-ml-fundamentals/21-feature-stores-and-training-serving-skew/code/main.py"
+  - "Deisenroth, Faisal & Ong (2020), Mathematics for Machine Learning, Cambridge University Press"
+  - "Cortes & Vapnik (1995), Support-Vector Networks"
+  - "Belkin, Hsu, Ma & Srebro (2018), Reconciling modern machine learning practice and the bias-variance trade-off, arXiv:1812.11118"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation|Classical ML and evaluation]]"
   - "[[AI/01_Courses/AI_From_Scratch/00_Study_Plan|00_Study_Plan]]"
+  - "[[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/01_Models_Data_And_Linear_Regression|Math for ML: models, data, and linear regression]]"
+  - "[[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/02_PCA_GMMs_EM_And_Support_Vector_Machines|Math for ML: PCA, GMMs, EM, and SVMs]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/02_Generalization_And_Modern_Architectures/01_Performance_Double_Descent_And_Regularization|UDL: performance, double descent, and regularization]]"
+  - "[[AI/01_Courses/AI_Engineering_Huyen/02_Evaluation_And_Model_Selection/01_Evaluation_Methodology_And_Judges|AI Engineering: evaluation methodology]]"
 tags:
   - ai
   - ai-engineering
@@ -28,17 +35,35 @@ tags:
   - evaluation
   - mlops
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
-
 
 # 03 — Classical ML and evaluation
 
 > Up: [[AI/01_Courses/AI_From_Scratch/INDEX|AI Engineering from Scratch MOC]] · Theme: [[AI/01_Courses/AI_From_Scratch/INDEX#Theme 1 — Foundations: setup, math, and classical ML|Theme 1 — Foundations]] · Prev: [[AI/01_Courses/AI_From_Scratch/01_Foundations/02_Math_Foundations_From_Scratch|02 — Math foundations from scratch]] · Next: [[AI/01_Courses/AI_From_Scratch/02_Neural_Networks_And_Modalities/01_Deep_Learning_Core_And_Autograd|01 — Deep learning core and autograd]]
 
+> [!abstract] Abstract
+> Classical machine learning turns linear algebra and probability into decision systems through linear and probabilistic models, axis-aligned trees, maximum-margin classifiers, and ensemble combinations [1][2]. This chapter implements each model from scratch, then treats evaluation as a first-class design problem: honest splits, stratified cross-validation, threshold-dependent metrics, the bias-variance decomposition, and paired statistical comparisons [1]. The classical regime still governs production tabular systems, where drift monitoring and point-in-time feature stores determine whether offline accuracy survives serving [6]. The chapter closes with a leakage and skew experiment that makes the gap between naive latest joins and point-in-time joins measurable.
+
 **In one sentence:** Classical machine learning turns math into decision systems through linear and probabilistic models, trees, margins, ensembles, and rigorous evaluation, and those same models still carry most production AI on tabular data.
 
 **If you remember only one thing:** A model is only as good as the evaluation that measures it and the data pipeline that feeds it; always split data honestly, choose metrics that match the costs, and monitor drift and feature consistency after deployment.
+
+> [!info] New to classical ML and evaluation?
+> Think of a medical triage desk: a linear score is a checklist, a decision tree is a branching questionnaire, a support vector machine is a border guard standing as far as possible from both queues, and an ensemble is a committee vote. Evaluation is the audit that checks whether the desk works on new patients — not just the ones it memorized — and drift monitoring is the weekly check that the illness mix has not changed underneath it.
+
+```mermaid
+flowchart TD
+  DATA["Features and labels"] --> SPLIT["Honest train / validation / test split"]
+  SPLIT --> MODELS["Linear models, trees, SVMs, ensembles"]
+  MODELS --> VAL["Cross-validation and metric choice"]
+  VAL --> TEST["Frozen test-set evaluation"]
+  TEST --> DEPLOY["Deployment"]
+  DEPLOY --> MON["Drift monitoring and skew checks"]
+  MON -->|"retrain or fix pipeline"| DATA
+```
+
+*Figure 1: The supervised classical-ML lifecycle used throughout the chapter: an honest split feeds model fitting and cross-validated selection, a frozen test set certifies the chosen model, and post-deployment drift and skew monitors close the loop back to data [1][6].*
 
 ## Prerequisites
 
@@ -47,22 +72,27 @@ updated: 2026-12-22
 - Evaluation mindset from [[AI/01_Courses/Agent_Evaluation/Agent_Evaluation|Agent Evaluation]] is helpful background but not required.
 - Orientation from [[AI/01_Courses/AI_From_Scratch/00_Study_Plan|00 — Study plan]].
 
-
 ## Theory anchors
 
-Deep theory and math live in the canonical atomic concepts; this chapter keeps the repository-specific walkthrough, code paths, and commands.
+Deep theory and math live in the canonical atomic concepts and formal textbook courses; this chapter keeps the repository-specific walkthrough, code paths, and commands.
 
 - [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation|Classical ML and evaluation]]
+- [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/01_Models_Data_And_Linear_Regression|Math for ML: models, data, and linear regression]]
+- [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/02_PCA_GMMs_EM_And_Support_Vector_Machines|Math for ML: PCA, GMMs, EM, and SVMs]]
+- [[AI/01_Courses/Understanding_Deep_Learning/02_Generalization_And_Modern_Architectures/01_Performance_Double_Descent_And_Regularization|UDL: performance, double descent, and regularization]]
 
 ## 1. Regression from scratch
 
-Regression predicts a continuous number from features. The simplest case is fitting a line $y = wx + b$ to points with noise, and the lesson's goal is to see how gradient descent and the closed-form normal equation arrive at the same answer from different directions. The loss is mean squared error, and the gradient tells each parameter which way to move to reduce that loss. A useful single-feature formula for the slope is the normal equation: the covariance of $x$ and $y$ divided by the variance of $x$.
+Regression predicts a continuous number from features. The simplest case is fitting a line $y = wx + b$ to points with noise, and the lesson's goal is to see how gradient descent and the closed-form normal equation arrive at the same answer from different directions. The loss is mean squared error:
 
-The intuition for the gradient is direct. Each data point contributes a residual `pred - actual`. If the prediction is too high, the residual is positive and the update lowers the weight; if too low, the update raises it.
+$$L(w, b) = \frac{1}{n}\sum_{i=1}^{n}\left(w x_i + b - y_i\right)^2, \qquad \frac{\partial L}{\partial w} = \frac{2}{n}\sum_{i=1}^{n}\left(w x_i + b - y_i\right)x_i \tag{1}$$
 
-For multiple features, the features interact, so scaling them matters. A feature measured in thousands of units can dominate one measured in tenths, causing the optimization surface to look like a narrow valley and making the same learning rate unstable. Standardizing features and targets fixes that.
+- $x_i, y_i$ — the $i$-th feature and target;
+- $w, b$ — slope and intercept;
+- $n$ — number of training examples;
+- residual $(w x_i + b - y_i)$ — prediction minus actual, whose sign tells the update to lower or raise the weight.
 
-Adding polynomial features lets a linear model fit a curve. Adding an L2 penalty makes weights smaller and is the same mechanism as a MAP prior pulling estimates toward zero. Ridge regression adds `2 * alpha * w` to the weight gradient and includes `alpha * sum(w ** 2)` in the cost.
+A useful single-feature closed form is the normal equation: the covariance of $x$ and $y$ divided by the variance of $x$. For multiple features, scaling matters: a feature measured in thousands can dominate one measured in tenths, causing an ill-conditioned valley. Standardizing features and targets fixes that. Adding polynomial features lets a linear model fit a curve, and an L2 penalty shrinks weights (ridge regression adds `2 * alpha * w` to the gradient and `alpha * sum(w ** 2)` to the cost).
 
 **Bad:**
 
@@ -95,11 +125,21 @@ python3 phases/02-ml-fundamentals/02-linear-regression/code/linear_regression.py
 
 ## 2. Classification: logistic regression, trees, and SVMs
 
-Classification predicts a category or a probability. The central idea is to learn a linear score and pass it through a function that converts scores into probabilities. Logistic regression uses the sigmoid, which maps any real number into $(0, 1)$, and optimizes log loss. Thresholding the probability at `0.5` is a default, not a law: moving the threshold trades precision against recall. Multi-class classification uses softmax, which turns a vector of scores into a normalized distribution over classes.
+Classification predicts a category or a probability. Logistic regression learns a linear score and passes it through the sigmoid, which maps any real number into $(0, 1)$, and optimizes log loss. Thresholding the probability at `0.5` is a default, not a law: moving the threshold trades precision against recall. Multi-class classification uses softmax, which turns a vector of scores into a normalized distribution over classes.
+
+| Model family | Decision boundary or structure | Core objective | Strength | Main failure mode |
+| --- | --- | --- | --- | --- |
+| Linear / logistic regression | Linear score plus link function | MSE or log loss plus L2 | Fast, interpretable, calibrated baseline | Cannot represent nonlinear interactions without features |
+| Decision tree | Axis-aligned recursive partition | Gini or entropy information gain | Interpretable, mixed feature types | High variance, overfits without depth limits |
+| Random forest | Ensemble of bootstrap trees with feature sampling | Average vote or mean | Stable, low variance | Less interpretable, memory per tree |
+| Support vector machine | Maximum-margin hyperplane in kernel space | Hinge loss plus margin penalty | Effective in high dimensions, sparse support set | Kernel and `C` sensitivity, scaling cost on large data |
+| Boosting | Sequential reweighted or residual trees | Exponential or squared-error correction | Strong bias reduction | Overfits if learning rate or tree count is mistuned |
+
+*Table 1: Comparative summary of the classical classification families implemented in Phase 02, their decision mechanism, objective, strength, and dominant failure mode [1][2].*
 
 Trees partition the feature space with axis-aligned splits. At each node, the algorithm considers thresholds and picks the split that reduces impurity the most. Gini impurity and entropy both measure how mixed the labels are, and information gain is the parent impurity minus the weighted child impurity. A single deep tree is unstable: a small data change can produce a very different tree. Random forests fit many trees on bootstrap samples, randomize the features considered at each split with `max_features="sqrt"`, and average or vote, which reduces variance.
 
-SVMs find the boundary with the widest margin. Hinge loss is zero for points correctly classified beyond the margin and linear for points inside or misclassified, so only the points near the boundary, the support vectors, influence the final classifier. The regularization parameter trades margin width against training errors; the code expresses it as `lambda_param = 1 / (C * len(X_train))`. Kernels compute inner products in a higher-dimensional feature space without constructing those features explicitly, which is how a linear SVM learns circular boundaries.
+SVMs find the boundary with the widest margin [4]. Hinge loss is zero for points correctly classified beyond the margin and linear for points inside or misclassified, so only the points near the boundary, the support vectors, influence the final classifier. The regularization parameter trades margin width against training errors; the code expresses it as `lambda_param = 1 / (C * len(X_train))`. Kernels compute inner products in a higher-dimensional feature space without constructing those features explicitly, which is how a linear SVM learns circular boundaries.
 
 **Bad:**
 
@@ -128,17 +168,20 @@ The tree and margin models share a common trade-off: capacity determines how muc
 
 ## 3. Evaluation, cross-validation, and bias-variance
 
-Evaluation exists to predict performance on data you have not seen. A single train/test split is a start, but it wastes data and is noisy. A train/validation/test split keeps hyperparameter tuning separate from final reporting. K-fold cross-validation repeats training on $k$ folds so every point serves as validation once.
+Evaluation exists to predict performance on data you have not seen. A single train/test split is a start, but it wastes data and is noisy. A train/validation/test split keeps hyperparameter tuning separate from final reporting. K-fold cross-validation repeats training on $k$ folds so every point serves as validation once. Stratified k-fold preserves class proportions in each fold, which matters when classes are imbalanced.
 
-Stratified k-fold preserves class proportions in each fold, which matters when classes are imbalanced. When a dataset has 5% positives, a model that always predicts negative achieves 95% accuracy while having zero recall and zero F1.
+The metrics encode different costs:
 
-The metrics encode different costs. Accuracy is misleading on imbalanced data. Precision is the fraction of positive predictions that are correct; recall is the fraction of actual positives found. F1 combines them with a harmonic mean.
+$$\mathrm{Precision} = \frac{TP}{TP+FP}, \qquad \mathrm{Recall} = \frac{TP}{TP+FN}, \qquad F_1 = \frac{2\,\mathrm{Precision}\cdot\mathrm{Recall}}{\mathrm{Precision}+\mathrm{Recall}} \tag{2}$$
 
-A ROC curve sweeps decision thresholds and plots true positive rate against false positive rate, and AUC measures the area under that curve. For regression, MSE, RMSE, MAE, and R-squared describe error at different scales, and a mean baseline is necessary to interpret R-squared.
+- $TP$ — true positives, positives predicted positive;
+- $FP$ — false positives, negatives predicted positive;
+- $FN$ — false negatives, positives predicted negative;
+- $TN$ — true negatives, negatives predicted negative.
 
-The bias-variance decomposition explains the train/test gap. Expected squared error decomposes into squared bias, variance, and irreducible noise. High bias means the model is too simple and underfits; more data will not help. High variance means the model is too sensitive to the training sample and overfits; more data helps, and regularization reduces variance at the cost of some bias.
+When a dataset has 5% positives, a model that always predicts negative achieves 95% accuracy while having zero recall and zero F1. A ROC curve sweeps decision thresholds and plots true positive rate against false positive rate, and AUC measures the area under that curve. For regression, MSE, RMSE, MAE, and R-squared describe error at different scales, and a mean baseline is necessary to interpret R-squared.
 
-Polynomial degree sweeps and L2 sweeps show the U-shaped total error curve. Learning curves show how train and validation error change as training size grows.
+The bias-variance decomposition explains the train/test gap. Expected squared error decomposes into squared bias, variance, and irreducible noise. High bias means the model is too simple and underfits; more data will not help. High variance means the model is too sensitive to the training sample and overfits; more data helps, and regularization reduces variance at the cost of some bias. Polynomial degree sweeps and L2 sweeps show the U-shaped total error curve, and learning curves show how train and validation error change as training size grows.
 
 **Bad:**
 
@@ -162,7 +205,8 @@ The file includes `SimpleLogistic` and `SimpleLinearRegression` models plus data
 
 `phases/02-ml-fundamentals/10-bias-variance/code/bias_variance.py` uses the target `true_function(x) = sin(1.5x) + 0.5x`. `generate_data` samples $x$ and noisy $y$; `fit_polynomial` builds the design matrix `np.column_stack([x_train ** d for d in range(degree + 1)])` and either least-squares solves or solves `(X.T @ X + penalty)` with the intercept unpenalized for ridge; `predict_polynomial` applies the weights. `bias_variance_decomposition(degrees, n_bootstrap=200, n_train=30, noise_std=0.5, n_test=100, lam=0.0)` refits across bootstrap samples, computes `bias_sq`, `variance`, `noise`, and `total_error`, and returns a dictionary by degree. `print_decomposition` and `find_optimal` summarize results. The demos sweep polynomial degrees `1..15`, sweep ridge lambdas, sweep training sizes, diagnose underfit and overfit from train/test MSE gaps, plot learning curves for degrees 1, 5, and 12, and sweep ridge alpha on degree 15.
 
-> [!warning] Production trap: Reporting accuracy on an imbalanced dataset can hide a model that never identifies the minority class. `make_imbalanced_data` in `evaluation.py` demonstrates an always-negative baseline with 95% accuracy and zero recall. Always pair accuracy with precision, recall, F1, or AUC, and use stratified splits.
+> [!warning] Technical rigor note — accuracy thresholds and model-selection statistics
+> Reporting accuracy on an imbalanced dataset can hide a model that never identifies the minority class; `make_imbalanced_data` in `evaluation.py` demonstrates an always-negative baseline with 95% accuracy and zero recall. Pair accuracy with precision, recall, F1, or AUC, and use stratified splits. For paired model comparisons, the same paired t-statistic in `evaluation.py` is only a rough screen; reporting intervals requires care because fold estimates are correlated, and the McNemar test for correlated proportions or the Wilson interval for a single proportion are the classical tools when exact hypothesis-test framing matters [7][8]. Also note that the bias-variance U-curve is the textbook regime; double descent shows that variance can fall again past the interpolation threshold in overparameterized models [3][4].
 
 Choosing the metric before training also prevents post-hoc rationalization, because the metric defines what counts as a good model for the problem.
 
@@ -204,6 +248,8 @@ flowchart LR
   U --> R
 ```
 
+*Figure 2: The two ensemble axes implemented in `ensembles.py`: parallel bagging on bootstrap samples reduces variance, while sequential boosting fits each tree to the residual and reduces bias.*
+
 Run the ensembles lesson from the repository root:
 
 ```bash
@@ -215,13 +261,18 @@ python3 phases/02-ml-fundamentals/11-ensemble-methods/code/ensembles.py
 
 A model that works offline can fail in production because the world changes or because serving code computes features differently from training code. Input drift (also called covariate drift) happens when the distribution of features shifts while the relationship to the label stays the same. Concept drift happens when the relationship between features and label changes even if the input distribution looks normal. The difference matters because input monitors alone will stay quiet during concept drift.
 
+| Drift type | What changes | What stays stable | Detector in the repo | Typical signal |
+| --- | --- | --- | --- | --- |
+| Covariate / input drift | $P(X)$ | $P(Y \mid X)$ | PSI, KS, chi-square on inputs | Input feature monitor alerts early |
+| Concept drift | $P(Y \mid X)$ | $P(X)$ | Delayed labeled accuracy | Input monitors quiet, accuracy drops |
+| Prior / label shift | $P(Y)$ | $P(X \mid Y)$ | Label distribution monitor | Class mix shifts, retrain or reweight |
+| Training-serving skew | Feature computation path | Model weights | `detect_skew` on logged requests | Training and serving features disagree |
+
+*Table 2: Comparative taxonomy of production distribution failures, the quantity that changes, the repository detector, and the observable signal each produces [6].*
+
 Drift detection compares a reference distribution with a current window. Population stability index (PSI) bins both distributions using quantile edges from the reference and sums $(a - e) \ln(a / e)$, which is small when the distributions match and large when they differ. The Kolmogorov-Smirnov statistic measures the maximum gap between empirical CDFs and has a p-value from the large-sample Kolmogorov distribution. Categorical features use a chi-square test with Cramér's V as an association-strength measure. Alerts should require both statistical significance and a streak across windows; otherwise normal sampling noise triggers pages.
 
-Feature stores solve training-serving skew. A registry versions feature definitions and records their owner and default. A backfill computes historical rows for snapshot days.
-
-The critical join is point-in-time: when building a training row for label day `d`, use the most recent feature snapshot at or before `d`, and optionally enforce a TTL so stale rows are dropped. A naive "latest snapshot" join leaks future information into training, inflating offline accuracy that collapses on day `d + 1`.
-
-At serving time, an online store holds the latest materialized row for an entity, checks TTL, and falls back to defaults when expired. A skew check compares the logged serving features against a point-in-time training join for the same requests and flags mismatches above tolerance.
+Feature stores solve training-serving skew. A registry versions feature definitions and records their owner and default. A backfill computes historical rows for snapshot days. The critical join is point-in-time: when building a training row for label day `d`, use the most recent feature snapshot at or before `d`, and optionally enforce a TTL so stale rows are dropped. A naive "latest snapshot" join leaks future information into training, inflating offline accuracy that collapses on day `d + 1`. At serving time, an online store holds the latest materialized row for an entity, checks TTL, and falls back to defaults when expired. A skew check compares the logged serving features against a point-in-time training join for the same requests and flags mismatches above tolerance.
 
 **Bad:**
 
@@ -240,9 +291,7 @@ on logged requests.
 
 `phases/02-ml-fundamentals/20-model-monitoring-and-drift/code/main.py` builds the drift pipeline from scratch. `quantile_edges(reference, bins=10)` picks reference quantiles; `bin_fractions(values, edges)` bins with `bisect.bisect_right`; `psi_from_fractions(expected, actual, eps=1e-4)` floors fractions at `eps` to avoid log of zero. `ks_statistic(sample_a, sample_b)` walks both sorted samples and tracks the maximum CDF gap; `ks_pvalue(d, n, m)` uses the effective sample size and a truncated Kolmogorov series. `_gamma_p_series` and `_gamma_q_fraction` support `chi2_sf(x, dof)`, which powers `chi_square_test(reference_counts, current_counts)` returning a `ChiSquareResult(statistic, dof, p_value, cramers_v)`.
 
-The monitoring state object is `DriftMonitor(reference, numeric, categorical, bins=10)`, which precomputes edges and expected fractions. `SlidingWindow(size)` wraps a `collections.deque(maxlen=size)` and exposes `add`, `full`, and `column`.
-
-`AlertPolicy(n_tests, family_alpha=0.01, psi_warn=0.10, psi_drift=0.25, ks_drift=0.10, min_cramers_v=0.10, patience=2)` computes a Bonferroni-style per-test `alpha = family_alpha / n_tests`, classifies a feature as `drift`, `warn`, or `ok` in `level`, and tracks streak counts in `update`. `SEGMENTS` and `make_stream` inject a covariate drift between indices 3000 and 5000, a normal segment from 5000 to 6500, and a concept drift from 6500.
+The monitoring state object is `DriftMonitor(reference, numeric, categorical, bins=10)`, which precomputes edges and expected fractions. `SlidingWindow(size)` wraps a `collections.deque(maxlen=size)` and exposes `add`, `full`, and `column`. `AlertPolicy(n_tests, family_alpha=0.01, psi_warn=0.10, psi_drift=0.25, ks_drift=0.10, min_cramers_v=0.10, patience=2)` computes a Bonferroni-style per-test `alpha = family_alpha / n_tests`, classifies a feature as `drift`, `warn`, or `ok` in `level`, and tracks streak counts in `update`. `SEGMENTS` and `make_stream` inject a covariate drift between indices 3000 and 5000, a normal segment from 5000 to 6500, and a concept drift from 6500.
 
 `run_monitoring` uses the first 2000 events as reference, fits a simple amount threshold with `fit_threshold`, slides a 500-event window with step 250, and calls `labeled_accuracy` with a 500-event label delay. `first_alert` finds the first alert for a named monitor after a given index. The printed summary shows the input monitor catching covariate drift and the delayed accuracy monitor catching concept drift while the input monitors stay quiet.
 
@@ -261,8 +310,31 @@ flowchart LR
   O --> C["Compare covariate drift alert with delayed accuracy alert"]
 ```
 
+*Figure 3: The drift-monitoring pipeline in `20-model-monitoring-and-drift/code/main.py`, showing how input monitors catch covariate drift while delayed labeled accuracy is required to catch concept drift.*
+
 > [!question]- Think first: Why does `naive_latest_join` inflate offline accuracy compared with `point_in_time_join`, and why does that lead to a production drop?
 > **Solution:** `naive_latest_join` attaches the newest snapshot for each entity to every label, so labels from day 100 receive feature values computed on a later day, effectively leaking future events into training. `fit_idle_rule` learns a threshold tuned to leaked information, which then performs worse on genuinely new labels from a later day. Point-in-time joining uses `bisect_right` to select the latest snapshot at or before the label day and enforces the TTL, matching what serving can actually know.
+
+## Build and experiment task
+
+Make point-in-time leakage visible and fix it, then verify the skew detector.
+
+1. Run the two production lessons to see the baseline behavior:
+
+   ```bash
+   python3 phases/02-ml-fundamentals/20-model-monitoring-and-drift/code/main.py
+   python3 phases/02-ml-fundamentals/21-feature-stores-and-training-serving-skew/code/main.py
+   ```
+
+2. In `phases/02-ml-fundamentals/21-feature-stores-and-training-serving-skew/code/main.py`, locate the line where `detect_skew` compares `training_view` and `store_log`. Change the training view to use `naive_latest_join` for the logged requests instead of `point_in_time_join`, then rerun.
+
+3. Record how the mismatch rate for at least one feature changes, and explain which feature is most affected and why.
+
+4. Restore the point-in-time join, and then modify `TTL_DAYS` from `10` to `3`. Rerun and note how the skew report and the online store expiry behavior change.
+
+5. Add one assertion or print that confirms the logged request keys in `training_view` and `store_log` are identical, matching the `set(training) != set(serving)` guard in `detect_skew`.
+
+**Verification criteria:** The default run shows the naive join using future snapshots and lower later-day accuracy than the point-in-time join; your naive-training skew test flags at least one feature with mismatches; after reducing `TTL_DAYS`, the online store reports more expired rows and defaults; and the script exits 0.
 
 ## Key takeaways
 
@@ -351,25 +423,24 @@ During an incident, PSI for an input feature stays below the warning threshold, 
 >
 > **Why:** Input monitors compare feature distributions against a reference and cannot see a changed conditional relationship without labels; accuracy needs the 500-event label delay to arrive.
 
-## Build and experiment task
+## References
 
-Make point-in-time leakage visible and fix it, then verify the skew detector.
+[1] Deisenroth, M. P., Faisal, A. A., & Ong, C. S. (2020). *Mathematics for Machine Learning.* Cambridge University Press, ISBN 978-1-108-45514-5. — Primary theory companion for linear regression, classification, PCA, GMM/EM, and support vector machines.
 
-1. Run the two production lessons to see the baseline behavior:
+[2] Cortes, C., & Vapnik, V. (1995). *Support-Vector Networks.* Machine Learning, 20(3), 273–297. DOI: 10.1007/BF00994018. — Introduces the maximum-margin classifier and support-vector formulation implemented in `svm.py`.
 
-   ```bash
-   python3 phases/02-ml-fundamentals/20-model-monitoring-and-drift/code/main.py
-   python3 phases/02-ml-fundamentals/21-feature-stores-and-training-serving-skew/code/main.py
-   ```
+[3] Belkin, M., Hsu, D., Ma, S., & Srebro, N. (2018). *Reconciling modern machine learning practice and the bias-variance trade-off.* arXiv:1812.11118. https://arxiv.org/abs/1812.11118 — Explains double descent and why the classical U-curve is not the whole generalization story.
 
-2. In `phases/02-ml-fundamentals/21-feature-stores-and-training-serving-skew/code/main.py`, locate the line where `detect_skew` compares `training_view` and `store_log`. Change the training view to use `naive_latest_join` for the logged requests instead of `point_in_time_join`, then rerun.
+[4] Nakkiran, P., Kaplun, G., Bansal, Y., et al. (2019). *Deep Double Descent: Where Bigger Models and More Data Hurt.* arXiv:1912.02292. https://arxiv.org/abs/1912.02292 — Empirical study of double descent across model size, data size, and training time.
 
-3. Record how the mismatch rate for at least one feature changes, and explain which feature is most affected and why.
+[5] Robertson, S., & Zaragoza, H. (2009). *The Probabilistic Relevance Framework: BM25 and Beyond.* Foundations and Trends in Information Retrieval, 3(4), 333–389. — Reference for probabilistic ranking and evaluation metrics used in retrieval lessons later in the track.
 
-4. Restore the point-in-time join, and then modify `TTL_DAYS` from `10` to `3`. Rerun and note how the skew report and the online store expiry behavior change.
+[6] Huyen, C. (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media, ISBN 978-1-098-16630-4. — Engineering context for offline evaluation, drift monitoring, and production data pipelines.
 
-5. Add one assertion or print that confirms the logged request keys in `training_view` and `store_log` are identical, matching the `set(training) != set(serving)` guard in `detect_skew`.
+[7] McNemar, Q. (1947). *Note on the sampling error of the difference between correlated proportions or percentages.* Psychometrika, 12(2), 153–157. — Classical paired test for comparing two classifiers on the same test set.
 
-**Verification criteria:** The default run shows the naive join using future snapshots and lower later-day accuracy than the point-in-time join; your naive-training skew test flags at least one feature with mismatches; after reducing `TTL_DAYS`, the online store reports more expired rows and defaults; and the script exits 0.
+[8] Wilson, E. B. (1927). *Probable Inference, the Law of Succession, and Statistical Inference.* JASA, 22(158), 209–212. — Score interval for a proportion, used for confidence intervals on accuracy and error rates.
+
+---
 
 **Next chapter:** Continue to [[AI/01_Courses/AI_From_Scratch/02_Neural_Networks_And_Modalities/01_Deep_Learning_Core_And_Autograd|01 — Deep learning core and autograd]], where the linear models from this chapter become layered networks trained by backpropagation.

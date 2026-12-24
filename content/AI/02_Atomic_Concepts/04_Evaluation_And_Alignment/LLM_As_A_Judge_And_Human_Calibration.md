@@ -5,11 +5,11 @@ level: advanced
 status: consolidated
 sources:
   - "Shreya Shankar and Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 5"
-  - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 3"
-  - "Zheng et al. (2023) — Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena"
-  - "Liu et al. (2023) — G-Eval"
-  - "Rogan and Gladen (1978) — Estimating prevalence from the results of a screening test"
-  - "Anthropic Research — Demystifying evals for AI agents"
+  - "Zheng et al. (2023) — Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena, arXiv:2306.05685"
+  - "Shankar et al. (2024) — Who Validates the Validators? arXiv:2404.12272"
+  - "Cohen (1960) — A Coefficient of Agreement for Nominal Scales"
+  - "Rogan and Gladen (1978) — Estimating Prevalence from the Results of a Screening Test"
+  - "Chip Huyen, AI Engineering (O'Reilly Media, 2025), Ch. 3"
 related:
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]"
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Deterministic_And_Outcome_Graders|Deterministic and Outcome Graders]]"
@@ -23,16 +23,36 @@ tags:
   - llm-as-a-judge
   - calibration
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # LLM as a Judge and Human Calibration
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#04 — Evaluation, observability, and alignment|Evaluation, observability, and alignment]]
 
+> [!abstract] Abstract
+> LLM-as-a-judge extends evaluation to open-ended qualities that code cannot check, but a judge score is a noisy classifier output until it is calibrated against human labels [1][2]. Zheng et al. document systematic judge biases in MT-Bench and Chatbot Arena, including position bias, self-enhancement bias, and verbosity bias, while Shankar et al. show that rubric criteria themselves drift and must be validated collaboratively with humans [2][3]. This concept develops judge-prompt anatomy, train/dev/test calibration splits, human agreement with Cohen's kappa, and the Rogan–Gladen bias correction that recovers a true pass rate from a judge's measured TPR and TNR [1][3][4][5].
+
 **In one sentence:** LLM-as-a-judge extends evaluation to open-ended qualities that code cannot check, but a judge is only trustworthy after calibration against human labels, explicit bias controls, and statistical correction for its measured error rates.
 
 **If you remember only one thing:** Treat a judge score as a noisy measurement, not ground truth: estimate its TPR and TNR on a held-out human-labeled test split and apply the Rogan–Gladen correction before you trust an observed pass rate.
+
+> [!info] New to LLM-as-a-judge?
+> A judge model is like a new teaching assistant grading essays: you do not trust the first stack of marks. You compare a few dozen of those marks against the professor's gold labels, measure how often the assistant falsely passes and falsely fails good work, and only then use its marks to estimate the class average.
+
+```mermaid
+flowchart LR
+    A["Human gold labels: balanced calibration set"] --> B["Run judge on labeled traces"]
+    B --> C["Measure TPR, TNR, and human kappa"]
+    C --> D{"Calibration targets met?"}
+    D -->|"No"| E["Revise rubric, prompt, evidence rules, or judge model"]
+    E --> B
+    D -->|"Yes"| F["Frozen judge on unlabeled eval"]
+    F --> G["Observed pass rate p_obs"]
+    G --> H["Rogan-Gladen correction + bootstrap CI"]
+    H --> I["Ship decision against threshold"]
+```
+*Figure 1: The judge calibration loop. A judge is validated as a binary classifier on human gold labels before its observed pass rate is corrected for imperfect sensitivity and specificity [1][5].*
 
 ## 1. Intuition and mental model
 
@@ -60,6 +80,8 @@ A practical evaluation stack combines language-modeling metrics for pretraining,
 | **Multi-judge consensus** | Two or three judges with different prompts or model families, aggregated by majority vote, unanimity, or average | High-stakes decisions where one judge's variance is unacceptable | Multiplies cost and latency; report disagreement instead of hiding it |
 | **G-Eval** | Generate evaluation steps with chain-of-thought, then weight score tokens by token probability to produce a continuous expected score | Open-ended generation where integer scores create ties | Needs log-probability access; still requires human calibration and bias checks |
 | **Unknown escape hatch** | Judge returns `"unknown"` or `"insufficient evidence"` when the transcript lacks the facts needed | All judges, especially with truncated tool outputs or user context | High unknown rates signal missing context or an unanswerable rubric |
+
+*Table 1: Evaluation taxonomy and judge patterns.*
 
 A single holistic prompt that rates an entire interaction from 1 to 10 blends independent dimensions into one number, hides which dimension failed, and gives nothing stable to calibrate. Isolated per-dimension judges are the workhorse: instead of "rate the whole interaction," ask one binary question per criterion and give each verdict its own validation set.
 
@@ -193,6 +215,8 @@ Zheng et al. (2023) documented biases that make prompt and validation design man
 | **Leniency and central tendency** | Judge passes nearly everything or avoids extreme scores | Use binary verdicts with explicit criteria; anchor calibration with known failures; measure TPR and TNR separately per criterion |
 | **Criteria ambiguity and drift** | Judges or rubrics define the same metric name differently or silently change wording over time; Shankar et al. (2024) call the iterative discovery of criteria "criteria drift" | Pin judge model, prompt, and sampling parameters; version rubrics; never compare scores across incompatible tools; freeze a test split while iterating |
 
+*Table 2: Known judge biases and mitigations.*
+
 Position bias is especially damaging because it can invent a preference where none exists. If a pairwise judge picks A over B 60% of the time in one order and B over A 60% in the swapped order, the apparent preference is an artifact of presentation. Averaging orders or treating disagreement as a tie removes the artifact.
 
 ### Specialized judges and smaller models
@@ -213,6 +237,8 @@ Designing a judge resembles training a classifier, except you "train" by choosin
 | **Dev** | 40–45% | Rerun after every prompt edit and compare judge decisions with human labels | Never placed in the prompt; used for iterative tuning |
 | **Test** | 40–45% | Untouched held-out set used once the prompt is frozen | Never inspected during prompt development; source of final TPR and TNR |
 
+*Table 3: Judge data splits: train, dev, and test.*
+
 In-context learning saturates after a small number of well-chosen examples (roughly one to eight shots), so allocate most labels to evaluation rather than demonstrations. Balance dev and test with **30–50 Pass and 30–50 Fail** examples each, typically **100–200 labeled traces** total (50–100 balanced traces per criterion). That balance is not production prevalence; it exists to estimate TPR and TNR with enough precision, and the bias correction later reintroduces the real base rate.
 
 Leakage is the main failure mode. Any trace used as a few-shot example must be excluded from dev and test, and a test example must never guide a prompt edit. Reporting dev accuracy as final performance is a common, misleading mistake.
@@ -227,6 +253,8 @@ Stratify by task type, difficulty, agent version, and edge cases such as missing
 | **Cost and speed** | Cheaper and faster to scale; needs qualification tasks and gold checks | Slower and more expensive; limited expert availability |
 | **Quality risks** | Variable skill, speed incentives, label noise, weak adherence to subtle rubrics | Fatigue and genuine expert disagreement; hard to scale or turn around |
 | **How to use them** | Qualification tests, overlapping items, spot checks, agreement monitoring | Rubric design, adjudication of disagreements, gold sets, periodic audits |
+
+*Table 4: Choosing annotators.*
 
 Crowdsourcing works when a short training guide and concrete rubric let a non-expert reach the same verdict as an expert. Domain experts are necessary when criteria depend on specialized knowledge or carry regulatory or safety consequences. In both cases, measure agreement rather than assuming it.
 
@@ -264,6 +292,8 @@ Here $p_o$ is observed agreement, $p_e$ is the agreement expected from each rate
 | **Rater A: fail** | 5 (c) | 45 (d) | 50 |
 | **Column total** | 45 | 55 | 100 |
 
+*Table 5: Measuring human-human agreement with Cohen's kappa.*
+
 Observed agreement is $p_o = (40 + 45) / 100 = 0.85$. Expected chance agreement is $p_e = (50/100)(45/100) + (50/100)(55/100) = 0.225 + 0.275 = 0.50$. Therefore $\kappa = (0.85 - 0.50) / (1 - 0.50) = 0.35 / 0.50 = 0.70$.
 
 | Cohen's kappa | Conventional interpretation |
@@ -274,6 +304,8 @@ Observed agreement is $p_o = (40 + 45) / 100 = 0.85$. Expected chance agreement 
 | 0.41–0.60 | Moderate |
 | 0.61–0.80 | Substantial |
 | 0.81–1.00 | Almost perfect |
+
+*Table 6: Measuring human-human agreement with Cohen's kappa.*
 
 A kappa of 0.70 is substantial agreement, a reasonable target before annotators adjudicate remaining disagreements into gold labels. The bands are conventions, not laws; reproducibility in the task domain matters more.
 
@@ -349,6 +381,8 @@ The correction recovers the true 10% pass rate. The distortion came from the jud
 | 25% | 37.5% | 25.0% |
 | 50% | 55.0% | 50.0% |
 
+*Table 7: Worked numeric example: an 85%-accurate judge on a 10%-pass agent.*
+
 At high pass rates the distortion flips direction: if the true rate is 80%, the observed rate is 76% because the judge misses 10% of true passes, and the correction raises it back to 80%. The direction and size of bias depend on both error rates and the base rate.
 
 The correction is only as good as its inputs. Estimate TPR and TNR on a validation set representing production task distribution, remember that 50–100 labels leave several points of sampling uncertainty, propagate that uncertainty with a bootstrap interval, clip to $[0, 1]$, and recompute calibration whenever the task mix, prompt, or judge model changes. A balanced validation set is efficient for estimating TPR and TNR separately but does not exempt you from checking that the rates transport to live traffic.
@@ -368,6 +402,8 @@ flowchart LR
     H --> I["Ship decision against threshold"]
     F -.->|"periodic spot-checks and re-calibration"| A
 ```
+
+*Figure 2: The calibration loop from human gold labels to TPR/TNR, judge refinement, and frozen deployment with periodic re-calibration [1].*
 
 Explicit deployment targets might be, for example, human-human kappa at least 0.70 per criterion, judge TPR and TNR at least 0.85, and unknown rate under 10%. If a criterion misses target, inspect disagreements first: often the rubric is ambiguous and the humans disagree with each other, in which case no judge modification will fix it.
 
@@ -569,6 +605,8 @@ flowchart LR
     F --> G["Ranked Leaderboard"]
 ```
 
+*Figure 3: Pairwise comparative evaluation: anonymous model samples, votes, and a Bradley–Terry leaderboard fit with known position and style biases [2].*
+
 Every match yields `(Model A, Model B, Winner)`. With two models, the higher win rate wins. With $N$ models there are $\binom{N}{2} = N(N-1)/2$ pairs; for example, 57 models produce 1,596 pairs, making raw head-to-head tables hard to read. Rating algorithms compress match history into a scalar skill score so a higher-ranked model is predicted to beat a lower-ranked model more than 50% of the time:
 
 - **Elo** updates scores sequentially after each match, making it sensitive to the **order** in which matches arrive.
@@ -581,21 +619,21 @@ Key challenges of comparative evaluation:
 - **Comparative versus absolute performance:** a ranking says B beats A, not whether either is good enough for production. B beating A 51% of the time could mean both are great, both are broken, or B solves 1% more support tickets. Cost-benefit math requires absolute metrics alongside rankings.
 
 > [!question]- Think first: A task checks both that an order was canceled in the database and that the agent explained the cancellation clearly. Which checks should be code-based, and which should use a judge?
-> **Answer:** The cancellation is a code-based outcome state check against the orders table plus a tool-argument check on the cancel call. The explanation is a model-based rubric dimension evaluated only after deterministic gates pass.
+> **Solution:** **Answer:** The cancellation is a code-based outcome state check against the orders table plus a tool-argument check on the cancel call. The explanation is a model-based rubric dimension evaluated only after deterministic gates pass.
 >
 > **Why:** Deterministic facts belong in code; subjective explanation quality needs a judge, and gating the judge behind deterministic checks avoids paying for LLM judgment on failed trials.
 
 Calibration also depends on how you partition the labeled traces. The next checkpoint turns to the train/dev/test split that protects measured accuracy from leakage.
 
 > [!question]- Think first: You have 160 human-labeled traces and keep editing your judge prompt after checking its verdicts on 80 of them. Which split absorbs your edits, and what are the other two splits for?
-> **Answer:** The 80 inspected traces are the dev split. The train split (roughly 16–32 traces) supplies few-shot examples that never appear in dev or test, and the held-out test split (roughly 64–72 traces) stays untouched until the prompt is frozen, when you measure final TPR and TNR there.
+> **Solution:** **Answer:** The 80 inspected traces are the dev split. The train split (roughly 16–32 traces) supplies few-shot examples that never appear in dev or test, and the held-out test split (roughly 64–72 traces) stays untouched until the prompt is frozen, when you measure final TPR and TNR there.
 >
 > **Why:** Disjoint splits prevent leakage and overfitting; evaluating on traces that guided prompt edits inflates TPR and TNR.
 
 With a frozen judge and clean splits, the last step is converting the judge's observed pass rate into a corrected prevalence estimate. The final checkpoint exercises that arithmetic.
 
 > [!question]- Think first: A calibrated judge has TPR 0.90 and TNR 0.80. On production traces, the judge labels 27% as passing. What is the bias-corrected true pass rate, and why is the observed rate so far off?
-> **Answer:** The corrected rate is $(0.27 - (1 - 0.80)) / (0.90 + 0.80 - 1) = 0.07 / 0.70 = 0.10$, or 10%. The judge's 20% false-positive rate on a 90%-failure population adds 18 percentage points of apparent passes, inflating a 10% true pass rate into 27%.
+> **Solution:** **Answer:** The corrected rate is $(0.27 - (1 - 0.80)) / (0.90 + 0.80 - 1) = 0.07 / 0.70 = 0.10$, or 10%. The judge's 20% false-positive rate on a 90%-failure population adds 18 percentage points of apparent passes, inflating a 10% true pass rate into 27%.
 >
 > **Why:** Imperfect classification distorts prevalence when the true base rate is far from 50%; the false-positive contribution scales with the size of the failure class.
 
@@ -634,6 +672,8 @@ With a frozen judge and clean splits, the last step is converting the judge's ob
 | High unknown rate | Missing transcript context or truncated tool output | Log tool results in full, inspect unknowns, only use unknown as a real escape hatch |
 | Trend line breaks across tools | Criteria ambiguity and metric naming drift | Re-baseline against a fixed judge prompt and scale; never mix incompatible definitions |
 
+*Table 8: 4. Common traps and troubleshooting.*
+
 ## 5. Expert judgment (when to use and when not to)
 
 Use an LLM judge when the criterion is real but cannot be expressed as a deterministic rule; gate with code first for everything verifiable. For high-stakes decisions, combine binary per-dimension judges, cross-family consensus, and human calibration on a frozen held-out set. For relative product decisions between two prompts or versions, pairwise comparison with order swapping is stronger; for absolute production pass rates, use calibrated binary judges with Rogan–Gladen correction. For huge evaluation volume with simple concrete criteria, a small specialized reward or preference model can be cheaper than a frontier judge.
@@ -646,6 +686,8 @@ Use an LLM judge when the criterion is real but cannot be expressed as a determi
 | Pairwise LLM judge with swap | Medium | Offline batch | Relative preference | Comparing prompts or model versions |
 | Multi-judge consensus | High | High | Highest | High-stakes release decisions |
 | Human gold labels | Highest | Slow | Reference standard | Calibration set and audits, not every trace |
+
+*Table 9: 5. Expert judgment (when to use and when not to).*
 
 Anti-patterns: trusting a raw score from an uncalibrated judge; using one holistic 1–100 rating for multi-dimensional work; using non-expert preference votes as truth for factual or safety questions; using an Elo delta as evidence of production readiness.
 
@@ -662,28 +704,42 @@ Anti-patterns: trusting a raw score from an uncalibrated judge; using one holist
 
 **Question 1.** For each criterion, decide whether to use code, an LLM judge, or human gold labels: (a) the ticket row is marked resolved, (b) the agent's explanation is clear and polite, (c) the answer is grounded in the retrieved policy text, and (d) you need to calibrate the judge for criterion (b).
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** (a) Code-based database state check. (b) Model-based judge calibrated against human labels. (c) Model-based groundedness judge with quoted evidence from the policy tool result, plus code checks for required citations when format is fixed. (d) Human gold labels on a balanced validation set used to measure TPR and TNR for (b).
 >
 > **Why:** Deterministic facts belong in code; subjective qualities need a judge; the judge itself needs human calibration to be trustworthy.
 
 **Question 2.** A judge prompt asks for `{"verdict": "pass" | "fail", "reasoning": "..."}` with the verdict first and no unknown option. Explain two ways this harms accuracy and rewrite the schema requirements.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Placing the verdict before reasoning encourages the model to choose a label first and rationalize afterward, so reasoning does not ground the verdict. Lacking an unknown option forces a guess when the transcript contains no evidence. Rewrite the schema so `evidence_quote` and `reasoning` come before `verdict`, allow `unknown`, and require a verbatim quote or an explicit empty quote paired with `unknown`.
 >
 > **Why:** Reasoning tokens generated before the label improve evidence grounding and auditability, and an escape hatch prevents hallucinated verdicts when context is missing.
 
 **Question 3.** A judge validated at TPR = 0.88 and TNR = 0.82 labels 34% of a large unlabeled eval as passing. Compute the bias-corrected pass rate. The bootstrap 95% CI is [0.19, 0.27] and the product threshold is 0.25; what is the ship decision?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** $\hat{\theta} = (0.34 + 0.82 - 1) / (0.88 + 0.82 - 1) = 0.16 / 0.70 \approx 0.229$, about 22.9%. The point estimate is below 0.25 but the interval [0.19, 0.27] straddles it, so the decision is inconclusive: collect more test labels, improve TPR/TNR, or gather more unlabeled traces. If the interval were [0.26, 0.31], the lower bound clears 0.25 and you could ship confidently. A denominator below 0.05 aborts correction because the judge is no better than chance.
 >
 > **Why:** A point estimate can sit on one side of a threshold while its uncertainty spans the boundary; the interval's position relative to the threshold, not just the point estimate, tells you whether you have enough evidence to act.
 
 **Question 4.** Why should you report Cohen's kappa for two human annotators but TPR and TNR for an LLM judge validated against gold human labels? Also name two caveats of the Rogan–Gladen correction.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Kappa measures chance-corrected agreement between two peers, neither assumed to be ground truth, so it fits human-to-human rubric validation (use Fleiss' kappa or Krippendorff's alpha for more raters or broader designs). Validating a judge asks whether it recovers a gold label and in which direction it errs; TPR and TNR quantify both error directions separately and feed directly into bias correction. Two Rogan–Gladen caveats: it requires Youden's $J = \text{TPR} + \text{TNR} - 1 > 0.05$ or the estimate is meaningless, and it only transports while TPR/TNR stay stable across the task and traffic distribution, so you must propagate sampling uncertainty with a bootstrap interval and recalibrate when the model, rubric, or task mix changes.
 >
 > **Why:** Kappa collapses both error directions into a symmetric agreement score and cannot correct an observed pass rate; TPR and TNR are asymmetric measurement properties of the judge as a classifier. Calibration is only valid on the distribution it was measured on.
+
+## References
+
+[1] **Shreya Shankar and Hamel Husain (2026).** *Evals for AI Engineers: Improving Applications with Foundation Models.* O'Reilly Media. ISBN 979-8-341-66072-4. — Judge prompt anatomy, train/dev/test splits, TPR/TNR validation, criteria drift, and Rogan–Gladen correction with bootstrap confidence intervals.
+
+[2] **Lianmin Zheng, Wei-Lin Chiang, Ying Sheng et al. (2023).** *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena.* arXiv:2306.05685. https://arxiv.org/abs/2306.05685 — Measures position bias, self-enhancement bias, and verbosity bias of LLM judges and compares GPT-4 agreement with human agreement.
+
+[3] **Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024).** *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Shows how criteria and judges drift and introduces collaborative criteria refinement on human-labeled data.
+
+[4] **Jacob Cohen (1960).** *A Coefficient of Agreement for Nominal Scales.* Educational and Psychological Measurement, 20(1), 37–46. — Defines the chance-corrected kappa used to validate human-to-human rubric agreement before trusting a judge.
+
+[5] **Walter J. Rogan and Beth Gladen (1978).** *Estimating Prevalence from the Results of a Screening Test.* American Journal of Epidemiology, 107(1), 71–76. — Provides the prevalence correction formula for an imperfect binary classifier and the denominator condition based on Youden's J.
+
+[6] **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — AI-as-a-judge patterns, specialized judges, bias magnitudes, and comparative ranking with Elo and Bradley–Terry.

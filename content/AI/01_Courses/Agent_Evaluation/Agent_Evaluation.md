@@ -5,15 +5,15 @@ level: advanced
 status: consolidated
 sources:
   - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026)"
-  - "Anthropic, Demystifying Evals for AI Agents"
-  - "Anthropic, A Statistical Approach to Model Evaluations"
-  - "Zheng et al., Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena (2023)"
-  - "Yao et al., τ-bench and τ²-bench (2024–2025)"
-  - "Chen et al., Evaluating Large Language Models Trained on Code (2021)"
-  - "Chen et al., CORE-Bench (2024)"
-  - "OpenAI, Introducing SWE-bench Verified"
-  - "Terminal-Bench and Inspect AI documentation"
-  - "Berkeley Function Calling Leaderboard (BFCL)"
+  - "Zheng et al., Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena (2023), arXiv:2306.05685"
+  - "Yao et al., τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains (2024), arXiv:2406.12045"
+  - "Chen et al., Evaluating Large Language Models Trained on Code (2021), arXiv:2107.03374"
+  - "Shankar et al., Who Validates the Validators? (2024), arXiv:2404.12272"
+  - "Jimenez et al., SWE-bench (2023), arXiv:2310.06770"
+  - "Cohen, A Coefficient of Agreement for Nominal Scales (1960)"
+  - "Rogan & Gladen, Estimating Prevalence from the Results of a Screening Test (1978)"
+  - "Wilson, Probable Inference, the Law of Succession, and Statistical Inference (1927)"
+  - "McNemar, Note on the Sampling Error of the Difference Between Correlated Proportions (1947)"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
   - "[[AI/01_Courses/Agent_Evaluation/00_Study_Plan|00 — Study plan]]"
@@ -28,12 +28,15 @@ tags:
   - evals
   - course
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # AI Agent Evaluation — Production Mastery Course
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Labs: [[AI/03_Labs_And_Practice/Agent_Evaluation/01_Agent_Eval_7_Labs|Hands-on agent eval labs]] · Reference: [[AI/99_Meta/AI_Glossary|AI Glossary]]
+
+> [!abstract] Abstract
+> This course teaches the design, calibration, and operation of automated evaluations for multi-turn AI agents, grounded in Shankar and Husain's *Evals for AI Engineers* and the validation literature [1][2]. It progresses from the Three Gulfs and error analysis through deterministic and model-based graders, human alignment, multi-trial pass metrics, and paired statistical tests to production CI/CD, trace review, red-teaming, and systematic improvement [1][2][3]. The central technical claims are that agent evaluation always grades a model-harness system across isolated stochastic trials, that model judges are noisy classifiers requiring TPR/TNR calibration and Rogan-Gladen correction, and that reliability is reported with both `pass@k` and `pass^k` plus confidence intervals [1][4]. The expected outcome is the ability to ship agent changes and model upgrades with evidence instead of guesswork.
 
 **In one sentence:** This course teaches you to design, build, calibrate, and operate automated evaluations for multi-turn AI agents — from the Three Gulfs and error analysis through grader design, statistical rigor, trace review, and safety red-teaming, into production CI/CD and systematic improvement — so you can ship agent changes and model upgrades with evidence instead of guesswork.
 
@@ -46,7 +49,7 @@ updated: 2026-12-22
 
 ## The 60-second mental model
 
-An **eval** gives an agent a **task**, runs a **trial** in an isolated environment, records the **transcript** and final **outcome**, and applies **graders** (code-based, model-based, human) whose scores aggregate into metrics. Every application must bridge the **Three Gulfs** — Comprehension (developer ↔ data), Specification (developer ↔ agent), and Generalization (data ↔ agent) — with the iterative **Analyze → Measure → Improve** lifecycle: read traces and label failure modes, quantify them with calibrated evaluators, then fix the gulf the evidence points to. Because agents act across many turns and outputs vary run to run, you run multiple trials and report both **`pass@k`** (at least one success in k tries) and **`pass^k`** (all k trials succeed), always with uncertainty and transcript review.
+An **eval** gives an agent a **task**, runs a **trial** in an isolated environment, records the **transcript** and final **outcome**, and applies **graders** (code-based, model-based, human) whose scores aggregate into metrics. Every application must bridge the **Three Gulfs** — Comprehension (developer ↔ data), Specification (developer ↔ agent), and Generalization (data ↔ agent) — with the iterative **Analyze → Measure → Improve** lifecycle: read traces and label failure modes, quantify them with calibrated evaluators, then fix the gulf the evidence points to. Because agents act across many turns and outputs vary run to run, you run multiple trials and report both **`pass@k`** (at least one success in k tries) and **`pass^k`** (all k trials succeed), always with uncertainty and transcript review [4][3].
 
 Production adds a **Swiss Cheese defense**: automated CI regression gates, capability suites that aim to saturate, online monitoring, guardrails in the critical path, A/B tests, human review interfaces and trace EDA, and adversarial red teams — no single layer catches everything.
 
@@ -67,6 +70,8 @@ flowchart TD
     O --> P
     H -->|"new failures feed golden sets and taxonomy"| A
 ```
+
+*Figure 1: The course's master architecture. The Three Gulfs motivate the Analyze → Measure → Improve lifecycle; measurement feeds a Swiss Cheese production defense whose automated, online, and human-review layers route newly discovered failures back into analysis and golden datasets [1][2].*
 
 ## Theme 1 — Foundations and error analysis
 
@@ -143,3 +148,13 @@ Every chapter links the following single-source-of-truth notes in `02_Atomic_Con
 - [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/MCP_Protocol_And_OAuth21|MCP Protocol and OAuth 2.1]] — tool surface and protocol where indirect prompt injection and tool-call verification matter most.
 - [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Code_Mode_And_Sandboxes|Code Mode and Sandboxes]] — code-execution tool patterns and sandbox boundary design for tool-use agents.
 - [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agentic_SDLC_And_Verification|Agentic SDLC and Verification]] — eval-driven development and CI gates as part of shipping agentic software.
+
+## References
+
+[1] Shreya Shankar, Hamel Husain (2026). *Evals for AI Engineers: Improving Applications with Foundation Models*. O'Reilly Media. ISBN 979-8-341-66072-4. — Primary textbook for the Three Gulfs, error analysis, graders, judge calibration, and production evaluation.
+
+[2] Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann, et al. (2024). *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — establishes iterative human validation of LLM evaluators and criteria.
+
+[3] Shunyu Yao, Noah Shinn, Pedram Razavi, et al. (2024). *τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains.* arXiv:2406.12045. https://arxiv.org/abs/2406.12045 — defines multi-turn tool-agent evaluation with `pass^k` reliability.
+
+[4] Mark Chen, Jerry Tworek, Heewoo Jun, et al. (2021). *Evaluating Large Language Models Trained on Code.* arXiv:2107.03374. https://arxiv.org/abs/2107.03374 — introduces the unbiased `pass@k` estimator for code generation.

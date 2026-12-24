@@ -4,6 +4,7 @@ domain: AI
 level: intermediate
 status: consolidated
 sources:
+  - "Maarten Grootendorst & Jay Alammar, An Illustrated Guide to AI Agents (O'Reilly, 2025/2026 Early Release), Ch. 5 Tooling"
   - "AI Engineering from Scratch — Phase 13 (Tools and Protocols), lessons 01–05, 19–22, 24–27, and 32–45"
   - "AI Engineering from Scratch — A2A 101 and Reverse Engineering 101 manuals"
   - "Model Context Protocol Specification"
@@ -25,12 +26,15 @@ tags:
   - opentelemetry
   - routing
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # A2A, Agent Skills, and Tool Ecosystems
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#03 — Prompting, agents, and protocols|03 — Prompting, agents, and protocols]]
+
+> [!abstract] Abstract
+> A language model emits tokens while a real system performs actions, so every tool ecosystem — provider function calling, Model Context Protocol (MCP), Agent-to-Agent (A2A), and Agent Skills — is a contract that turns model intent into structured, validated, auditable operations around one invariant loop: describe, decide, execute, observe [1][2]. Tool-use research shows that models can learn to call APIs from documentation and that specification quality strongly affects selection accuracy [1][2], while code-acting agents extend tool execution toward sandboxed programs [3]. Vertically, MCP connects an agent to tools and resources; horizontally, A2A connects opaque peer agents through Agent Cards, `messageId`s, server-owned task ids, nine task states, and typed artifacts; procedurally, Agent Skills package reusable knowledge with three-level progressive disclosure but confer no authority of their own. This concept preserves the full four-step lifecycle, provider encodings, A2A protocol rules, skill packaging and five control layers, OTel GenAI observability, and AI-assisted reverse engineering evidence discipline, enriched with Grootendorst and Alammar's tooling framing [4].
 
 **In one sentence:** A language model emits tokens while a real system performs actions, so every tool ecosystem — provider function calling, Agent-to-Agent (A2A), and Agent Skills — is a contract that turns model intent into structured, validated, auditable operations around one invariant loop: describe, decide, execute, observe.
 
@@ -43,6 +47,16 @@ An LLM's entire output surface is a probability distribution over the next token
 Three boundaries matter in practice. **Vertical tools** connect one agent to external capabilities (function calling, MCP). **Horizontal protocols** connect independent agents that cannot see inside each other (A2A).
 
 **Packaged procedural knowledge** (Agent Skills) tells an agent how to perform a multi-step procedure using whatever tools its host grants. Think of a contractor with a tool belt: the belt holds tools (function calling), the supplier catalog is a vertical interface, a subcontractor is a horizontal peer whose internal methods stay private, and a binder of standard operating procedures is a skill — useful, but it grants no authority the contractor does not already have.
+
+Grootendorst and Alammar ground this in the agent tooling chapter [4]: the model's tool use is "select a tool, format the call, execute externally, integrate the observation," and the quality of each step depends on the tool description and schema shown in context. MCP standardizes vertical tool discovery; A2A and Skills extend the same contract across peers and procedures.
+
+> [!note] Formal definition — tool contract
+> A tool contract is a tuple $T = (n, d, s_{\text{in}}, s_{\text{out}}, g, \text{ann})$ where $n$ is a unique name, $d$ a natural-language description, $s_{\text{in}}$ and $s_{\text{out}}$ JSON schemas for arguments and results, $g$ an executor not visible to the model, and $\text{ann}$ behavioral annotations. A call $c = (n, a)$ is valid iff $a \models s_{\text{in}}$ and the host's permission predicate $\pi(u, n)$ holds for user $u$.
+
+Symbol legend: $T$ tool contract; $n$ tool name; $d$ description used by the model for selection; $s_{\text{in}}, s_{\text{out}}$ input and output schemas; $g$ host-side executor; $\text{ann}$ hints such as read-only/idempotent; $c$ tool call; $a$ arguments; $\pi$ host authorization policy; $u$ calling user or role.
+
+> [!info] New to tool ecosystems?
+> Imagine a skilled tradesperson who only speaks in written work orders. A **tool belt** is function calling — the tradesperson names a tool and hands over exact dimensions. The **supplier catalog** is MCP — a standard way to browse and order from any warehouse. A **subcontractor** is A2A — you send a task and receive a finished artifact, but you never see inside their workshop. A **standard operating procedure binder** is an Agent Skill — it tells them how to approach a recurring job, but it does not grant them keys to your building.
 
 ## 2. Internal mechanics (deep dive)
 
@@ -73,6 +87,8 @@ sequenceDiagram
     M-->>H: final answer or another tool_call
     H-->>U: final answer
 ```
+
+*Figure 1: The four-step tool interface lifecycle as a sequence. The host validates and executes between the model's call and the tool observation, and every result carries the originating call id.*
 
 The call `id` is the correlation key. A model can emit multiple calls in one turn, the host can finish them out of order or stream them incrementally, and the id prevents a result from attaching to the wrong call — for correctness and for audit trails.
 
@@ -108,6 +124,8 @@ flowchart LR
     A -->|"OpenTelemetry trace context"| O["Span exporter<br/>gen_ai.* attributes"]
 ```
 
+*Figure 2: Vertical MCP versus horizontal A2A from one host. MCP exposes tools and resources; A2A discovers an opaque peer via its Agent Card and exchanges messages, task states, and artifacts under an OpenTelemetry trace.*
+
 Core A2A rules:
 
 | Rule | Meaning |
@@ -119,6 +137,8 @@ Core A2A rules:
 | **Artifacts carry results** | Typed outputs (text, JSON, images, files) live in artifacts rather than chat messages. |
 | **Ordered events** | Task events arrive in order; streaming and push notifications deliver updates. |
 | **Credentials on every request** | Credentials travel in HTTP headers on every request because there is no session guarantee. |
+
+*Table 1: Core A2A protocol rules governing opacity, ownership, task states, artifacts, ordering, and credentials.*
 
 A2A deliberately guarantees less than people assume: **no registry, no credentials, no retention promise, and no exactly-once effect**. Client implementations should keep each binding in one module, treat everything behind a remote endpoint as private, mint a fresh `messageId` per message, read outputs from artifacts, and send credentials on every request. Server-side, task state transitions (`TASK_STATE_SUBMITTED` -> `TASK_STATE_WORKING` -> `TASK_STATE_INPUT_REQUIRED` -> `TASK_STATE_COMPLETED`) can be recorded and verified against streamed frames.
 
@@ -145,6 +165,14 @@ Classify the primitive before packaging it: a prompt shapes one interaction, rep
 | **1. Discovery metadata** | `name` plus a description with capability and trigger boundary | Roughly 100 tokens per entry in the catalog; always present so the model can decide relevance. |
 | **2. Active `SKILL.md` body** | Task boundary, default workflow, branch conditions, direct references, tool contracts, failure behavior, verification | Recommended under 500 lines; read as a map and procedure, not an encyclopedia. |
 | **3. Supporting resources** | `references/` prose and data, `scripts/` deterministic computation, `assets/` templates and fixtures | Loaded only when a branch requires them. Branch-specific references ("for a container image, read `references/container-release.md`") are testable; "read `references/` for more" is not. |
+
+*Table 2: Three-level progressive disclosure in Agent Skills, from always-loaded metadata to branch-loaded resources.*
+
+The expected catalog token cost scales with the number of skills, but body and resource cost scales only with the activated branches:
+
+$$C_{\text{skill system}} = \underbrace{\sum_{i=1}^{S} c_{\text{meta}}(i)}_{\text{always loaded}} + \underbrace{\sum_{j \in A} c_{\text{body}}(j)}_{\text{activated}} + \underbrace{\sum_{r \in R(A)} c_{\text{res}}(r)}_{\text{branch-loaded}}$$
+
+Symbol legend: $S$ installed skills; $c_{\text{meta}}(i)$ discovery metadata token cost for skill $i$ (~100 each); $A$ set of activated skills; $c_{\text{body}}(j)$ active `SKILL.md` body cost; $R(A)$ resources referenced by the chosen branches; $c_{\text{res}}(r)$ resource token cost. This is the same progressive-disclosure principle as memory paging and the context-window budget.
 
 **Discovery is a compiler pipeline, not a directory scan.** Scopes such as workspace, user, administrator, plugin, and built-in need an explicit precedence policy, because duplicate names can otherwise resolve by discovery order. Collisions need identity beyond `name`: scope, source path, and selection status belong in the catalog entry, and shadowed candidates should appear in diagnostics. Resource paths are a trust boundary, so a reference must resolve inside the skill directory.
 
@@ -212,6 +240,8 @@ Host tooling examples include a CLI agent that inspects an artifact without Java
 | **Security boundary** | Host validation and approval | OAuth 2.1, descriptor pinning, routing checks | Credentials on every request; opacity | None of its own; relies on capability, policy, approval, sandbox, verification layers |
 | **Failure mode if misused** | Permissive schema causes side effects | Confused deputy via header/body mismatch | Assumed guarantees (registry, exactly-once) | Treating instructions as sandbox enforcement |
 
+*Table 3: Provider function calling, MCP, A2A, and Agent Skills compared by connection type, unit of exchange, ownership, security boundary, and misuse failure mode.*
+
 MCP specifics — modern stateless `2026-07-28` requests carrying version and capabilities in `params._meta`, `server/discover`, JSON-RPC 2.0 envelopes, transport header/body agreement (`-32020`), unsupported version (`-32022`), descriptor digests, OAuth 2.1 with PKCE and issuer/audience binding — belong to [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/MCP_Protocol_And_OAuth21|MCP Protocol and OAuth 2.1]] and are summarized here only for contrast.
 
 ## 3. Cross-domain connections
@@ -237,6 +267,8 @@ MCP specifics — modern stateless `2026-07-28` requests carrying version and ca
 | Binary reconstruction compiles but is wrong | Decompiler pseudocode treated as observed behavior; no independent oracle | Byte or grid mismatches under harness; invented helper | Score on bytes, grid, fuzz, names, citations, and provenance; keep unknowns revisioned and confidence explicit. |
 | Trace cannot explain a failed run | Spans record only the final answer | Missing tool name, arguments, or stop reason | Record `gen_ai.tool.name`, `gen_ai.tool.call.id`, arguments, validation result, exit code, cost, and stop reason; gate content capture for privacy. |
 
+*Table 4: Tool-ecosystem failure modes with diagnostic signals and fixes.*
+
 **Bad:** Shipping a skill whose frontmatter description is "Helps with releases", storing host-specific flags in core fields, and trusting its body text to keep the agent inside the repository.
 
 **Good:** Write "Validate a release candidate and produce a readiness report. Use when the user asks whether a version is ready to publish.", keep branch-specific references explicit, enforce containment with sandbox and path checks, and test trigger precision and recall before release.
@@ -252,48 +284,82 @@ MCP specifics — modern stateless `2026-07-28` requests carrying version and ca
 | Routing layer | Medium | Adds one hop | Medium | Multi-provider fallback, cost control, PII redaction, and auditability. |
 | Code Mode | Medium | Medium | Medium to high | Huge APIs or loops/aggregation where per-operation tool schemas would flood context; see [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Code_Mode_And_Sandboxes\|Code Mode and Sandboxes]]. |
 
+*Table 5: Tool ecosystem options compared by cost, latency, complexity, and best fit.*
+
 **Use this when:** You need typed, auditable actions from a model, reusable tool servers, cross-agent interoperability, or a portable procedural package that does not bloat the context window.
 
 **Choose an alternative when:** A single host-declared tool or plain code call suffices (skip protocols), both agents live in one process you control (use direct function calls rather than A2A), or a one-paragraph instruction answers the need (skip a skill package).
 
 **Anti-pattern to avoid:** Hiding authority in a skill, assuming A2A gives exactly-once execution, or trusting a decompiler reconstruction without an independent verification oracle.
 
-## 6. Sources and evolution
+## 6. Key takeaways
 
-- **AI Engineering from Scratch, Phase 13 (lessons 01–05):** contributed the four-step tool interface, pure versus consequential tools, turn-limit breaker, provider encoding translation, parallel/streaming buffers, structured-output validation-first pipeline, and schema linting checks.
-- **AI Engineering from Scratch, Phase 13 (lessons 19–22, 24–27) and A2A 101 manual:** contributed A2A's three layers (Protobuf model, eleven RPC operations, three bindings), Agent Cards, nine states with four terminal, artifacts, ordered streaming and push updates, the guarantee list (no registry, credentials, retention, or exactly-once), the `A2A_VERSION = "1.0"` constant, skills directory and frontmatter contract, discovery scopes and collision policy, three progressive-disclosure levels, invocation routing, five control layers, and release-gate evaluations.
-- **Model Context Protocol Specification:** contributed the vertical boundary and wire-protocol contrast referenced in this note.
-- **AI Engineering from Scratch, Phase 13 (lessons 32–45) and Reverse Engineering 101 manual:** contributed the ELF-to-disassembly-to-lifting pipeline, calling conventions and idioms, DWARF type recovery, dynamic analysis, bytecode and managed formats, CRITIC-style comparison tool views, the 16-field evidence record with observed/derived/inferred confidence and hash-chained unknowns, rebuild-and-prove-equal harness scoring, the bounded MCP scoring server, poisoned-string warning, and host-tooling import latency expectations.
-- **OpenTelemetry GenAI Semantic Conventions and Phase 13 lesson 20:** contributed span categories, `CLIENT` versus `INTERNAL` span kinds, token and tool attributes, content-capture gates, and W3C trace context propagation across MCP.
-- **Phase 13 lesson 21:** contributed the LLM routing layer with alias mapping, fallback chains on 5xx, cost tracking, PII redaction, and task-aware routing.
-- **Evolution:** Tool contracts began as per-provider function-calling JSON, generalized into MCP as a shared vertical wire protocol, and added A2A for horizontal agent interoperability. Agent Skills standardized packaged procedural knowledge with progressive disclosure. Version labels such as MCP `2026-07-28`, A2A `v1.0.1` versus constant `"1.0"`, and host CLI/provider versions are dated snapshots that should be re-verified against current releases.
+- Every tool ecosystem reduces to describe → decide → execute → observe, with call ids correlating results and validation failing before side effects.
+- Strict schemas, snake_case names, closed enums, and lint checks make tools reliable; permissive schemas push failures to execution time.
+- MCP is vertical (agent to tools/resources); A2A is horizontal (agent to opaque peer agent with Agent Cards, server-owned task ids, nine states, and artifacts).
+- A2A guarantees no registry, no credential handling, no retention, and no exactly-once effects; clients mint fresh `messageId`s and send credentials every request.
+- Agent Skills provide three-level progressive disclosure; `allowed-tools` and prose are not isolation, and five independent control layers enforce consequences.
+- OpenTelemetry GenAI spans should capture tool name, call id, arguments, validation result, exit code, cost, and stop reason, with content capture gated.
+- AI-assisted reverse engineering requires hashed, confidence-tagged evidence and independent oracles (bytes, grid, fuzz, names, citations, provenance).
+- Tool descriptions are part of the prompt and shape selection quality; good descriptions state capability and trigger boundary [1][2][4].
 
 ## Active recall
 
-**Question 1:** Name the four steps of the tool interface lifecycle and explain why the call `id` is mandatory.
+### Question 1
 
-> [!info]- Solution
+Name the four steps of the tool interface lifecycle and explain why the call `id` is mandatory.
+
+> [!success]- Show solution
 > **Answer:** Describe (host advertises schemas), decide (model answers, calls tools, or refuses), execute (host validates and runs), observe (host appends a result with matching id and re-invokes the model). The id correlates each result to its call.
 >
 > **Why:** Parallel calls finish out of order and streamed arguments arrive in fragments; without the id, results attach to wrong calls and auditing becomes impossible.
 
-**Question 2:** How do A2A and MCP differ in direction and guarantees, and what should an A2A client never assume?
+### Question 2
 
-> [!info]- Solution
+How do A2A and MCP differ in direction and guarantees, and what should an A2A client never assume?
+
+> [!success]- Show solution
 > **Answer:** MCP is vertical (agent to tools and resources); A2A is horizontal (agent to opaque peer agent). A client must never assume a registry, credential handling, retention, or exactly-once effects; it mints fresh `messageId`, lets the server own task ids, reads results from artifacts, and sends credentials every request.
 >
 > **Why:** A2A targets independent, possibly competing agents; opacity plus explicit task and artifact contracts preserves implementation freedom and prevents task hijacking.
 
-**Question 3:** A team puts a 200-line deployment procedure into a skill and also registers `bash` and `write` tools. What does the skill architecture provide, and what must still be enforced by the host?
+### Question 3
 
-> [!info]- Solution
+A team puts a 200-line deployment procedure into a skill and also registers `bash` and `write` tools. What does the skill architecture provide, and what must still be enforced by the host?
+
+> [!success]- Show solution
 > **Answer:** The skill provides three-level progressive disclosure (catalog metadata, `SKILL.md` body, branch-loaded resources) and routing via its capability-plus-trigger description. The host must enforce capability exposure, permission policy, approval gates, sandbox isolation, and verification gates; `allowed-tools` is not isolation.
 >
 > **Why:** Skills are model-readable context, not a security boundary; each of the five control layers covers a failure the others miss.
 
-**Question 4:** In an AI-assisted binary reconstruction, what is the difference between `observed`, `derived`, and `inferred` evidence, and why does "it compiles and tests pass" not verify the reconstruction?
+### Question 4
 
-> [!info]- Solution
+In an AI-assisted binary reconstruction, what is the difference between `observed`, `derived`, and `inferred` evidence, and why does "it compiles and tests pass" not verify the reconstruction?
+
+> [!success]- Show solution
 > **Answer:** `observed` is read from bytes or a run, `derived` is computed from observed records, and `inferred` is an expectation not yet observed. Compiling and passing a test only shows conformance to that test suite; verification requires byte comparison, grid agreement, fuzzing, DWARF name checks, citation checks, and provenance.
 >
 > **Why:** A model can synthesize a confident reconstruction that compiles yet invents a helper or gets a constant wrong; an empty list or missing coverage is unknown, not absence.
+
+### Question 5
+
+A model emits two parallel `tools/call` requests, one times out and one succeeds, and streamed argument chunks for a third arrive later. What host-side mechanisms must exist before the model sees observations?
+
+> [!success]- Show solution
+> **Answer:** A stream accumulator that buffers argument fragments until the final chunk, schema validation before execution, id-keyed correlation so out-of-order results attach to the correct call, and timeouts/turn limits with structured error observations.
+>
+> **Why:** Reassembling results by id preserves correctness under concurrency, and validation plus timeouts keep malformed or stalled calls from becoming side effects or infinite loops.
+
+## References
+
+[1] Timo Schick, Jane Dwivedi-Yu, Roberto Dessì et al. (2023). *Toolformer: Language Models Can Teach Themselves to Use Tools.* arXiv:2302.04761. https://arxiv.org/abs/2302.04761 — Language models can learn when and how to call external tools via structured API requests.
+
+[2] Shishir G. Patil, Tianjun Zhang, Xin Wang et al. (2023). *Gorilla: Large Language Model Connected with Massive APIs.* arXiv:2305.15334. https://arxiv.org/abs/2305.15334 — API-calling LLM grounded in documentation; quality of tool descriptions drives selection accuracy.
+
+[3] Xingyao Wang, Yangyi Chen, Lifan Yuan et al. (2024). *Executable Code Actions Elicit Better LLM Agents (CodeAct).* arXiv:2402.01030. https://arxiv.org/abs/2402.01030 — Code-as-action interface for tool-using agents in sandboxes.
+
+[4] Maarten Grootendorst & Jay Alammar (2025/2026 Early Release). *An Illustrated Guide to AI Agents.* O'Reilly Media. ISBN 979-8-341-66269-8. — Primary book: Ch. 5 Tooling, used for the tool-description contract and agent tooling loop.
+
+[5] Shunyu Yao, Jeffrey Zhao, Dian Yu et al. (2022). *ReAct: Synergizing Reasoning and Acting in Language Models.* arXiv:2210.03629. https://arxiv.org/abs/2210.03629 — The reason–act–observe loop underlying tool ecosystems.
+
+[6] Theodore R. Sumers, Shunyu Yao, Karthik Narasimhan et al. (2023). *Cognitive Architectures for Language Agents.* arXiv:2309.02427. https://arxiv.org/abs/2309.02427 — Control architecture separating tool actions from memory and planning.

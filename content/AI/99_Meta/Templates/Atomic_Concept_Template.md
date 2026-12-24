@@ -4,85 +4,120 @@ domain: AI
 level: intermediate
 status: in_progress
 sources:
-  - "Exact source 1"
-  - "Exact source 2"
+  - "Exact book title, author (Publisher, Year), Chapter N: Section title"
+  - "Verified academic paper [1]: Author(s), Year, Title, arXiv/DOI"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
+  - "[[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI|Mathematics for AI]]"
 tags:
   - ai
   - ai-engineering
   - topic-tag
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # {{Title}}
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#02 — LLM applications and RAG|LLM Applications and RAG]]
 
+> [!abstract] Abstract
+> {{One tight scholarly paragraph (3–4 sentences) stating the engineering or mathematical problem, the core mechanism, the key theoretical or empirical finding with inline citations `[1][2]`, and the scope of this concept note.}}
+
 **In one sentence:** {{One-sentence definition of the concept and the problem it solves.}}
 
 **If you remember only one thing:** {{The single durable takeaway a practitioner must retain.}}
 
-## 1. Intuition and mental model
+> [!info] New to {{topic}}?
+> {{Everyday analogy that makes the concept concrete before any formalism. Keep it to two or three sentences.}}
 
-{{Open with the real engineering problem this concept solves. Use an everyday analogy and plain language before any formula or formal notation. Two to four short sentences per paragraph.}}
-
-{{Add one small mental-model diagram only if it clarifies the flow; quote every node label containing punctuation.}}
+{{One short orienting paragraph connects the analogy to the technical setting so callouts are never stacked back-to-back.}}
 
 ```mermaid
 flowchart LR
-    A["Input"] --> B["Mechanism"]
-    B --> C["Outcome"]
+    A["Input / problem"] --> B["Core mechanism"]
+    B --> C["Observed outcome"]
 ```
 
-## 2. Internal mechanics (deep dive)
+*Figure 1: {{Caption naming the flow, the inputs, and the outcome shown in the diagram.}}*
 
-{{Explain the complete architecture and protocol behavior. Merge every unique detail, formula, worked numeric example, code or configuration block, and comparison table from all overlapping sources. Do not drop source-specific facts.}}
+## 1. Intuition and formal definitions
 
-{{No hard-wrapped prose. Keep each paragraph two to four sentences and place blank lines around every table, list, callout, and code block.}}
+{{Open with the real engineering or mathematical problem this concept solves, in plain language before notation. Two to four sentences per paragraph and no mid-sentence hard wraps.}}
+
+> [!note] Formal definition
+> {{Precise mathematical or protocol definition in words and LaTeX.}}
+
+$$
+{{Core equation}}
+$$
+
+| Symbol | Meaning | Units / domain |
+|---|---|---|
+| ${{x}}$ | {{What the symbol represents}} | {{Domain or units}} |
+| ${{y}}$ | {{What the symbol represents}} | {{Domain or units}} |
+| ${{\theta}}$ | {{Learnable parameter or constant}} | {{Domain or units}} |
+
+{{Worked interpretation of the definition shows which term controls which behavior.}}
+
+> [!question]- Think first: {{Concrete prediction question on the mechanism just defined.}}
+> **Solution:** {{Concise answer and the failure mode or trade-off it reveals.}}
+
+{{A paragraph of prose separates consecutive callouts and bridges to the mechanics.}}
+
+## 2. Deep-dive mechanics
+
+{{Explain the complete architecture, algorithm, or derivation. Preserve every unique formula, worked numeric example, code block, and comparison from the sources.}}
 
 | Mechanism | Purpose | Key parameter or limit |
 |---|---|---|
-| Example row | Example purpose | Example value |
+| {{Mechanism row 1}} | {{Why it exists}} | {{Concrete bound or default}} |
+| {{Mechanism row 2}} | {{Why it exists}} | {{Concrete bound or default}} |
+| {{Mechanism row 3}} | {{Why it exists}} | {{Concrete bound or default}} |
 
-{{Add a worked numeric example with concrete inputs and outputs so the math is checkable.}}
+*Table 1: {{What the comparison shows and the units or conventions used.}}*
+
+{{Worked numerical example with concrete inputs and outputs so every arithmetic step is checkable.}}
 
 ```python
 # Minimal runnable snippet illustrating the mechanism.
+import torch
+
+x = torch.randn(2, 4)
+w = torch.randn(4, 3) / 4 ** 0.5
+y = x @ w
+print(y.shape, y.dtype)
 ```
 
-{{When sources disagree by specification era, API generation, pricing snapshot, or formula convention, capture both in a visible technical rigor callout. Separate callouts with normal prose or a heading; never stack two callouts back-to-back.}}
+> [!warning] Production / technical rigor note
+> {{State the conflicting claim or book simplification, the current default convention, the outdated exception, and the date or context of each source. Say explicitly which convention is recommended and why.}}
 
-> [!warning] Technical rigor note
-> {{State the conflicting claim, the current or default convention, the outdated exception, and the date or context of each source. Explicitly say which value is recommended and why.}}
+{{Second checkpoint on a production failure mode or diagnostic signal.}}
 
-{{Place two or three collapsed checkpoints mid-chapter to force prediction before revealing the rest of the explanation. Put at least one prose paragraph or heading between any two callouts.}}
+> [!question]- Think first: {{Scenario question that tests a production failure mode or diagnostic signal.}}
+> **Solution:** {{Diagnostic signal and corrective action.}}
 
-> [!question]- Think first: {{Question that tests the mental model or a parameter trade-off?}}
-> {{Answer with the reasoning and the failure mode avoided.}}
-
-{{Continue the mechanics after the checkpoint.}}
-
-> [!question]- Think first: {{Question that tests a production failure mode or diagnostic signal?}}
-> {{Answer with the diagnostic and fix.}}
+{{Closing mechanics paragraph connects the math to observable system behavior.}}
 
 ## 3. Cross-domain connections
 
-{{Link two to four contextually relevant sibling notes that exist inside `Learning/`. Use full canonical paths and keep the analysis one-way from AI into other domains. Replace the example rows below with verified targets for this concept.}}
+{{Link two to four contextually relevant sibling notes that exist inside `Learning/`. Keep the analysis one-way from AI into other domains.}}
 
 | Related domain | Verified note | How it connects |
 |---|---|---|
 | Nutanix / NAIA | [[Nutanix/NAIA/NAIA\|NAIA — Hub]] | {{Concrete technical parallel}} |
 | Monitoring / Splunk | [[Monitoring/Splunk/02_Architecture_Indexing_And_SPL_Essentials\|Splunk Architecture, Indexing, and SPL Essentials]] | {{Concrete technical parallel}} |
+| Mathematics | [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI\|Mathematics for AI]] | {{Shared formal foundation}} |
 
-## 4. Common traps and troubleshooting
+*Table 2: Cross-domain links that reuse the same mechanism outside the immediate topic.*
 
-{{Describe real production failure modes, how to detect each, and the fix. Use crisp contrasts instead of vague warnings.}}
+## 4. Traps and troubleshooting
+
+{{Describe real failure modes, how to detect each, and the fix. Use crisp contrasts instead of vague warnings.}}
 
 | Symptom | Likely root cause | Diagnostic signal | Fix |
 |---|---|---|---|
-| Example symptom | Example cause | Example trace, metric, or log signal | Example corrective action |
+| {{Symptom}} | {{Cause}} | {{Trace, metric, or log signal}} | {{Corrective action}} |
 
 **Bad:** {{Describe the common anti-pattern or misconfiguration.}}
 
@@ -105,36 +140,51 @@ flowchart LR
 
 ## 6. Sources and evolution
 
-- **Source 1:** {{Exact chapter or section and the unique technical detail it contributed.}}
-- **Source 2:** {{Exact chapter or section and the unique technical detail it contributed.}}
+- **Book chapter:** {{Exact chapter and section plus the unique technical detail it contributed.}}
+- **Academic paper [1]:** {{What claim, derivation, or result the paper establishes.}}
 - **Evolution:** {{How the guidance changed across specification eras, library versions, or source notes, plus any dated snapshot that requires re-verification.}}
 
 ## Active recall
 
-**Question 1:** {{Architecture question testing why the mechanism exists and how its parts interact.}}
+**Question 1:** {{Scenario question testing why the mechanism exists and how its parts interact.}}
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** {{Concise model answer.}}
 >
 > **Why:** {{Reasoning and the misconception it corrects.}}
 
-**Question 2:** {{Parameter or formula question with a numeric or protocol detail.}}
+**Question 2:** {{Numerical or formula question with a concrete calculation.}}
 
-> [!info]- Solution
-> **Answer:** {{Concise model answer with the calculation or sequence.}}
+> [!success]- Show solution
+> **Answer:** {{Answer with the calculation or derivation step.}}
 >
 > **Why:** {{Reasoning and the edge case that changes the result.}}
 
-**Question 3:** {{Troubleshooting question about a production failure mode.}}
+**Question 3:** {{Production troubleshooting scenario.}}
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** {{Diagnostic steps and fix.}}
 >
 > **Why:** {{Why the signal points to that root cause.}}
 
-**Question 4:** {{Trade-off or design question about choosing between alternatives.}}
+**Question 4:** {{Design or trade-off question choosing between alternatives.}}
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** {{Decision and conditions.}}
 >
 > **Why:** {{Cost, latency, or risk reasoning behind the choice.}}
+
+**Question 5:** {{Code-reading or implementation question.}}
+
+> [!success]- Show solution
+> **Answer:** {{Expected output and implementation detail.}}
+>
+> **Why:** {{Why a subtle bug or shortcut fails.}}
+
+## References
+
+[1] {{Author(s) (Year). *Title.* Venue / arXiv:XXXX.XXXXX. https://arxiv.org/abs/XXXX.XXXXX — One-line contribution.}}
+
+[2] {{Author(s) (Year). *Title.* Venue / DOI. https://doi.org/... — One-line contribution.}}
+
+[3] {{Author(s) (Year). *Primary textbook.* Publisher. ISBN ... — Chapter and section used.}}

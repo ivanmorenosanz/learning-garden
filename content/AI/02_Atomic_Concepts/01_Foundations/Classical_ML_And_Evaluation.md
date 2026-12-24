@@ -5,6 +5,7 @@ level: fundamentals
 status: consolidated
 sources:
   - "AI Engineering from Scratch, Phase 02 — ML Fundamentals (lessons 02–21)"
+  - "Deisenroth, Faisal, and Ong, Mathematics for Machine Learning (2020), Chapters 5, 10–12"
   - "Hastie, Tibshirani, and Friedman, The Elements of Statistical Learning (2nd ed.)"
   - "James, Witten, Hastie, and Tibshirani, An Introduction to Statistical Learning (2nd ed.)"
   - "Chip Huyen, Designing Machine Learning Systems (O'Reilly Media, 2022)"
@@ -13,6 +14,7 @@ related:
   - "[[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI|Mathematics for AI]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd|Deep Learning and Autograd]]"
   - "[[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Evaluation_And_Metrics|RAG Evaluation and Metrics]]"
+  - "[[AI/01_Courses/Math_For_ML/Math_For_ML|Mathematics for Machine Learning course]]"
 tags:
   - ai
   - ai-engineering
@@ -22,12 +24,15 @@ tags:
   - mlops
   - drift
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Classical ML and Evaluation
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#01 — Foundations and core models|01 — Foundations and core models]]
+
+> [!abstract] Abstract
+> Classical machine learning converts statistical estimation into decision systems through linear and probabilistic models, trees, margin classifiers, nearest neighbors, and ensembles, and remains the default on tabular data. The unifying mechanisms are maximum likelihood, regularized empirical risk minimization, and the bias-variance decomposition, with latent-variable models such as Gaussian mixtures fitted by expectation-maximization [1] and margin classifiers expressed through kernelized duals and support vectors [2]. In production, model quality is bounded by evaluation design, leakage prevention, and drift monitoring rather than by the estimator alone. This note collects those estimators, evaluation metrics, feature-pipeline invariants, and monitoring heuristics in one reference.
 
 **In one sentence:** Classical machine learning turns mathematics into decision systems through linear and probabilistic models, trees, margins, nearest neighbors, and ensembles, and those same models still carry most production AI on tabular data when paired with rigorous evaluation and reliable feature pipelines.
 
@@ -43,15 +48,29 @@ The everyday mental model is a diagnosis workflow. A linear model asks "what wei
 
 Evaluation is the discipline of estimating how that decision system behaves on data it has not seen, and production ML is the discipline of keeping the distribution of that data consistent with what training assumed.
 
+```mermaid
+flowchart LR
+  D["Data and labels"] --> S["Split honestly: train, validation, test"]
+  S --> M["Choose estimator: linear, tree, SVM, k-NN, ensemble"]
+  M --> CV["Cross-validation and metric selection"]
+  CV --> P["Feature store: point-in-time join and skew checks"]
+  P --> DEP["Deploy with threshold and drift monitors"]
+  DEP --> FB["Delayed labels feed outcome monitors"]
+  FB --> M
+```
+*Figure 1: The classical ML lifecycle from data split through deployment and feedback.*
+
 ## 2. Internal mechanics (deep dive)
 
 ### 2.1 Taxonomy of learning problems
+
+*Table 1: Learning families, label availability, and representative estimators.*
 
 | Family | Labels | Typical tasks | Representative models in this note |
 | --- | --- | --- | --- |
 | Supervised regression | Continuous target | Price prediction, demand forecasting, latency estimates | Linear regression, ridge, regression trees, gradient-boosted trees |
 | Supervised classification | Discrete class or probability | Fraud detection, spam, churn, triage routing | Logistic regression, decision trees, SVMs, k-NN, random forests, boosting |
-| Unsupervised | None | Clustering, dimensionality reduction, anomaly detection | k-means, PCA, isolation forests, autoencoders |
+| Unsupervised | None | Clustering, dimensionality reduction, anomaly detection | k-means, PCA, GMM, isolation forests, autoencoders |
 | Self-supervised | Labels derived from inputs | Next-token prediction, masked-token prediction, contrastive pretraining | Transformer and embedding models |
 | Reinforcement learning | Delayed reward from environment | Sequential control, planning, alignment post-training | See [[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training\|RL and Post-Training]] |
 
@@ -64,6 +83,13 @@ Regression predicts a continuous number from features. For one feature, fitting 
 $$
 w = \frac{\text{Cov}(x, y)}{\text{Var}(x)} = \frac{\sum_i (x_i - \bar{x})(y_i - \bar{y})}{\sum_i (x_i - \bar{x})^2}, \qquad b = \bar{y} - w\bar{x}.
 $$
+
+| Symbol | Meaning |
+| --- | --- |
+| $x_i, y_i$ | Feature value and target for training point $i$ |
+| $\bar{x}, \bar{y}$ | Sample means of feature and target |
+| $w, b$ | Slope and intercept of the fitted line |
+| $\alpha$ | L2 regularization strength |
 
 Gradient descent reaches the same solution iteratively. Each point contributes a residual `pred - actual`; a positive residual lowers the weight and a negative residual raises it. For multiple features, the cost is $J = \frac{1}{n}\sum_i (w \cdot x_i + b - y_i)^2$ with gradients $\frac{\partial J}{\partial w} = \frac{2}{n}\sum_i (\text{pred}_i - y_i) x_i$ and $\frac{\partial J}{\partial b} = \frac{2}{n}\sum_i (\text{pred}_i - y_i)$.
 
@@ -98,19 +124,43 @@ A linear regression fit to a binary target can output values outside `[0, 1]`, w
 > [!question]- Think first: Why standardize both `X` and `y` before fitting multiple linear regression, and what symptom appears without it?
 > **Solution:** Features with wildly different units create an ill-conditioned loss surface, so a single learning rate updates large-scale parameters far more than small-scale ones and convergence is slow or unstable. Standardizing makes gradient steps comparable across parameters.
 
-### 2.3 Trees, SVMs, and k-NN
+### 2.3 Trees, SVMs, kernels, and k-NN
 
 **Decision trees** partition the feature space with axis-aligned splits. At each node the algorithm considers candidate thresholds and picks the split that reduces impurity the most. Gini impurity is $1 - \sum_k p_k^2$, entropy is $-\sum_k p_k \log p_k$, and information gain is parent impurity minus the weighted child impurity. For regression trees, variance reduction plays the same role. Midpoint thresholds between consecutive sorted values represent every distinct partition, so testing midpoints is sufficient. A single deep tree is unstable: a small data change can produce a very different tree. Constraints such as `max_depth`, `min_samples_split`, and `min_samples_leaf` control capacity.
 
-**Support vector machines** find the boundary with the widest margin. The linear soft-margin objective trades hinge loss against weight norm:
+**Support vector machines** find the boundary with the widest margin. The linear soft-margin objective trades hinge loss against weight norm [2]:
 
 $$
 \min_{w,b} \; \lambda \lVert w \rVert^2 + \frac{1}{n}\sum_i \max\left(0, 1 - y_i (w \cdot x_i + b)\right).
 $$
 
+| Symbol | Meaning |
+| --- | --- |
+| $w, b$ | Weight vector and bias defining the separating hyperplane |
+| $y_i \in \{-1, +1\}$ | Class label for point $i$ |
+| $\lambda$ | Inverse regularization strength (large $\lambda$ = narrow margin emphasis) |
+| $C$ | Penalty on violations in the dual; roughly $1/(\lambda n)$ in this demo |
+
 Hinge loss is zero for points correctly classified beyond the margin and linear for points inside or misclassified, so only points near the boundary, the support vectors, influence the final classifier. Margin width is $2 / \lVert w \rVert$. The regularization parameter $C$ controls the trade-off: larger $C$ penalizes training errors more strongly (narrower margin, fewer violations), while smaller $C$ widens the margin and tolerates more violations.
 
-The from-scratch implementation expresses this as `lambda_param = 1 / (C * len(X_train))`, so small $C$ means large `lambda_param`. Kernels compute inner products in a higher-dimensional feature space without constructing those features explicitly: polynomial and RBF kernels let a linear SVM learn curved boundaries. Logistic regression uses every training point's gradient; hinge loss is exactly zero for well-classified points, which creates sparse data influence.
+The from-scratch implementation expresses this as `lambda_param = 1 / (C * len(X_train))`, so small $C$ means large `lambda_param`. Kernels compute inner products in a higher-dimensional feature space without constructing those features explicitly: polynomial and RBF kernels let a linear SVM learn curved boundaries [2]. Logistic regression uses every training point's gradient; hinge loss is exactly zero for well-classified points, which creates sparse data influence.
+
+#### 2.3.1 Kernel trick and dual formulation
+
+Introducing multipliers $\alpha_i \ge 0$ for the margin constraints yields the dual problem [2]:
+
+$$
+\max_{\alpha} \; \sum_i \alpha_i - \frac{1}{2}\sum_{i,j} \alpha_i \alpha_j y_i y_j K(x_i, x_j), \quad \text{s.t. } 0 \le \alpha_i \le C, \; \sum_i \alpha_i y_i = 0.
+$$
+
+| Symbol | Meaning |
+| --- | --- |
+| $\alpha_i$ | Dual multiplier; nonzero only for support vectors |
+| $K(x_i, x_j)$ | Kernel $= \phi(x_i) \cdot \phi(x_j)$ in feature space |
+| $K_{\text{RBF}}(x, x')$ | $\exp(-\gamma \lVert x - x' \rVert^2)$ |
+| $K_{\text{poly}}(x, x')$ | $(\gamma \, x \cdot x' + r)^d$ |
+
+A valid kernel is a symmetric positive-semidefinite Gram matrix (Mercer's condition). The decision function is $f(x) = \sum_i \alpha_i y_i K(x_i, x) + b$, so prediction scales with the number of support vectors rather than the full training set. The dual shows why kernel SVMs cost $O(n^2)$ to $O(n^3)$ in training: the Gram matrix has $n^2$ entries, which limits them to small and medium datasets.
 
 **k-Nearest Neighbors** predicts by finding the $k$ closest training points under a distance metric and voting (classification) or averaging (regression). It is non-parametric and lazy: no training cost, expensive prediction, and sensitive to feature scaling, irrelevant dimensions, and the choice of $k$. Small $k$ has low bias and high variance; large $k$ has higher bias and lower variance. Standardizing features and choosing $k$ by cross-validation are mandatory defaults.
 
@@ -149,6 +199,7 @@ flowchart LR
   S1 --> U["Add learning_rate times tree (boosting reduces bias)"]
   U --> R
 ```
+*Figure 2: Bagging reduces variance by averaging decorrelated trees; boosting reduces bias by sequentially fitting residuals.*
 
 **Bad:**
 
@@ -205,7 +256,7 @@ Metric choice and split design therefore belong in the problem statement before 
 > [!question]- Think first: A model has low training error and a large train-validation gap, and adding more training data only slightly reduces that gap. Is the problem bias or variance, and what are two interventions?
 > **Solution:** A large gap with low training error indicates high variance (overfitting). Interventions include stronger regularization (higher L2 alpha) and reduced model capacity (lower polynomial degree, shallower trees, fewer features). More data would reduce variance, but the learning curve shows how slowly.
 
-### 2.6 Bias-variance tradeoff
+### 2.6 Bias-variance tradeoff, double descent, and PCA/GMM
 
 Expected squared error for a new input decomposes as:
 
@@ -213,9 +264,33 @@ $$
 \mathbb{E}[(y - \hat{f}(x))^2] = \text{Bias}^2 + \text{Variance} + \sigma^2.
 $$
 
+| Symbol | Meaning |
+| --- | --- |
+| $\text{Bias}$ | Systematic error between mean prediction and true function |
+| $\text{Variance}$ | Sensitivity of the fitted model to the training sample |
+| $\sigma^2$ | Irreducible label noise |
+
 Bias is systematic error from wrong assumptions; variance is sensitivity to the particular training sample; noise is irreducible. High bias means the model is too simple and underfits: training and validation errors are both high and close together, and more data does not help. High variance means the model is too sensitive and overfits: training error is low and validation error is much higher, and more data, regularization, or ensembling helps.
 
-Polynomial degree sweeps and L2 sweeps produce the classic U-shaped total error curve: as capacity increases, bias falls and variance rises. Learning curves plot train and validation error against training set size; the gap shrinking with more data diagnoses variance, while curves converging to a high floor diagnose bias.
+Polynomial degree sweeps and L2 sweeps produce the classic U-shaped total error curve: as capacity increases, bias falls and variance rises. Learning curves plot train and validation error against training set size; the gap shrinking with more data diagnoses variance, while curves converging to a high floor diagnose bias. In modern high-capacity regimes, test error can decrease again past the interpolation threshold, a phenomenon called double descent where model complexity exceeds the number of samples and the minimum-norm interpolant generalizes well [3].
+
+#### 2.6.1 Principal Component Analysis
+
+PCA projects centered data onto orthonormal directions that maximize variance. With centered design matrix $X \in \mathbb{R}^{n \times d}$ and covariance $C = \frac{1}{n} X^T X$, the principal components satisfy $C v_k = \lambda_k v_k$, and explained variance of component $k$ is $\lambda_k / \sum_j \lambda_j$. Equivalently, the right singular vectors of $X = U\Sigma V^T$ are the principal directions and $\lambda_k = \sigma_k^2 / n$. Keeping the top $m$ components reconstructs $X \approx U_m \Sigma_m V_m^T$, the best rank-$m$ approximation in Frobenius norm [4].
+
+#### 2.6.2 Gaussian mixture models and the EM algorithm
+
+A Gaussian mixture models the density of $x$ as $p(x) = \sum_{k=1}^{K} \pi_k \, \mathcal{N}(x \mid \mu_k, \Sigma_k)$, with mixing weights $\pi_k \ge 0$ summing to one. Because the latent cluster assignment is unobserved, maximum likelihood has no closed form and is solved by expectation-maximization [1]:
+
+- **E-step:** compute responsibilities $r_{ik} = \frac{\pi_k \mathcal{N}(x_i \mid \mu_k, \Sigma_k)}{\sum_j \pi_j \mathcal{N}(x_i \mid \mu_j, \Sigma_j)}$.
+- **M-step:** update $\pi_k = \frac{1}{n}\sum_i r_{ik}$, $\mu_k = \frac{\sum_i r_{ik} x_i}{\sum_i r_{ik}}$, and $\Sigma_k = \frac{\sum_i r_{ik}(x_i - \mu_k)(x_i - \mu_k)^T}{\sum_i r_{ik}}$ (with covariance regularization to prevent singular components).
+
+Each iteration monotonically increases the log-likelihood $\sum_i \log p(x_i)$, which gives EM a principled stopping criterion when the improvement falls below a tolerance. k-means is the limiting case of spherical, equal-weight mixtures with hard responsibilities.
+
+> [!question]- Think first: Why can a Gaussian mixture with full covariance matrices reach an infinite log-likelihood on finite data, and what regularization prevents it?
+> **Solution:** If one component collapses onto a single data point, its covariance approaches zero, its density at that point diverges, and the log-likelihood goes to infinity. Adding a small diagonal jitter $\epsilon I$ to each covariance update or enforcing a minimum variance bounds the density and keeps the algorithm numerically well-posed.
+
+PCA is an eigendecomposition of the covariance (a special case of SVD of centered data), while EM is coordinate ascent on a variational lower bound; both are developed algebraically in [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI|Mathematics for AI]].
 
 ### 2.7 Feature stores, point-in-time joins, and training-serving skew
 
@@ -270,6 +345,7 @@ flowchart LR
   A --> O["Window metrics, levels, alert events"]
   O --> C["Compare covariate drift alert with delayed accuracy alert"]
 ```
+*Figure 3: Streaming drift architecture separating covariate monitors from delayed-label outcome monitoring.*
 
 > [!warning] Technical rigor note: drift thresholds and test choices are heuristics, not laws
 > PSI warning/drift cutoffs around 0.10 and 0.25, KS drift cutoffs around 0.10, and minimum Cramér's $V$ values are starting heuristics that depend on sample size, bin count, and business cost; small windows make KS and chi-square noisy. KS and PSI detect distribution shifts but not label-relationship changes, and delayed labels mean concept drift is detected late by construction. Calibrate thresholds against labeled incidents and combine statistical significance with patience streaks.
@@ -297,6 +373,7 @@ Separating input monitors from outcome monitors makes both failure modes observa
 - **Threshold chosen by default.** Symptom: good ROC-AUC but unusable business outcomes. Fix: pick the threshold from precision/recall/cost analysis on validation data and monitor it.
 - **Feature-scale blindness.** Symptom: k-NN or gradient-based linear models ignoring a small-scale feature. Fix: standardize or normalize features and verify distance metrics.
 - **Alert fatigue or late drift detection.** Symptom: pages from normal sampling noise, or undetected concept drift. Fix: Bonferroni alpha, patience streaks, separate input and outcome monitors with delayed labels.
+- **Singular GMM covariance.** Symptom: log-likelihood spikes to infinity as one component collapses onto one point. Fix: add $\epsilon I$ covariance regularization or set a variance floor.
 
 **Bad:**
 
@@ -314,6 +391,8 @@ threshold on a held-out split, plus per-cohort error analysis.
 
 ## 5. Expert judgment (when to use and when not to)
 
+*Table 2: Model and technique selection.*
+
 | Model / technique | Best when | Weak when |
 | --- | --- | --- |
 | Linear / logistic regression | Interpretability, calibrated baselines, linear or near-linear signal, small data | Strong nonlinear interactions or high-order feature crosses |
@@ -322,8 +401,10 @@ threshold on a held-out split, plus per-cohort error analysis.
 | Random forest | Tabular data with noise, strong default baseline, robust to scaling | Very high-dimensional sparse text; latency-constrained tiny models |
 | Gradient boosting (GBDT) | Tabular accuracy leader, mixed types, handles missing values | Sensitive to learning rate and tree count; slower to train; can overfit without early stopping |
 | Linear SVM | High-dimensional sparse data such as text | Very large training sets with nonlinear kernels |
-| Kernel SVM | Small-to-medium datasets with smooth nonlinear boundary | Millions of rows (O(n^2) kernel costs) |
+| Kernel SVM | Small-to-medium datasets with smooth nonlinear boundary | Millions of rows ($O(n^2)$ kernel costs) |
 | k-NN | Tiny datasets, low dimensions, non-parametric baseline | High dimensions, large data, latency-sensitive inference, unscaled features |
+| PCA | Dimensionality reduction, visualization, decorrelation, compression | Nonlinear manifold structure; interpretability of components |
+| GMM with EM | Soft clustering, density estimation, mixture uncertainty | High dimensions without covariance regularization; local optima sensitive to init |
 
 Start with a simple interpretable baseline, measure residual errors, and add capacity only when the error structure demands it. On tabular data, a well-tuned gradient-boosted tree ensemble is often the strongest classical default, while deep learning dominates unstructured data such as text, images, and audio. Evaluation design is not overhead: choosing metrics and splits before training prevents post-hoc rationalization and reveals which errors actually matter.
 
@@ -332,9 +413,11 @@ Anti-patterns include deploying a single unpruned tree because it scored 100% on
 ## 6. Sources and evolution
 
 - **AI Engineering from Scratch, Phase 02 (ML Fundamentals):** supplied the from-scratch regression, logistic/softmax regression, decision tree, SVM, evaluation metrics, bias-variance decomposition, ensembles, drift monitor, and feature store implementations, including the bad/good contrasts and the metric definitions.
+- **Deisenroth, Faisal, and Ong, Mathematics for Machine Learning (2020):** supplied the PCA derivation from covariance and SVD, Gaussian mixture density, and EM updates [4][1].
 - **Hastie, Tibshirani, and Friedman, Elements of Statistical Learning; James et al., ISLR:** supplied the formal treatment of bias-variance decomposition, regularization, tree impurity, bagging/boosting, and k-NN.
 - **Chip Huyen, Designing Machine Learning Systems:** supplied production framing for feature stores, training-serving skew, drift monitoring, and data leakage.
 - **Fawcett (2006):** supplied the ROC/AUC interpretation and imbalanced-data caveats.
+- **Cortes and Vapnik (1995) and Dempster et al. (1977):** supplied the support-vector soft-margin formulation and the EM algorithm [2][1].
 - **Evolution of this note:** consolidated from the classical ML chapter into one canonical atom; superseded toy hyperparameter values are labeled as fixtures and drift thresholds as heuristics.
 
 ## Active recall
@@ -343,7 +426,7 @@ Anti-patterns include deploying a single unpruned tree because it scored 100% on
 
 An SVM is trained with a very small `C` value on noisy data. What happens to margin width, training accuracy, and support vector count, and why?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Small `C` means stronger weight regularization (larger `lambda_param`), so the margin `2 / ||w||` widens, training accuracy may drop, and more points fall inside the margin as support vectors because violations are tolerated.
 >
 > **Why:** The objective trades margin width against hinge-loss violations; smaller `C` shifts emphasis from fitting every point to keeping a wide margin.
@@ -352,7 +435,7 @@ An SVM is trained with a very small `C` value on noisy data. What happens to mar
 
 Why does a naive latest-snapshot feature join inflate offline metrics, and what two mechanisms in a feature store prevent the production drop?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** The naive join gives each label the newest feature snapshot for its entity, including events after the label date, so future information leaks into training. A point-in-time join (latest snapshot at or before the label day) plus a TTL and shared versioned definitions through an online store prevents the leak.
 >
 > **Why:** Serving can only use information available at prediction time; enforcing the same temporal boundary and computation logic in training and serving keeps offline metrics honest.
@@ -361,7 +444,7 @@ Why does a naive latest-snapshot feature join inflate offline metrics, and what 
 
 A model has 99% training accuracy and 70% test accuracy. Is the problem bias or variance, and what are two concrete first interventions?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** High variance (overfitting). Two interventions are stronger regularization (higher L2 alpha or tree constraints) and reducing model capacity (lower polynomial degree, shallower trees, fewer features); more data or bagging also helps.
 >
 > **Why:** Low training error with a large validation gap means the model memorized sample-specific noise rather than the generalizable signal.
@@ -370,7 +453,37 @@ A model has 99% training accuracy and 70% test accuracy. Is the problem bias or 
 
 PSI for all input features stays below the warning threshold during an incident while labeled accuracy drops. Which drift type is this and why do input monitors miss it?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Concept drift. The conditional relationship $P(y \mid x)$ changed while the feature distribution $P(x)$ stayed similar, so distribution-only monitors see nothing and only the delayed labeled-accuracy monitor detects the change.
 >
 > **Why:** Input monitors compare feature distributions to a reference window; they cannot observe label relationships without labels, which arrive late in production.
+
+### Question 5
+
+In the SVM dual, why does the prediction function depend only on points with $\alpha_i > 0$, and why is the dual expensive for large $n$?
+
+> [!success]- Show solution
+> **Answer:** KKT complementary slackness makes $\alpha_i = 0$ for points strictly outside the margin, so only support vectors enter $f(x) = \sum_i \alpha_i y_i K(x_i, x) + b$. The dual optimizes over an $n \times n$ Gram matrix $K(x_i, x_j)$, costing $O(n^2)$ memory and up to $O(n^3)$ time.
+>
+> **Why:** Hinge loss has exact zero gradient for well-classified points, and the kernel trick trades explicit features for pairwise similarities.
+
+### Question 6
+
+A two-component GMM fits a dataset and reports log-likelihood 1000, then jumps to 5000 after adding a component initialized at one isolated outlier. What happened and what is the fix?
+
+> [!success]- Show solution
+> **Answer:** The new component collapsed onto the outlier with near-zero covariance, making its Gaussian density diverge. Regularize covariances with $\epsilon I$ or impose a minimum variance floor and re-fit; also check that component weights are not degenerate.
+>
+> **Why:** A Gaussian with vanishing variance has unbounded peak density, so maximum likelihood is ill-posed without a variance constraint.
+
+## References
+
+1. **A. P. Dempster, N. M. Laird, D. B. Rubin (1977).** *Maximum Likelihood from Incomplete Data via the EM Algorithm.* Journal of the Royal Statistical Society: Series B, 39(1), 1–38 — formalizes the expectation-maximization algorithm and its monotonic likelihood guarantee [1].
+2. **Corinna Cortes, Vladimir Vapnik (1995).** *Support-Vector Networks.* Machine Learning, 20(3), 273–297. DOI: 10.1007/BF00994018 — introduces soft-margin support-vector networks and the kernel dual [2].
+3. **Mikhail Belkin, Daniel Hsu, Siyuan Ma et al. (2018).** *Reconciling modern machine learning practice and the bias-variance trade-off.* arXiv:1812.11118. https://arxiv.org/abs/1812.11118 — documents double descent and the interpolation threshold [3].
+4. **Marc Peter Deisenroth, A. Aldo Faisal, Cheng Soon Ong (2020).** *Mathematics for Machine Learning.* Cambridge University Press. ISBN 978-1-108-45514-5 — PCA, Gaussian mixtures, and EM derivations [4].
+5. **Stephen Robertson, Hugo Zaragoza (2009).** *The Probabilistic Relevance Framework: BM25 and Beyond.* Foundations and Trends in Information Retrieval, 3(4), 333–389 — principled derivation of BM25 scoring [5].
+6. **Aditya Kusupati, Gantavya Bhatt, Aniket Rege et al. (2022).** *Matryoshka Representation Learning.* arXiv:2205.13147. https://arxiv.org/abs/2205.13147 — nested-dimension representations that support prefix truncation [6].
+7. **Karl Pearson (1901).** *On Lines and Planes of Closest Fit to Systems of Points in Space.* Philosophical Magazine, 2(11), 559–572 — original least-squares principal-component formulation [7].
+8. **Harold Hotelling (1933).** *Analysis of a Complex of Statistical Variables into Principal Components.* Journal of Educational Psychology, 24(6), 417–441 — statistical PCA derivation [8].
+9. **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4 — production evaluation, data, and monitoring framing [9].

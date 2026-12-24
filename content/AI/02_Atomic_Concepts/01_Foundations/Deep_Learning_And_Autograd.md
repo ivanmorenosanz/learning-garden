@@ -5,6 +5,7 @@ level: intermediate
 status: consolidated
 sources:
   - "AI Engineering from Scratch, Phase 03 — Deep Learning Core (lessons 01–13)"
+  - "Prince, Understanding Deep Learning (2023/2026), Chapters 3–7"
   - "Goodfellow, Bengio, and Courville, Deep Learning (2016), Chapters 6–8"
   - "He et al. (2015) — Delving Deep into Rectifiers; Glorot and Bengio (2010) — Understanding the Difficulty of Training Deep Feedforward Neural Networks"
   - "Loshchilov and Hutter (2019) — Decoupled Weight Decay Regularization"
@@ -14,6 +15,7 @@ related:
   - "[[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation|Classical ML and Evaluation]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, Attention, and KV Cache]]"
   - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory|Finetuning, Datasets, and GPU Memory]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning|Understanding Deep Learning course]]"
 tags:
   - ai
   - ai-engineering
@@ -23,12 +25,15 @@ tags:
   - neural-networks
   - optimization
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Deep Learning and Autograd
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#01 — Foundations and core models|01 — Foundations and core models]]
+
+> [!abstract] Abstract
+> A neural network composes affine maps with nonlinear activations, and training it is first-order optimization over a computation graph whose gradients come from reverse-mode automatic differentiation [1][2]. A practical recipe connects the pieces: choose a distribution over outputs, write its negative log-likelihood as the loss, select an output activation matching that distribution, and fit with a suitable optimizer [3]. Piecewise-linear networks tile input space into exponentially many linear regions bounded by the number of activations, which explains their expressive power yet leaves trainability dependent on initialization, normalization, and learning-rate schedules [3][4]. This note derives those mechanics, preserves the from-scratch autodiff engine, and catalogs the numerical failure modes that break real training runs.
 
 **In one sentence:** A neural network is a stack of weighted sums plus nonlinearities, and training it is gradient descent over a computation graph whose gradients come from reverse-mode automatic differentiation.
 
@@ -40,11 +45,22 @@ A perceptron is one neuron making one hard decision: multiply inputs by weights,
 
 Stacking neurons into layers fixes this by learning new features. The hidden layer maps raw input into a space where the output neuron can draw a single separating line. A nonlinear activation between layers is what makes the composition more expressive than one big line; without it, stacked linear layers collapse back into a single linear map because matrix composition is still a matrix.
 
-The everyday mental model for training is a factory line with quality inspectors walking backward. The forward pass builds the product (prediction) and records what each station did. The loss measures how far the product is from the target.
-
-The backward pass asks each station how much it contributed to the defect and accumulates the blame per tool (weight). The optimizer then adjusts the tools.
+The everyday mental model for training is a factory line with quality inspectors walking backward. The forward pass builds the product (prediction) and records what each station did. The loss measures how far the product is from the target. The backward pass asks each station how much it contributed to the defect and accumulates the blame per tool (weight). The optimizer then adjusts the tools.
 
 The everyday mental model for training stability is the same factory line with signal amplification: if each station multiplies the signal by roughly 0.5, 50 stations later the signal is invisible; if each multiplies by 2, 50 stations later it explodes. Initialization, normalization, and learning-rate schedules exist to keep that signal in a usable range.
+
+```mermaid
+flowchart LR
+  X["Input x"] --> A1["Affine W1 x + b1"]
+  A1 --> H1["Activation ReLU or GELU"]
+  H1 --> A2["Affine W2 h + b2"]
+  A2 --> Y["Output activation and loss"]
+  Y --> B["Backward pass: reverse-mode chain rule"]
+  B --> G["Accumulated parameter gradients"]
+  G --> O["Optimizer step: AdamW or SGD"]
+  O --> A1
+```
+*Figure 1: Forward composition, loss evaluation, reverse-mode differentiation, and parameter update in one training step.*
 
 ## 2. Internal mechanics (deep dive)
 
@@ -54,9 +70,11 @@ The perceptron update is the classic rule: for each misclassified example, `weig
 
 A layered network computes `z = sum(w * x) + bias` per neuron and applies an activation such as sigmoid. A 2-2-1 network with sigmoid units can be hand-tuned to solve XOR; a 2-8-1 network can learn a circular classification boundary. The bias shifts each neuron's activation threshold away from the origin; without it, every decision boundary is forced through zero and cannot fit an AND gate or a shifted region.
 
-The **universal approximation theorem** states that a feedforward network with at least one hidden layer of enough neurons and a suitable nonlinear activation can approximate any continuous function on a compact domain to arbitrary accuracy. It is an existence statement: it says nothing about how many neurons are required, how much data is needed, or whether gradient descent will find the parameters.
+The **universal approximation theorem** states that a feedforward network with at least one hidden layer of enough neurons and a suitable nonlinear activation can approximate any continuous function on a compact domain to arbitrary accuracy [5][6]. It is an existence statement: it says nothing about how many neurons are required, how much data is needed, or whether gradient descent will find the parameters.
 
 Other pitfalls to keep straight while tracing a forward pass:
+
+*Table 1: Forward-pass failure modes.*
 
 | Pitfall | What happens | How to spot it |
 | --- | --- | --- |
@@ -64,6 +82,7 @@ Other pitfalls to keep straight while tracing a forward pass:
 | Wrong input width | Shape mismatch or silent garbage | Forward layer raises `ValueError` when weight width differs from input width |
 | Too-small network | Underfits a curved boundary | Train and test accuracy both plateau low |
 | Too-large network, no regularization | Memorizes noise | Train accuracy high, test accuracy drops |
+| Zero initialization | Symmetric neurons never differentiate | Every unit in a layer has identical weights |
 
 **Bad:** one neuron on XOR, because a straight line cannot separate the diagonals.
 
@@ -71,9 +90,16 @@ Other pitfalls to keep straight while tracing a forward pass:
 
 Stacking two linear layers without an activation adds no expressive power: a linear map followed by another linear map is still a single linear map because the composition of matrices is a matrix. The weights can be merged into one effective matrix, so you gain parameters but not new decision boundaries.
 
+#### 2.1.1 Piecewise-linear regions and depth
+
+For a network with ReLU-like activations, the output as a function of the input is piecewise linear: each unit defines a hyperplane where its pre-activation crosses zero, and the network is affine within each region cut out by the combined hyperplanes [3]. The number of linear regions grows at most polynomially in width but exponentially in depth for certain architectures, which is the geometric reason depth buys expressive power with fewer parameters than width alone. The bound counts regions, not learnable ones: gradient descent may occupy only a small fraction of them for a given dataset, and parameter-space symmetries such as neuron permutations mean many parameter vectors implement the same function [3].
+
+> [!question]- Think first: Why can a deep ReLU network represent many more linear regions than a single wide ReLU layer with the same number of parameters, and why does that not guarantee better generalization?
+> **Solution:** Each neuron adds a hyperplane that can split existing regions, so composing layers multiplies regions rather than adding them. The counting bound is an upper limit on representable functions, not a statement that the training algorithm finds a useful region assignment or that the learned function generalizes on limited data.
+
 ### 2.2 Backpropagation and the topological autodiff engine
 
-Backpropagation is not a separate algorithm from the chain rule. If the network is a directed acyclic graph of simple operations, each operation knows its local derivative. Backprop walks from the final loss back to every parameter, multiplying local derivatives along the way and accumulating contributions from every path that uses the same value.
+Backpropagation is not a separate algorithm from the chain rule [2]. If the network is a directed acyclic graph of simple operations, each operation knows its local derivative. Backprop walks from the final loss back to every parameter, multiplying local derivatives along the way and accumulating contributions from every path that uses the same value.
 
 A from-scratch engine defines `Value(data, children=(), op='')`. Each `Value` stores `data`, `grad`, `_backward` (the local gradient function), and `_children` (operands). Operators `__add__`, `__mul__`, `__sub__`, and `__neg__` build new nodes and attach a closure that accumulates gradients into the operands.
 
@@ -93,18 +119,14 @@ flowchart RL
   Z2 -. "dL/dW accumulate" .-> W2["Weights and biases 2"]
   Z1 -. "dL/dW accumulate" .-> W1["Weights and biases 1"]
 ```
+*Figure 2: Reverse-mode differentiation through a two-layer network; gradient contributions accumulate into each layer's parameters.*
 
 Manual backward passes are easy to get subtly wrong. A `gradient_check(model, x, y, criterion, eps=1e-4)` compares analytic gradients against central finite differences. That is the right habit: when a network will not learn, verify one batch and one gradient before blaming the data.
 
-> [!warning] Production trap: a missing `zero_grad()` is a silent bug in custom training loops
-> The loss may still decrease for a while because leaked gradients look like extra momentum, then training drifts or diverges. In from-scratch training loops, call `net.zero_grad()` before `total_loss.backward()`; frameworks such as PyTorch also require explicit `optimizer.zero_grad()` (or `set_to_none=True` with appropriate semantics).
+> [!warning] Technical rigor note — zero_grad, ordering, and accumulation
+> A missing `zero_grad()` is a silent bug in custom training loops: the loss may still decrease for a while because leaked gradients look like extra momentum, then training drifts or diverges. Call `net.zero_grad()` before `total_loss.backward()`; frameworks such as PyTorch also require explicit `optimizer.zero_grad()` (or `set_to_none=True` with appropriate semantics). Reverse topological order guarantees every consumer has contributed before a node propagates its gradient to its own children. Leaving gradients accumulated across steps is sometimes used intentionally for gradient accumulation over micro-batches, but then the loop must explicitly divide loss and clear gradients at the correct boundary. Do not confuse deliberate micro-batch accumulation with a forgotten reset.
 
-The reset requirement is a direct consequence of how the engine accumulates gradients along graph paths.
-
-> [!warning] Technical rigor note: order matters and accumulation is deliberate
-> Reverse topological order guarantees every consumer has contributed before a node propagates its gradient to its own children. Leaving gradients accumulated across steps is sometimes used intentionally for gradient accumulation over micro-batches, but then the loop must explicitly divide loss and clear gradients at the correct boundary. Do not confuse deliberate micro-batch accumulation with a forgotten reset.
-
-Understanding that graph structure also explains why the engine needs an explicit ordering step before any closure runs.
+The same discipline extends to the graph traversal itself, where visiting order decides whether a node's gradient is complete before it propagates.
 
 > [!question]- Think first: Why does `Value.backward()` need a topological sort instead of visiting nodes in creation order?
 > **Solution:** A value can be used by more than one downstream operation, so its cumulative gradient is only final after all paths through it are processed. Reverse topological order guarantees every consumer contributes before the node propagates its gradient to its children.
@@ -116,16 +138,23 @@ Activations decide how each neuron's weighted sum becomes an output:
 - **Sigmoid** $\sigma(z) = 1 / (1 + e^{-z})$ squashes to $(0, 1)$ but saturates at both ends, so its derivative $\sigma(z)(1 - \sigma(z))$ becomes tiny; deep networks with sigmoid suffer vanishing gradients.
 - **Tanh** centers the range at zero $(-1, 1)$ but still saturates.
 - **ReLU** $\max(0, z)$ is cheap and avoids positive-side saturation, but negative inputs produce a zero gradient and can permanently kill a neuron. **Dying ReLU** is detected by tracking the fraction of units outputting zero on a batch; Leaky ReLU (small negative slope) and Parametric ReLU reduce this failure.
-- **GELU** $z \cdot \Phi(z)$ (smooth approximation with `tanh`) multiplies the input by the Gaussian CDF, giving smooth, near-zero negative gating and better behavior in transformers.
+- **GELU** $z \cdot \Phi(z)$ (smooth approximation with `tanh`) multiplies the input by the Gaussian CDF, giving smooth, near-zero negative gating and better behavior in transformers [7].
 - **SiLU / Swish** $z \cdot \sigma(z)$ is a smooth self-gated activation used in modern models.
 - **SwiGLU** is a gated feedforward block using two projections: `swish(W_gate x) * (W_value x)` then an output projection. It is a block design rather than a pointwise activation.
 - **Softmax** turns a vector of scores into a probability distribution by exponentiating after subtracting the maximum for numerical stability.
 
 Activation demos include `sigmoid`, `tanh`, `relu`, `leaky_relu`, `gelu`, `swish`, `softmax`, a `gradient_scan`, a vanishing-gradient experiment across depth, and a dead-neuron detector that reports the fraction of zero outputs.
 
-### 2.4 Loss functions
+### 2.4 Loss functions and the maximum-likelihood recipe
 
-Losses define what "wrong" means:
+Losses define what "wrong" means. A single recipe derives them all [3]: assume the output distribution $p(y \mid f(x; \theta))$, then minimize negative log-likelihood $-\sum_i \log p(y_i \mid f(x_i; \theta))$.
+
+| Output distribution | Activation / parameterization | Loss |
+| --- | --- | --- |
+| Gaussian with fixed variance | Linear output $\hat{y}$ | Mean squared error |
+| Bernoulli | Sigmoid $\hat{y} = \sigma(z)$ | Binary cross-entropy |
+| Categorical | Softmax over logits | Categorical cross-entropy |
+| Diagonal Gaussian with learned variance | Mean and log-variance heads | Gaussian NLL |
 
 - **Mean squared error** $L = \frac{1}{n}\sum_i (\hat{y}_i - y_i)^2$ works for regression; its gradient is $\frac{2}{n}(\hat{y} - y)$.
 - **Binary cross-entropy** $L = -[y \log \hat{y} + (1 - y)\log(1 - \hat{y})]$ pairs with a sigmoid output for binary classification; its gradient with respect to the logit simplifies to $\hat{y} - y$.
@@ -152,6 +181,8 @@ MSE paired with sigmoid outputs on classification gives weak gradients when the 
 
 Optimizers turn gradients into parameter updates:
 
+*Table 2: Optimizer comparison.*
+
 | Optimizer | State per parameter | Update | Strength | Failure mode |
 | --- | --- | --- | --- | --- |
 | SGD | none | $\theta \leftarrow \theta - \eta g$ | Simple, generalizes well with tuning | Slow on ill-conditioned surfaces |
@@ -159,19 +190,27 @@ Optimizers turn gradients into parameter updates:
 | Adam | first and second moments | bias-corrected $\hat{m}, \hat{v}$ scaled step | Fast, robust default | Can overfit or generalize slightly worse in some settings |
 | AdamW | moments plus decoupled decay | Adam step plus direct decay $\theta \leftarrow \theta - \eta(\text{step} + \lambda \theta)$ | Adam plus cleaner regularization | Still needs a sane learning rate |
 
-Adam tracks $m = \beta_1 m + (1 - \beta_1) g$ and $v = \beta_2 v + (1 - \beta_2) g^2$, with defaults $\beta_1 = 0.9$, $\beta_2 = 0.999$, $\epsilon = 10^{-8}$, and bias corrections $\hat{m} = m / (1 - \beta_1^t)$, $\hat{v} = v / (1 - \beta_2^t)$. Adam's bias correction matters most in the early steps: without it both moments are biased toward zero, `v` shrinks more strongly than `m`, and the uncorrected ratio is inflated so early updates are too large.
+| Symbol | Meaning |
+| --- | --- |
+| $\theta$ | Parameter tensor being updated |
+| $\eta$ | Learning rate |
+| $g$ | Gradient of the loss at the current step |
+| $m, v$ | First and second moment estimates |
+| $\lambda$ | Decoupled weight-decay coefficient |
 
-AdamW decouples weight decay from the adaptive update. In L2-regularized Adam, adding $\lambda \theta$ to the gradient lets the adaptive preconditioner scale the decay, so regularization strength depends on gradient history. In AdamW the decay term is applied directly to the parameter, giving a consistent penalty independent of the moment estimates. Modern transformer training uses AdamW with warmup and cosine decay as the standard default.
+Adam tracks $m = \beta_1 m + (1 - \beta_1) g$ and $v = \beta_2 v + (1 - \beta_2) g^2$, with defaults $\beta_1 = 0.9$, $\beta_2 = 0.999$, $\epsilon = 10^{-8}$, and bias corrections $\hat{m} = m / (1 - \beta_1^t)$, $\hat{v} = v / (1 - \beta_2^t)$ [8]. Adam's bias correction matters most in the early steps: without it both moments are biased toward zero, `v` shrinks more strongly than `m`, and the uncorrected ratio is inflated so early updates are too large.
+
+AdamW decouples weight decay from the adaptive update [9]. In L2-regularized Adam, adding $\lambda \theta$ to the gradient lets the adaptive preconditioner scale the decay, so regularization strength depends on gradient history. In AdamW the decay term is applied directly to the parameter, giving a consistent penalty independent of the moment estimates. Modern transformer training uses AdamW with warmup and cosine decay as the standard default.
 
 ### 2.6 Regularization and normalization
 
 A network that memorizes the training set does not generalize. Regularization pushes it toward simpler functions:
 
-- **Dropout** randomly zeroes activations during training with probability $p$ and rescales survivors by $1 / (1 - p)$, which is inverted dropout. At evaluation time dropout is disabled. This is why `model.eval()` matters: leaving dropout on during evaluation makes predictions stochastic.
+- **Dropout** randomly zeroes activations during training with probability $p$ and rescales survivors by $1 / (1 - p)$, which is inverted dropout [10]. At evaluation time dropout is disabled. This is why `model.eval()` matters: leaving dropout on during evaluation makes predictions stochastic.
 - **Weight decay** adds an L2 penalty on weights; with AdamW it is decoupled from the adaptive gradient step.
-- **Batch normalization** normalizes each feature across the batch using batch mean and variance, then learns scale $\gamma$ and shift $\beta$. During training it tracks running mean and variance; at evaluation time it uses those running statistics so predictions are deterministic and independent of batch composition. BatchNorm behaves poorly with very small batches or sequence data where batch statistics are noisy.
-- **Layer normalization** normalizes across features within each sample (all features of a token), so it is independent of batch composition and is the default for transformers and sequence models.
-- **RMSNorm** divides by the root mean square without mean centering, keeping only the scale normalization plus a learned gain; it is cheaper than LayerNorm and widely used in modern LLMs.
+- **Batch normalization** normalizes each feature across the batch using batch mean and variance, then learns scale $\gamma$ and shift $\beta$ [11]. During training it tracks running mean and variance; at evaluation time it uses those running statistics so predictions are deterministic and independent of batch composition. BatchNorm behaves poorly with very small batches or sequence data where batch statistics are noisy.
+- **Layer normalization** normalizes across features within each sample (all features of a token), so it is independent of batch composition and is the default for transformers and sequence models [12].
+- **RMSNorm** divides by the root mean square without mean centering, keeping only the scale normalization plus a learned gain; it is cheaper than LayerNorm and widely used in modern LLMs [13].
 
 ```mermaid
 flowchart TB
@@ -184,6 +223,7 @@ flowchart TB
   SEQ --> LOSS
   BWD --> OPT
 ```
+*Figure 3: Mini-framework control flow mirroring the PyTorch training loop.*
 
 The mini-framework mirrors PyTorch one-to-one: `Module` maps to `nn.Module`, `Sequential` to `nn.Sequential`, `DataLoader` to `torch.utils.data.DataLoader`, `Adam` to `torch.optim.Adam`, and the `zero_grad` then forward then loss then backward then step loop to the standard PyTorch loop. The JAX alternative is functional: parameters are an explicit pytree, `jax.value_and_grad` returns loss and gradient, and `jax.jit` compiles the training step.
 
@@ -198,14 +238,14 @@ That train/eval difference is the main reason normalization choice interacts wit
 
 ### 2.7 Weight initialization
 
-Initialization controls whether the signal survives the first forward pass. All-zero weights break symmetry: every neuron in a layer computes the same output and gets the same gradient, so they stay identical forever (one effective parameter). Too-large random weights explode activations; too-small weights vanish. Deep networks amplify these effects: an experiment through 50 layers shows activations exploding or vanishing depending on the activation and initializer.
+Initialization controls whether the signal survives the first forward pass. All-zero weights break symmetry: every neuron in a layer computes the same output and gets the same gradient, so they stay identical forever (one effective parameter). Too-large random weights explode activations; too-small weights vanish. Deep networks amplify these effects: an experiment through 50 layers shows activations exploding or vanishing depending on the activation and initializer [3].
 
 Standard initializers scale variance by fan-in and fan-out:
 
-- **Xavier / Glorot** (standard deviation $\sqrt{2 / (\text{fan\_in} + \text{fan\_out})}$) preserves variance for symmetric activations such as sigmoid and tanh.
-- **He / Kaiming** (standard deviation $\sqrt{2 / \text{fan\_in}}$ for ReLU) compensates for ReLU zeroing half the activations, and is the right default for ReLU and GELU in deep feedforward and convolutional layers.
+- **Xavier / Glorot** (standard deviation $\sqrt{2 / (\text{fan\_in} + \text{fan\_out})}$) preserves variance for symmetric activations such as sigmoid and tanh [4].
+- **He / Kaiming** (standard deviation $\sqrt{2 / \text{fan\_in}}$ for ReLU) compensates for ReLU zeroing half the activations, and is the right default for ReLU and GELU in deep feedforward and convolutional layers [14].
 
-The practical rule: match the initializer to the activation, keep variance near constant across layers, and let normalization layers absorb residual scale differences.
+The derivation assumes independent zero-mean weights and inputs and asks that the variance of each layer's output match the variance of its input; the factor of 2 in He initialization accounts for the second moment of ReLU, whose output variance is half the input variance under a symmetric distribution. The practical rule: match the initializer to the activation, keep variance near constant across layers, and let normalization layers absorb residual scale differences.
 
 > [!question]- Think first: Why does `zero_init` produce an "effective parameters: 1" result in a symmetry demo?
 > **Solution:** Every neuron starts with the same weights and bias, receives the same output, and therefore the same gradient on every step, so they remain identical forever and behave as one unit. Random initialization breaks symmetry so different neurons can learn different features.
@@ -213,6 +253,8 @@ The practical rule: match the initializer to the activation, keep variance near 
 ### 2.8 Learning-rate schedules
 
 Learning rates rarely stay constant:
+
+*Table 3: Learning-rate schedule comparison.*
 
 | Schedule | Shape | Best for | Risk |
 | --- | --- | --- | --- |
@@ -301,6 +343,8 @@ then inspect per-layer activation and gradient norms before editing code.
 
 ## 5. Expert judgment (when to use and when not to)
 
+*Table 4: Modern deep-learning defaults and when to deviate.*
+
 | Choice | Default in modern practice | When to deviate |
 | --- | --- | --- |
 | Activation | GELU or SiLU for transformers; ReLU-family for CNNs and MLPs | Sigmoid/tanh only in shallow networks or gated outputs that need bounded range |
@@ -320,10 +364,11 @@ Anti-patterns include treating universal approximation as a guarantee about trai
 ## 6. Sources and evolution
 
 - **AI Engineering from Scratch, Phase 03 (Deep Learning Core):** supplied the perceptron and XOR demonstration, layered forward pass, from-scratch `Value` autograd engine and topological backward pass, activation/loss/optimizer implementations, regularization and normalization classes, Xavier/He initialization experiments, learning-rate schedules, mini framework, PyTorch/JAX introductions, and the debugging toolkit (`NetworkDebugger`, `overfit_one_batch`, `find_learning_rate`, `gradient_check`).
-- **Goodfellow, Bengio, and Courville, Deep Learning (2016):** supplied the formal framing of backpropagation, activations, regularization, and optimization.
-- **Glorot and Bengio (2010), He et al. (2015):** supplied Xavier and He/Kaiming initialization derivations.
-- **Loshchilov and Hutter (2019):** supplied the AdamW decoupled weight decay formulation.
-- **Lin et al. (2017):** supplied focal loss for class imbalance.
+- **Prince, Understanding Deep Learning (2023/2026), Chapters 3–7:** supplied the maximum-likelihood loss recipe, piecewise-linear region analysis and depth efficiency, initialization variance derivations, and optimization framing [3].
+- **Goodfellow, Bengio, and Courville, Deep Learning (2016):** supplied the formal framing of backpropagation, activations, regularization, and optimization [1].
+- **Glorot and Bengio (2010), He et al. (2015):** supplied Xavier and He/Kaiming initialization derivations [4][14].
+- **Loshchilov and Hutter (2019):** supplied the AdamW decoupled weight decay formulation [9].
+- **Lin et al. (2017):** supplied focal loss for class imbalance (background reading).
 - **Evolution of this note:** consolidated the deep learning core chapter into one canonical atom, cross-linked to [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI|Mathematics for AI]] for calculus and stability and to [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, Attention, and KV Cache]] for transformer-specific uses.
 
 ## Active recall
@@ -332,7 +377,7 @@ Anti-patterns include treating universal approximation as a guarantee about trai
 
 Why does a single perceptron fail on XOR, and what exact architectural change makes XOR solvable?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** XOR is not linearly separable, so no single line separates the classes. Adding a hidden layer with a nonlinear activation creates intermediate features that the output neuron can separate with one line, for example a 2-2-1 sigmoid network.
 >
 > **Why:** The fix is representational capacity, not training time; a nonlinear hidden layer changes the geometry of the decision boundary.
@@ -341,7 +386,7 @@ Why does a single perceptron fail on XOR, and what exact architectural change ma
 
 In `Value.backward()`, why is the root gradient seeded to `1.0`, and what fails if a custom training loop omits `zero_grad()`?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** The derivative of the scalar loss with respect to itself is 1.0, so every other gradient propagates as the chain-rule product from that root. Omitting `zero_grad()` lets gradients accumulate across steps because closures use `+=`, causing growing updates and eventual instability or NaNs.
 >
 > **Why:** Accumulation is deliberate for shared nodes within one backward pass; resetting between steps is the caller's responsibility.
@@ -350,7 +395,7 @@ In `Value.backward()`, why is the root gradient seeded to `1.0`, and what fails 
 
 A model has 99% training accuracy and 70% test accuracy. Which components do you check first, and which configuration mistake should you verify?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Check dropout, weight decay/L2 settings, and capacity, then verify that `model.eval()` is called before evaluation. If dropout or BatchNorm stays in training mode, test behavior is stochastic and inconsistent.
 >
 > **Why:** Overfitting and train/eval mode confusion produce similar symptoms, and the mode bug is cheaper to rule out first.
@@ -359,7 +404,42 @@ A model has 99% training accuracy and 70% test accuracy. Which components do you
 
 You raise the learning rate from 0.5 to 50.0 and loss becomes NaN within a few epochs. What systematic checks give a principled fix instead of guessing?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Run `find_learning_rate` to sweep rates and find where loss decreases reliably versus explodes, then verify stability with `overfit_one_batch` and `gradient_check`. Inspect per-layer gradient norms and add warmup, norm clipping, and stable cross-entropy if needed.
 >
 > **Why:** Symptom-driven debugging localizes the failure to optimization rather than data or architecture and replaces guesswork with an empirical sweep.
+
+### Question 5
+
+Derive the loss and output activation for a binary classification network from the maximum-likelihood recipe, and explain why MSE is a poor substitute.
+
+> [!success]- Show solution
+> **Answer:** Model $y \mid x \sim \text{Bernoulli}(\sigma(z))$; negative log-likelihood is $-[y\log p + (1-y)\log(1-p)]$ = binary cross-entropy with logit gradient $p - y$. MSE does not match the Bernoulli likelihood, and its gradient through the sigmoid includes $\sigma'(z)$, which vanishes when the model is confidently wrong.
+>
+> **Why:** Choosing the distribution first fixes both the activation and the loss so that the gradient stays proportional to the prediction error.
+
+### Question 6
+
+A 6-layer ReLU MLP with He initialization still has vanishing gradients toward the input after adding batch normalization. Give two plausible causes and checks.
+
+> [!success]- Show solution
+> **Answer:** Possible causes include an output-layer loss/activation mismatch that saturates upstream, normalization placement after the activation with no residual path, or a learning rate so large that many ReLUs die. Check per-layer gradient norms and dead-unit fractions, verify loss-from-logits, and confirm BatchNorm is in training mode during training.
+>
+> **Why:** He initialization preserves variance only for zero-mean symmetric inputs and active ReLUs; saturation, dead units, or misplaced normalization break the variance argument.
+
+## References
+
+1. **Ian Goodfellow, Yoshua Bengio, Aaron Courville (2016).** *Deep Learning.* MIT Press — canonical textbook for backpropagation, activations, regularization, and optimization [1].
+2. **David E. Rumelhart, Geoffrey E. Hinton, Ronald J. Williams (1986).** *Learning representations by back-propagating errors.* Nature, 323, 533–536. DOI: 10.1038/323533a0 — popularized backpropagation for multilayer networks [2].
+3. **Simon J. D. Prince (2023/2026).** *Understanding Deep Learning.* MIT Press. ISBN 978-0-262-04864-4 — maximum-likelihood recipe, piecewise-linear regions, initialization, and training diagnostics [3].
+4. **Xavier Glorot, Yoshua Bengio (2010).** *Understanding the difficulty of training deep feedforward neural networks.* AISTATS 2010, PMLR 9, 249–256 — Xavier initialization variance analysis [4].
+5. **George Cybenko (1989).** *Approximation by superpositions of a sigmoidal function.* Mathematics of Control, Signals and Systems, 2(4), 303–314 — universal approximation for sigmoidal networks [5].
+6. **Kurt Hornik, Maxwell Stinchcombe, Halbert White (1989).** *Multilayer feedforward networks are universal approximators.* Neural Networks, 2(5), 359–366 — general universal approximation result [6].
+7. **Dan Hendrycks, Kevin Gimpel (2016).** *Gaussian Error Linear Units (GELUs).* arXiv:1606.08415. https://arxiv.org/abs/1606.08415 — introduces the GELU activation [7].
+8. **Diederik P. Kingma, Jimmy Ba (2014).** *Adam: A Method for Stochastic Optimization.* arXiv:1412.6980. https://arxiv.org/abs/1412.6980 — adaptive moment estimation [8].
+9. **Ilya Loshchilov, Frank Hutter (2017).** *Decoupled Weight Decay Regularization.* arXiv:1711.05101. https://arxiv.org/abs/1711.05101 — AdamW and decoupled weight decay [9].
+10. **Nitish Srivastava, Geoffrey Hinton, Alex Krizhevsky, Ilya Sutskever, Ruslan Salakhutdinov (2014).** *Dropout: A Simple Way to Prevent Neural Networks from Overfitting.* JMLR, 15(56), 1929–1958 — inverted dropout regularization [10].
+11. **Sergey Ioffe, Christian Szegedy (2015).** *Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift.* arXiv:1502.03167. https://arxiv.org/abs/1502.03167 — batch normalization [11].
+12. **Jimmy Lei Ba, Jamie Ryan Kiros, Geoffrey E. Hinton (2016).** *Layer Normalization.* arXiv:1607.06450. https://arxiv.org/abs/1607.06450 — layer normalization [12].
+13. **Biao Zhang, Rico Sennrich (2019).** *Root Mean Square Layer Normalization.* arXiv:1910.07467. https://arxiv.org/abs/1910.07467 — RMSNorm [13].
+14. **Kaiming He, Xiangyu Zhang, Shaoqing Ren et al. (2015).** *Delving Deep into Rectifiers: Surpassing Human-Level Performance on ImageNet Classification.* arXiv:1502.01852. https://arxiv.org/abs/1502.01852 — He/Kaiming initialization for ReLU networks [14].

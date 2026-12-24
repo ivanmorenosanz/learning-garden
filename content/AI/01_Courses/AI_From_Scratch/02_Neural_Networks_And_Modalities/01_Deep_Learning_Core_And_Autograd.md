@@ -18,10 +18,18 @@ sources:
   - "phases/03-deep-learning-core/11-intro-to-pytorch/code/pytorch_intro.py"
   - "phases/03-deep-learning-core/12-intro-to-jax/code/jax_intro.py"
   - "phases/03-deep-learning-core/13-debugging-neural-networks/code/debug_neural_nets.py"
+  - "Prince (2023/2026), Understanding Deep Learning, MIT Press"
+  - "Rumelhart, Hinton & Williams (1986), Learning representations by back-propagating errors, Nature"
+  - "Glorot & Bengio (2010), Understanding the difficulty of training deep feedforward neural networks"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd|Deep learning and autograd]]"
   - "[[AI/01_Courses/AI_From_Scratch/00_Study_Plan|00_Study_Plan]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning|Understanding Deep Learning]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/01_Core_Architectures_And_Training/04_Gradients_Backpropagation_And_Initialization|UDL: gradients, backpropagation, and initialization]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/01_Core_Architectures_And_Training/03_Fitting_Models_SGD_Momentum_And_Adam|UDL: fitting models with SGD, momentum, and Adam]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/01_Core_Architectures_And_Training/02_Loss_Functions_And_Maximum_Likelihood|UDL: loss functions and maximum likelihood]]"
+  - "[[AI/01_Courses/Math_For_ML/02_Calculus_Probability_And_Optimization/01_Vector_Calculus_Jacobians_And_Backpropagation|Math for ML: vector calculus and backpropagation]]"
 tags:
   - ai
   - ai-engineering
@@ -32,17 +40,37 @@ tags:
   - autograd
   - neural-networks
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
-
 
 # 01 — Deep learning core and autograd
 
 > Up: [[AI/01_Courses/AI_From_Scratch/INDEX|AI Engineering from Scratch MOC]] · Theme: [[AI/01_Courses/AI_From_Scratch/INDEX#Theme 2 — Deep learning, vision, NLP, and speech|Theme 2 — Deep learning, vision, NLP, and speech]] · Prev: [[AI/01_Courses/AI_From_Scratch/01_Foundations/03_Classical_ML_And_Evaluation|03 — Classical ML and evaluation]] · Next: [[AI/01_Courses/AI_From_Scratch/02_Neural_Networks_And_Modalities/02_Computer_Vision_And_Audio_Foundations|02 — Computer vision and audio foundations]]
 
+> [!abstract] Abstract
+> A neural network composes affine maps with nonlinear activations, and training it is reverse-mode differentiation of a scalar loss followed by a gradient-based parameter update [1][2]. This chapter rebuilds the deep-learning stack without a framework: perceptrons and the XOR limitation, multi-layer forward passes, a `Value`-based autograd engine with topologically ordered backpropagation, activation and loss functions, SGD/momentum/Adam/AdamW, regularization and normalization, variance-preserving initialization, and learning-rate schedules [1][3][4]. It then assembles these parts into a miniature framework with PyTorch-like `Module`, `Sequential`, `DataLoader`, and `Optimizer` interfaces and explains the systematic debugging order—overfit one batch, sweep the learning rate, and finite-difference check a gradient. The chapter closes with a gradient-audit drill that compares every autograd derivative against numerical differentiation.
+
 **In one sentence:** A neural network is a stack of weighted sums plus nonlinearities, and training it is gradient descent over a computation graph whose gradients you can compute by hand or with an autograd engine.
 
 **If you remember only one thing:** Backpropagation is the chain rule applied in reverse over a DAG, caching each operation's local derivative so the whole network costs roughly one forward pass to differentiate.
+
+> [!info] New to neural networks?
+> Think of a factory assembly line: raw materials (inputs) pass through stations (layers) that each add a small transformation, and a quality inspector at the end issues a single complaint score (the loss). Backpropagation walks the line backward, handing each station a note saying how much it contributed to the complaint so it can adjust its knobs a little; initialization makes sure the first materials and the notes stay at a sensible size, and activations are the bends in the line that stop two straight conveyor belts from acting like one.
+
+```mermaid
+flowchart LR
+  X["Input batch x"] --> H1["Affine + nonlinearity layer 1"]
+  H1 --> H2["Affine + nonlinearity layer 2"]
+  H2 --> Y["Prediction y_hat"]
+  Y --> L["Loss L(y_hat, y)"]
+  L --> B["loss.backward() over the computation graph"]
+  B --> G["Parameter gradients dL/dtheta"]
+  G --> O["Optimizer step: SGD, momentum, Adam, AdamW"]
+  O -->|"update weights"| H1
+  O -->|"update weights"| H2
+```
+
+*Figure 1: The core training loop of a neural network: forward pass through affine layers and nonlinearities, scalar loss, reverse-mode backpropagation, and an optimizer update, repeated over minibatches [1][2].*
 
 ## Prerequisites
 
@@ -51,12 +79,14 @@ updated: 2026-12-22
 - [[AI/01_Courses/AI_From_Scratch/01_Foundations/03_Classical_ML_And_Evaluation|03 — Classical ML and evaluation]] for loss, overfitting, train/test splits, and evaluation vocabulary.
 - Basic Python functions, classes, and lists. No deep learning framework is required until Section 6.
 
-
 ## Theory anchors
 
-Deep theory and math live in the canonical atomic concepts; this chapter keeps the repository-specific walkthrough, code paths, and commands.
+Deep theory and math live in the canonical atomic concepts and the textbook course; this chapter keeps the repository-specific walkthrough, code paths, and commands.
 
 - [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd|Deep learning and autograd]]
+- [[AI/01_Courses/Understanding_Deep_Learning/01_Core_Architectures_And_Training/04_Gradients_Backpropagation_And_Initialization|UDL: gradients, backpropagation, and initialization]]
+- [[AI/01_Courses/Understanding_Deep_Learning/01_Core_Architectures_And_Training/02_Loss_Functions_And_Maximum_Likelihood|UDL: loss functions and maximum likelihood]]
+- [[AI/01_Courses/Understanding_Deep_Learning/01_Core_Architectures_And_Training/03_Fitting_Models_SGD_Momentum_And_Adam|UDL: fitting models with SGD, momentum, and Adam]]
 
 ## 1. From the perceptron to a multi-layer network
 
@@ -70,14 +100,14 @@ The repo builds this in two steps. `phases/03-deep-learning-core/01-the-perceptr
 
 **Failure mode:** a single layer cannot represent a non-separable boundary, no matter how long you train. The fix is architectural, not a tuning knob.
 
-Other pitfalls to keep straight while you trace the code:
-
 | Pitfall | What happens | How to spot it |
 | --- | --- | --- |
 | Missing nonlinearity | Layers collapse into one linear transform | XOR training never falls below chance |
 | Wrong input width | Shape mismatch or silent garbage | `Layer.forward` raises `ValueError` when `len(weights[i]) != len(inputs)` |
 | Too-small network | Underfits a curved boundary | Train and test accuracy both plateau low |
 | Too-large network, no regularization | Memorizes noise | Train accuracy high, test accuracy drops |
+
+*Table 1: Common pitfalls when moving from a single perceptron to multi-layer networks, the symptom each produces, and how to detect it in the repository code.*
 
 **Bad:** one neuron on XOR, because a straight line cannot separate the diagonals.
 
@@ -93,7 +123,15 @@ The nonlinearity is what prevents that collapse, and the bias is what lets each 
 
 ## 2. Backpropagation and autograd
 
-Backpropagation is not a separate algorithm from the chain rule. If the network is a directed acyclic graph of simple operations, then each operation knows its local derivative (how its output moves when its input moves). Backprop walks from the final loss back to every parameter, multiplying local derivatives along the way and accumulating contributions from every path that uses the same value.
+Backpropagation is not a separate algorithm from the chain rule [2]. If the network is a directed acyclic graph of simple operations, then each operation knows its local derivative (how its output moves when its input moves). Backprop walks from the final loss back to every parameter, multiplying local derivatives along the way and accumulating contributions from every path that uses the same value:
+
+$$\frac{\partial L}{\partial \theta} = \sum_{p \in \mathcal{P}(\theta)} \prod_{(u \to v) \in p} \frac{\partial u}{\partial v}, \qquad \theta \leftarrow \theta - \eta\,\frac{\partial L}{\partial \theta} \tag{1}$$
+
+- $L$ — scalar loss at the root of the computation graph;
+- $\theta$ — a parameter (weight or bias) appearing anywhere in the graph;
+- $\mathcal{P}(\theta)$ — all directed paths from the loss $(u \to v)$ down to $\theta$;
+- $\partial u / \partial v$ — local derivative of one operation;
+- $\eta$ — learning rate.
 
 The repo implements this from scratch in `phases/03-deep-learning-core/03-backpropagation/code/main.py` with `class Value(data, children=(), op='')`. Each `Value` stores `data`, `grad`, `_backward` (the local gradient function), and `_children` (the operands). Operators `__add__`, `__mul__`, `__sub__`, and `__neg__` build new nodes and attach a closure that accumulates gradients into the operands. The `sigmoid` method attaches `(s * (1 - s)) * out.grad`. `Value.backward()` then does a topological sort with `build_topo`, sets the root gradient to `1.0`, and calls each node's `_backward` in reverse topological order.
 
@@ -101,8 +139,8 @@ On top of `Value`, the same file defines `class Neuron`, `class Layer`, and `cla
 
 The central discipline is accumulation. Gradients are added into `.grad`, so you must zero them before each backward pass. Forget that and gradients from the previous step leak into the next one.
 
-> [!warning] Production trap
-> A missing `zero_grad()` is one of the most common silent bugs in custom training loops. The loss may still decrease for a while because the leaked gradients look like extra momentum, then training drifts or diverges. In `phases/03-deep-learning-core/03-backpropagation/code/main.py`, `net.zero_grad()` is called before `total_loss.backward()`; in the mini framework, the optimizer owns `zero_grad()`.
+> [!warning] Technical rigor note — gradient accumulation and missing `zero_grad()`
+> A missing `zero_grad()` is one of the most common silent bugs in custom training loops. The loss may still decrease for a while because the leaked gradients look like extra momentum, then training drifts or diverges. In `phases/03-deep-learning-core/03-backpropagation/code/main.py`, `net.zero_grad()` is called before `total_loss.backward()`; in the mini framework, the optimizer owns `zero_grad()`. In PyTorch, the same accumulation semantics are intentional: gradients are summed until cleared, so gradient accumulation over microbatches must be paired with an explicit reset and an averaged or scaled loss.
 
 ### How a computation graph flows backward
 
@@ -119,6 +157,8 @@ flowchart RL
     Z1 -. "dL/dW accumulate" .-> W1["Weights and biases 1"]
 ```
 
+*Figure 2: The reverse-mode traversal of a two-layer network graph, showing the forward path from inputs to loss and the backward flow of parameter gradients into each layer's weights and biases [2].*
+
 ### Verifying gradients instead of trusting them
 
 Manual backward passes are easy to get subtly wrong. `phases/03-deep-learning-core/13-debugging-neural-networks/code/debug_neural_nets.py` includes `gradient_check(model, x, y, criterion, eps=1e-4)`, which compares analytical gradients against finite differences. That is the right habit: when a network will not learn, verify one batch and one gradient before blaming the data.
@@ -128,9 +168,7 @@ Manual backward passes are easy to get subtly wrong. `phases/03-deep-learning-co
 
 ## 3. Activations, losses, and optimizers
 
-Activations decide how each neuron's weighted sum becomes an output. Sigmoid squashes to `(0, 1)` but saturates at both ends, so its derivative can become tiny. Tanh centers the range at zero but still saturates.
-
-ReLU is cheap and avoids positive-side saturation, but negative inputs produce a zero gradient and can kill a neuron. Leaky ReLU, GELU, and Swish soften that failure. Softmax turns a vector of scores into a probability distribution by exponentiating after subtracting the maximum for numerical stability.
+Activations decide how each neuron's weighted sum becomes an output. Sigmoid squashes to `(0, 1)` but saturates at both ends, so its derivative can become tiny. Tanh centers the range at zero but still saturates. ReLU is cheap and avoids positive-side saturation, but negative inputs produce a zero gradient and can kill a neuron; Leaky ReLU, GELU, and Swish soften that failure [5]. Softmax turns a vector of scores into a probability distribution by exponentiating after subtracting the maximum for numerical stability.
 
 The repo collects them in `phases/03-deep-learning-core/04-activation-functions/code/main.py`: `sigmoid`, `sigmoid_derivative`, `tanh_act`, `relu`, `leaky_relu`, `gelu`, `swish`, `softmax`, plus `gradient_scan`, `vanishing_gradient_experiment`, and `dead_neuron_detector`. The last two make the failure modes measurable rather than anecdotal.
 
@@ -140,7 +178,7 @@ MSE works for regression and simple demos, but pairing sigmoid outputs with MSE 
 
 Optimizers turn gradients into parameter updates. `phases/03-deep-learning-core/06-optimizers/code/main.py` defines `class SGD`, `class SGDMomentum(lr=0.01, beta=0.9)`, `class Adam(lr=0.001, beta1=0.9, beta2=0.999, epsilon=1e-8)`, and `class AdamW`, all exposing `step(params, grads)`.
 
-SGD moves straight along the gradient. Momentum adds an exponentially weighted velocity so noisy gradients average out. Adam tracks first and second moments (`m` and `v`), bias-corrects them (`m_hat`, `v_hat`), and scales each parameter's step by `1 / (sqrt(v_hat) + epsilon)`. AdamW decouples weight decay from the adaptive update.
+SGD moves straight along the gradient. Momentum adds an exponentially weighted velocity so noisy gradients average out. Adam tracks first and second moments (`m` and `v`), bias-corrects them (`m_hat`, `v_hat`), and scales each parameter's step by `1 / (sqrt(v_hat) + epsilon)` [3]. AdamW decouples weight decay from the adaptive update [4].
 
 | Optimizer | State per parameter | Strength | Failure mode |
 | --- | --- | --- | --- |
@@ -148,6 +186,8 @@ SGD moves straight along the gradient. Momentum adds an exponentially weighted v
 | SGD + momentum | velocity | Smooths noise and speeds progress | Can overshoot and oscillate |
 | Adam | first and second moments | Fast, robust default | Can overfit or generalize slightly worse in some settings |
 | AdamW | moments plus decoupled decay | Adam plus cleaner regularization | Still needs a sane learning rate |
+
+*Table 2: Comparative summary of the four optimizers implemented in Phase 03, listing their per-parameter state, main advantage, and characteristic failure mode [3][4].*
 
 **Bad:** train a sigmoid output with MSE and a learning rate of 10.0, then conclude the architecture is broken.
 
@@ -158,11 +198,9 @@ SGD moves straight along the gradient. Momentum adds an exponentially weighted v
 
 ## 4. Regularization, initialization, and learning-rate schedules
 
-A network that memorizes the training set does not generalize. Regularization pushes it toward simpler functions. Dropout randomly zeroes activations during training and rescales the survivors by `1 / (1 - p)`, which is inverted dropout. Weight decay adds an L2 penalty.
+A network that memorizes the training set does not generalize. Regularization pushes it toward simpler functions. Dropout randomly zeroes activations during training and rescales the survivors by `1 / (1 - p)`, which is inverted dropout [6]. Weight decay adds an L2 penalty. Batch normalization normalizes each feature across the batch and learns a scale `gamma` and shift `beta` [7]. Layer normalization normalizes across features instead [8], and RMS normalization divides by the root mean square without mean centering [9]. All of these appear in `phases/03-deep-learning-core/07-regularization/code/main.py` as `class Dropout(p=0.5)`, `l2_regularization`, `l2_gradient`, `class BatchNorm`, `class LayerNorm`, and `class RMSNorm`, with `RegularizedNetwork`.
 
-Batch normalization normalizes each feature across the batch and learns a scale `gamma` and shift `beta`. Layer normalization normalizes across features instead, and RMS normalization divides by the root mean square without mean centering. All of these appear in `phases/03-deep-learning-core/07-regularization/code/main.py` as `class Dropout(p=0.5)`, `l2_regularization`, `l2_gradient`, `class BatchNorm`, `class LayerNorm`, and `class RMSNorm`, with `RegularizedNetwork`.
-
-Initialization controls whether signal survives the first forward pass. All-zero weights break symmetry: every neuron in a layer computes the same output and receives the same gradient, so they stay identical forever. Too-large random weights explode activations; too-small weights vanish. `phases/03-deep-learning-core/08-weight-initialization/code/main.py` implements `zero_init`, `random_init`, `xavier_init` (standard deviation `sqrt(2 / (fan_in + fan_out))`), and `kaiming_init` (standard deviation `sqrt(2 / fan_in)`), plus `forward_deep`, `symmetry_demo`, and `variance_analysis` to make the magnitude effects visible through 50 layers. The practical rule: Xavier for sigmoid and tanh, Kaiming for ReLU and GELU.
+Initialization controls whether signal survives the first forward pass. All-zero weights break symmetry: every neuron in a layer computes the same output and receives the same gradient, so they stay identical forever. Too-large random weights explode activations; too-small weights vanish. `phases/03-deep-learning-core/08-weight-initialization/code/main.py` implements `zero_init`, `random_init`, `xavier_init` (standard deviation `sqrt(2 / (fan_in + fan_out))`), and `kaiming_init` (standard deviation `sqrt(2 / fan_in)`), plus `forward_deep`, `symmetry_demo`, and `variance_analysis` to make the magnitude effects visible through 50 layers. The practical rule: Xavier for sigmoid and tanh, Kaiming for ReLU and GELU [10][11].
 
 Learning rates rarely stay constant. `phases/03-deep-learning-core/09-learning-rate-schedules/code/main.py` defines `constant_schedule`, `step_decay_schedule`, `cosine_schedule`, `warmup_cosine_schedule`, and `one_cycle_schedule`, and `train_with_schedule` measures them on the same circle task. It also includes `lr_sensitivity` to show divergence at high learning rates and stalling at low ones. Warmup is especially useful with Adam because variance estimates are noisy at the start; a gradual ramp prevents an early destructive update.
 
@@ -173,6 +211,8 @@ Learning rates rarely stay constant. `phases/03-deep-learning-core/09-learning-r
 | Cosine | smooth curve to `lr_min` | Modern training runs | Needs a known total step budget |
 | Warmup + cosine | linear ramp then cosine | Transformer and Adam training | Warmup too long wastes budget |
 | 1cycle | ramp up then down | Fast single-cycle training | Sensitive to maximum learning rate |
+
+*Table 3: Comparative summary of the five learning-rate schedules implemented in Phase 03, with their trajectory shape, recommended regime, and main risk.*
 
 **Bad:** initialize every layer with `random.gauss(0, 1.0)` and run 50 layers; the `magnitude_report` output for the 50-layer `forward_deep` run shows activations exploding or vanishing depending on the activation.
 
@@ -203,6 +243,8 @@ flowchart TD
     BWD --> OPT
 ```
 
+*Figure 3: The component graph of the from-scratch mini framework in `10-mini-framework/code/main.py`, mirroring the PyTorch `Module`/`Sequential`/`DataLoader`/`Optimizer` structure.*
+
 The conceptual mapping to PyTorch is almost one-to-one. `Module` maps to `nn.Module`, `Sequential` to `nn.Sequential`, `DataLoader` to `torch.utils.data.DataLoader`, `Adam` to `torch.optim.Adam`, and the `zero_grad` then forward then loss then backward then step loop to the standard PyTorch loop. `phases/03-deep-learning-core/11-intro-to-pytorch/code/pytorch_intro.py` demonstrates the real versions with `MNISTModel`, `MNISTModelWithBatchNorm`, `train_one_epoch`, `evaluate`, and `run_experiment`. `phases/03-deep-learning-core/12-intro-to-jax/code/jax_intro.py` shows the functional alternative with `init_params`, `forward`, `loss_fn`, `@jax.jit train_step` using `jax.value_and_grad`, and demos for `jax.grad`, `jax.vmap`, and `jax.jit`.
 
 Shape discipline is the other half of understanding a framework. `Linear.forward` stores `self.input`, and `Linear.backward` accumulates `bias_grads[i] += grad[i]` and `weight_grads[i][j] += grad[i] * self.input[j]`, then returns `input_grad[j] += grad[i] * self.weights[i][j]`. If the input width does not match `fan_in`, the earlier `Layer.forward` guard and the framework loops catch it before a silent wrong result.
@@ -211,7 +253,7 @@ Shape discipline is the other half of understanding a framework. `Linear.forward
 
 **Good:** call `model.eval()` before evaluation and `model.train()` before training.
 
-> [!warning] Debugging first principles
+> [!warning] Technical rigor note — debugging first principles
 > When loss is flat or NaN, do not guess. `phases/03-deep-learning-core/13-debugging-neural-networks/code/debug_neural_nets.py` contains `class NetworkDebugger`, `overfit_one_batch`, `find_learning_rate`, and `gradient_check`. Overfitting one batch is the fastest way to prove the model and loop can learn at all; a learning-rate sweep finds a region where loss moves; a gradient check proves the backward pass is correct.
 
 Run those checks in order whenever a training run stalls: one batch, one learning-rate sweep, one gradient check. Each check rules out an entire class of bugs before you touch the architecture.
@@ -263,6 +305,21 @@ To trace the autograd path, read `Value.backward()` in `phases/03-deep-learning-
 | `phases/03-deep-learning-core/08-weight-initialization/code/main.py` | Signal propagation across depth | `xavier_init`, `kaiming_init`, `forward_deep` |
 | `phases/03-deep-learning-core/10-mini-framework/code/main.py` | Composable framework design | `Module`, `Linear`, `Sequential`, `DataLoader` |
 | `phases/03-deep-learning-core/13-debugging-neural-networks/code/debug_neural_nets.py` | Systematic diagnosis | `NetworkDebugger`, `overfit_one_batch`, `gradient_check` |
+
+*Table 4: Phase 03 lesson files, the claim each file demonstrates, and the primary symbols to inspect.*
+
+## Build and experiment task
+
+Goal: build a tiny autograd experiment on top of the repo's `Value` class and prove every gradient against finite differences.
+
+1. Read `phases/03-deep-learning-core/03-backpropagation/code/main.py` and copy `Value`, `Network`, `Neuron`, `Layer`, and `mse_loss` into a temporary script you control.
+2. Add a helper that computes a scalar loss for a fixed input and target, calls `loss.backward()`, and collects every `p.grad` from `net.parameters()`.
+3. For each parameter, perturb `p.data` by `+1e-5` and `-1e-5`, recompute the loss without calling `backward()`, and estimate `(L_plus - L_minus) / (2e-5)`.
+4. Compare the numerical estimate with the autograd `.grad`. They should match within roughly `1e-4` relative error.
+5. Then change `sigmoid` in `Neuron.__call__` to a small ReLU and repeat. The gradient check should still pass on the same input; if you use an input where every ReLU unit is active, the pass is clean.
+6. Finally, run `python3 phases/03-deep-learning-core/10-mini-framework/code/main.py` and record the Adam, SGD, and dropout accuracies printed by the framework.
+
+**Verification criteria:** every parameter's numerical and analytical gradient matches within `1e-4`, the ReLU variant does not crash, and you can explain any mismatch (for example, a non-differentiable point at zero) instead of dismissing it.
 
 ## Key takeaways
 
@@ -351,17 +408,30 @@ You change `learning_rate` from 0.5 to 50.0 in `train_circle` and the loss becom
 >
 > **Why:** Symptom-driven debugging narrows the failure to the learning rate and replaces guesswork with an empirical sweep.
 
-## Build and experiment task
+## References
 
-Goal: build a tiny autograd experiment on top of the repo's `Value` class and prove every gradient against finite differences.
+[1] Prince, S. J. D. (2023/2026). *Understanding Deep Learning.* MIT Press, ISBN 978-0-262-04864-4. — Primary textbook companion for the chapter: shallow and deep networks, loss functions, gradient descent, backpropagation, initialization, and regularization.
 
-1. Read `phases/03-deep-learning-core/03-backpropagation/code/main.py` and copy `Value`, `Network`, `Neuron`, `Layer`, and `mse_loss` into a temporary script you control.
-2. Add a helper that computes a scalar loss for a fixed input and target, calls `loss.backward()`, and collects every `p.grad` from `net.parameters()`.
-3. For each parameter, perturb `p.data` by `+1e-5` and `-1e-5`, recompute the loss without calling `backward()`, and estimate `(L_plus - L_minus) / (2e-5)`.
-4. Compare the numerical estimate with the autograd `.grad`. They should match within roughly `1e-4` relative error.
-5. Then change `sigmoid` in `Neuron.__call__` to a small ReLU and repeat. The gradient check should still pass on the same input; if you use an input where every ReLU unit is active, the pass is clean.
-6. Finally, run `python3 phases/03-deep-learning-core/10-mini-framework/code/main.py` and record the Adam, SGD, and dropout accuracies printed by the framework.
+[2] Rumelhart, D. E., Hinton, G. E., & Williams, R. J. (1986). *Learning representations by back-propagating errors.* Nature, 323, 533–536. DOI: 10.1038/323533a0. — Original backpropagation formulation for multi-layer networks, implemented from scratch in `Value.backward()`.
 
-**Verification criteria:** every parameter's numerical and analytical gradient matches within `1e-4`, the ReLU variant does not crash, and you can explain any mismatch (for example, a non-differentiable point at zero) instead of dismissing it.
+[3] Kingma, D. P., & Ba, J. (2014). *Adam: A Method for Stochastic Optimization.* arXiv:1412.6980. https://arxiv.org/abs/1412.6980 — Introduces the Adam optimizer and its bias correction implemented in `06-optimizers`.
 
-**Next chapter:** [[AI/01_Courses/AI_From_Scratch/02_Neural_Networks_And_Modalities/02_Computer_Vision_And_Audio_Foundations|02 — Computer vision and audio foundations]]
+[4] Loshchilov, I., & Hutter, F. (2017). *Decoupled Weight Decay Regularization.* arXiv:1711.05101. https://arxiv.org/abs/1711.05101 — Introduces AdamW, decoupling weight decay from the adaptive moment update.
+
+[5] Hendrycks, D., & Gimpel, K. (2016). *Gaussian Error Linear Units (GELUs).* arXiv:1606.08415. https://arxiv.org/abs/1606.08415 — Defines the GELU activation implemented in `04-activation-functions`.
+
+[6] Srivastava, N., Hinton, G., Krizhevsky, A., Sutskever, I., & Salakhutdinov, R. (2014). *Dropout: A Simple Way to Prevent Neural Networks from Overfitting.* JMLR, 15(56), 1929–1958. — Reference for inverted dropout and regularization in `07-regularization`.
+
+[7] Ioffe, S., & Szegedy, C. (2015). *Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift.* arXiv:1502.03167. https://arxiv.org/abs/1502.03167 — Introduces batch normalization and the running-statistics evaluation behavior.
+
+[8] Ba, J. L., Kiros, J. R., & Hinton, G. E. (2016). *Layer Normalization.* arXiv:1607.06450. https://arxiv.org/abs/1607.06450 — Introduces layer normalization, used in transformer blocks later in the track.
+
+[9] Zhang, B., & Sennrich, R. (2019). *Root Mean Square Layer Normalization.* arXiv:1910.07467. https://arxiv.org/abs/1910.07467 — Introduces RMSNorm implemented in `07-regularization`.
+
+[10] Glorot, X., & Bengio, Y. (2010). *Understanding the difficulty of training deep feedforward neural networks.* AISTATS 2010, PMLR 9, 249–256. — Introduces Xavier initialization and the variance analysis behind `xavier_init`.
+
+[11] He, K., Zhang, X., Ren, S., & Sun, J. (2015). *Delving Deep into Rectifiers: Surpassing Human-Level Performance on ImageNet Classification.* arXiv:1502.01852. https://arxiv.org/abs/1502.01852 — Introduces Kaiming initialization for ReLU networks.
+
+---
+
+**Next chapter:** [[AI/01_Courses/AI_From_Scratch/02_Neural_Networks_And_Modalities/02_Computer_Vision_And_Audio_Foundations|02 — Computer vision and audio foundations]] applies these layers and training loops to images, audio, and speech.

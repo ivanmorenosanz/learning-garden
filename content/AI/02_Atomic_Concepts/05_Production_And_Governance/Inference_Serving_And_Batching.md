@@ -5,6 +5,10 @@ level: advanced
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 9"
+  - "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (arXiv:2309.06180, 2023)"
+  - "Zheng et al., SGLang: Efficient Execution of Structured Language Model Programs (arXiv:2312.07104, 2023)"
+  - "Leviathan et al., Fast Inference from Transformers via Speculative Decoding (arXiv:2211.17192, 2022)"
+  - "DeepSeek-AI, DeepSeek-V2 (arXiv:2405.04434, 2024) and DeepSeek-V3 Technical Report (arXiv:2412.19437, 2024)"
   - "AI Engineering from Scratch, phases/10-llms-from-scratch (quantization, inference optimization, speculative decoding/EAGLE-3, multi-token prediction)"
   - "AI Engineering from Scratch, phases/17-infrastructure-and-production (vLLM/SGLang internals, EAGLE-3, serving economics, autoscaling, disaggregation, observability)"
   - "vLLM 101 and SGLang 101 manuals (request lifecycle, block pool, scheduler loop, RadixCache, disaggregation)"
@@ -25,34 +29,35 @@ tags:
   - quantization
   - batching
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Inference Serving and Batching
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#05 — Production infrastructure and governance|Production Infrastructure and Governance]]
 
+> [!abstract] Abstract
+> Production inference serving turns a trained model into reliable token streams by exploiting the split between compute-bound **prefill** and memory-bandwidth-bound **decode** through paged KV memory, continuous and chunked batching, prefix caching, speculation, quantization, and cluster-level routing. **PagedAttention** turns the KV cache into non-contiguous virtual-memory blocks, eliminating 60–80% reserved-HBM waste and enabling shared prefixes [1], while **SGLang's RadixAttention** reuses shared prompt trees across requests for up to 6.4x higher throughput [2] and **speculative decoding** uses idle decode FLOPs to verify multiple drafted tokens per target pass [3]. Memory-efficient attention variants such as GQA and MLA shrink the KV cache per token [4][6], and modern engines combine continuous batching with chunked prefill and disaggregated prefill/decode pools. This note maps the roofline physics, derives the KV-cache and MBU equations, and codifies an SLO-based operational model where success is measured by SLO-compliant **goodput** rather than raw throughput.
+
 **In one sentence:** Production inference serving turns a trained model into reliable token streams by exploiting the split between compute-bound **prefill** and memory-bandwidth-bound **decode** through paged KV memory, continuous and chunked batching, prefix caching, speculation, quantization, and cluster-level routing—while measuring success by SLO-compliant **goodput** rather than raw throughput.
 
 **If you remember only one thing:** Optimize for **goodput**, not raw throughput: the fraction of requests that satisfy every latency SLO at once (TTFT, TPOT, E2E), measured at P99 under realistic mixed traffic, on a stack that handles prefill and decode as two different regimes.
 
-## 1. Intuition and mental model
+> [!info] New to inference serving?
+> Think of **arithmetic intensity** like reading a recipe versus cooking a meal. Carrying a massive cookbook from the shelf (memory access) just to chop one carrot (arithmetic) makes you bandwidth-bound: you spend all your time walking. Carrying one recipe and then dicing fifty vegetables makes chopping speed the limit: you are compute-bound. Batching is putting commuters on a bus instead of each driving a separate car: throughput jumps, but naive scheduling adds waiting time.
+
+## 1. Intuition and formal definitions
 
 An **inference server** hosts trained models on hardware accelerators and executes forward passes; a broader **inference service** receives, routes, batches, and preprocesses requests before they reach the server. Every LLM request does two very different jobs on the same GPU. **Prefill** reads the entire prompt in one forward pass and fills keys and values into the KV cache—a large matrix multiplication that saturates compute cores. **Decode** then emits one token per running request per step; each step re-reads all model weights, so decode is limited by memory bandwidth rather than math.
 
-Think of **arithmetic intensity** like reading a recipe versus cooking a meal. Carrying a massive cookbook from the shelf (memory access) just to chop one carrot (arithmetic) makes you bandwidth-bound: you spend all your time walking. Carrying one recipe and then dicing fifty vegetables makes chopping speed the limit: you are compute-bound. Formally, arithmetic intensity is FLOPs performed per byte moved from memory:
+> [!note] Formal definition — arithmetic intensity and roofline
+> **Arithmetic intensity** is the ratio of floating-point operations performed to bytes read from memory:
+>
+> $$\text{Arithmetic Intensity} = \frac{\text{FLOPs}}{\text{Bytes Accessed}}$$
+>
+> **Symbol legend:** FLOPs = floating-point operations executed by a kernel; Bytes Accessed = bytes moved between HBM/SRAM and compute units; units are FLOPs/byte. A **roofline chart** plots achievable FLOP/s (log scale) against arithmetic intensity (FLOPs/byte, log scale). Under the sloped left side a workload starves for data (memory-bandwidth-bound); under the flat top, math units are saturated (compute-bound). Prefill sits on the flat top (many prompt tokens multiply the same weight matrices at once); decode sits on the low left slope (the entire weight matrix is read from HBM to produce a single token).
 
-$$\text{Arithmetic Intensity} = \frac{\text{FLOPs}}{\text{Bytes Accessed}}$$
-
-A **roofline chart** plots achievable FLOP/s (log scale) against arithmetic intensity (FLOPs/byte, log scale). Under the sloped left side a workload starves for data (memory-bandwidth-bound); under the flat top, math units are saturated (compute-bound). Prefill sits on the flat top (many prompt tokens multiply the same weight matrices at once); decode sits on the low left slope (the entire weight matrix is read from HBM to produce a single token).
-
-Batching is like putting commuters on a bus instead of each driving a separate car: throughput jumps, but naive scheduling adds waiting time. Memory hierarchy explains the physical ceiling: weights and KV cache live in HBM, and every decode step streams them to on-chip SRAM. Systems engineers mean **memory-bandwidth-bound** (transfer speed) when they say memory-bound; ML engineers often mean **memory-capacity-bound** (out of VRAM and OOM). Splitting an oversized model across GPU and CPU memory turns a capacity problem into a bandwidth problem.
-
-## 2. Internal mechanics (deep dive)
-
-### 2.1 Request lifecycle, roofline physics, and API tiers
-
-Every request moves through a router/gateway, a scheduler that admits and chunks work, a prefill batch, paged KV blocks, decode steps, and a streamed token response—with metrics emitted at each latency boundary.
+Memory hierarchy explains the physical ceiling: weights and KV cache live in HBM, and every decode step streams them to on-chip SRAM. Systems engineers mean **memory-bandwidth-bound** (transfer speed) when they say memory-bound; ML engineers often mean **memory-capacity-bound** (out of VRAM and OOM). Splitting an oversized model across GPU and CPU memory turns a capacity problem into a bandwidth problem. Because inference can be up to **90% of lifetime ML compute costs**, hardware selection and software efficiency dominate total cost [9][10].
 
 ```mermaid
 flowchart LR
@@ -67,7 +72,15 @@ flowchart LR
     MET --> OBS["Observability stack"]
 ```
 
+*Figure 1: Request lifecycle—each request crosses the router, scheduler, prefill, paged KV blocks, and decode steps, with latency metrics emitted at every boundary.*
+
+## 2. Deep-dive mechanics
+
+### 2.1 Request lifecycle, roofline physics, and API tiers
+
 The four reference numbers from the vLLM 101 manual are worth internalizing because every tuning knob moves one of them:
+
+*Table 1: Core serving latency and throughput metrics and who feels them.*
 
 | Number | What it measures | Who feels it |
 | --- | --- | --- |
@@ -79,6 +92,8 @@ The four reference numbers from the vLLM 101 manual are worth internalizing beca
 A real measurement on a DGX Spark serving Qwen3-30B-A3B with vLLM 0.31.0 shows the trade-off directly: at one concurrent user, median TTFT is 257 ms, median TPOT 32.3 ms, and output 29.5 tokens/s; at 64 concurrent users the server emits 239.3 tokens/s while each user waits 965 ms to first token and 243.8 ms per token. A busy server is cheaper per token and slower per user at the same time.
 
 **Online APIs versus batch APIs:**
+
+*Table 2: Online interactive APIs versus asynchronous batch APIs.*
 
 | Dimension | Online API | Batch API |
 | --- | --- | --- |
@@ -97,6 +112,8 @@ Streaming lowers perceived wait time by emitting each token as soon as it is dec
 Total end-to-end latency splits into the initial wait plus streaming every generated token:
 
 $$\text{Total Latency} = \text{TTFT} + \text{TPOT} \times N_{\text{output tokens}}$$
+
+**Symbol legend:** TTFT = time to first token (seconds); TPOT = time per output token (seconds/token); $N_{\text{output tokens}}$ = number of generated tokens; result is end-to-end seconds for the response.
 
 For example, with TTFT 0.4 s and TPOT 0.05 s, a 200-token response takes `0.4 + 0.05 × 200 = 10.4 s`. A TPOT of ~120 ms (6–8 tokens/s) matches fast human reading speed. TPOT is also reported as **TBT** (time between tokens) or **ITL** (inter-token latency). For agentic or chain-of-thought workflows that hide intermediate reasoning tokens, teams track **time to publish**, when the first user-visible token appears.
 
@@ -118,6 +135,8 @@ Batching can double or triple throughput but increases latency, so teams track *
 
 $$\text{MBU} = \frac{\text{Parameter Count} \times \text{Bytes per Parameter} \times \text{Tokens/s}}{\text{Theoretical Peak Bandwidth}}$$
 
+**Symbol legend:** Parameter Count = model parameter count $N$; Bytes per Parameter = storage bytes per weight (2 for FP16/BF16); Tokens/s = decode token rate; Theoretical Peak Bandwidth = HBM peak bytes/s; ratio is dimensionless (reported as a percentage).
+
 Worked example for a **7B-parameter model in FP16** (2 bytes/parameter) at **50 tokens/s** on an A100-80GB with **2 TB/s** (`2,000 GB/s`) peak bandwidth:
 
 - Bandwidth used = `7 × 10^9 × 2 bytes × 50 tokens/s = 700 GB/s`.
@@ -127,7 +146,7 @@ Worked example for a **7B-parameter model in FP16** (2 bytes/parameter) at **50 
 Compute-bound workloads (prefill, training) typically show higher MFU and lower MBU; bandwidth-bound decode shows lower MFU and higher MBU. Measure and publish with percentiles, SLO goodput, and cost per request—not 95% `nvidia-smi` utilization and average latency.
 
 > [!warning] Technical rigor note: MBU arithmetic, TGI status, and fast-moving engine releases
-> 1. Chip Huyen's Chapter 9 printed example contains an arithmetic typo (`7B × 2 × 100 = 700 GB/s` alongside a 50 tokens/s setup). The verified math is **7B × 2 bytes × 50 tokens/s = 700 GB/s = 35% MBU** and **7B × 2 bytes × 100 tokens/s = 1,400 GB/s = 70% MBU** on a 2,000 GB/s A100. Always recompute rather than copying the printed screen.
+> 1. Chip Huyen's Chapter 9 printed example contains an arithmetic typo (`7B × 2 × 100 = 700 GB/s` alongside a 50 tokens/s setup) [9]. The verified math is **7B × 2 bytes × 50 tokens/s = 700 GB/s = 35% MBU** and **7B × 2 bytes × 100 tokens/s = 1,400 GB/s = 70% MBU** on a 2,000 GB/s A100. Always recompute rather than copying the printed screen.
 > 2. Hugging Face **Text Generation Inference (TGI)** entered maintenance mode on **December 11, 2025**. Older comparison tables still list TGI under GPTQ/AWQ engines; treat it as legacy and prefer **vLLM**, **SGLang**, or **TensorRT-LLM** for new production deployments.
 > 3. Engine release facts move rapidly: vLLM block size is 16 tokens in v0.31.0 and 64 tokens in v0.34.0; pinned versions in these sources include vLLM v0.15.1 (February 2026), v0.31.0, and v0.34.0 (November 2026); SGLang 1.0.0 defaults to `UnifiedRadixCache` instead of the historical `RadixCache`; TGI's maintenance-mode status is date-stamped to December 2025. Verify current release benchmarks and constants before locking a serving architecture.
 >
@@ -135,7 +154,7 @@ Compute-bound workloads (prefill, training) typically show higher MFU and lower 
 
 ### 2.3 AI accelerators and the memory hierarchy
 
-CPUs use a few dozen powerful cores tuned for sequential tasks and OS work; GPUs use thousands of smaller cores tuned for parallel matrix multiplication, which accounts for over 90% of floating-point operations in neural networks. Specialized accelerators include Google **TPUs**, Groq **LPUs**, AMD GPUs, Intel Gaudi, AWS Inferentia, and edge chips. Because inference can be up to **90% of lifetime ML compute costs**, many chips optimize for lower precision and fast memory access rather than maximum training capacity.
+CPUs use a few dozen powerful cores tuned for sequential tasks and OS work; GPUs use thousands of smaller cores tuned for parallel matrix multiplication, which accounts for over 90% of floating-point operations in neural networks. Specialized accelerators include Google **TPUs**, Groq **LPUs**, AMD GPUs, Intel Gaudi, AWS Inferentia, and edge chips. Because inference can be up to **90% of lifetime ML compute costs**, many chips optimize for lower precision and fast memory access rather than maximum training capacity [10].
 
 Three hardware specs govern selection:
 
@@ -151,17 +170,19 @@ During autoregressive decoding, generating token `t+1` needs key (`K`) and value
 
 $$\text{KV Cache Bytes} = 2 \times B \times S \times L \times (\text{kv\_heads} \times \text{head\_dim}) \times M$$
 
-Here `B` is batch size, `S` sequence length, `L` transformer layers, `kv_heads × head_dim` the per-token KV width per layer (equal to hidden dimension `H` for full multi-head attention), and `M` bytes per value; `2` accounts for both K and V. For **Llama 2 13B** (`L = 40`, `H = 5,120`, FP16 so `M = 2`), serving `B = 32` users at `S = 2,048` tokens requires:
+**Symbol legend:** $B$ = concurrent batch size (sequences); $S$ = sequence length in tokens; $L$ = number of transformer layers; $\text{kv\_heads} \times \text{head\_dim}$ = per-token KV width per layer (equals hidden dimension $H$ for full multi-head attention); $M$ = bytes per value (2 for FP16/BF16); the leading `2` accounts for both K and V.
+
+For **Llama 2 13B** (`L = 40`, `H = 5,120`, FP16 so `M = 2`), serving `B = 32` users at `S = 2,048` tokens requires:
 
 `2 × 32 × 2,048 × 40 × 5,120 × 2 ≈ 53.7 GB`
 
-That is roughly **54 GB** just for the KV cache, before counting model weights; a single sequence is about 1.68 GB. Other reference sizes: GPT-2 Small stores `2 × 12 layers × 12 heads × 64 dims = 18,432` values per token, about **75 MB** for a 1,024-token sequence in FP32; Llama 3.3 70B at 8,192 tokens is roughly **1.25 GB per sequence** in BF16; and Llama 3 405B exceeds **10 GB per sequence**. Llama 3 8B's 32 query heads with 8 KV heads (GQA) cuts its KV cache by 4x.
+That is roughly **54 GB** just for the KV cache, before counting model weights; a single sequence is about 1.68 GB. Other reference sizes: GPT-2 Small stores `2 × 12 layers × 12 heads × 64 dims = 18,432` values per token, about **75 MB** for a 1,024-token sequence in FP32; Llama 3.3 70B at 8,192 tokens is roughly **1.25 GB per sequence** in BF16; and Llama 3 405B exceeds **10 GB per sequence**. Llama 3 8B's 32 query heads with 8 KV heads (GQA) cuts its KV cache by 4x [6].
 
 KV-cache pressure is attacked along three axes: **redesigning attention** (MQA/GQA/MLA, local windowed and cross-layer sharing), **managing KV memory** (PagedAttention, KV quantization and eviction), and **optimizing kernels** (FlashAttention SRAM fusion, Ring Attention for long context).
 
-- **Redesigning attention (requires training/finetuning):** **Multi-Query Attention (MQA)** shares one KV head set across all query heads; **Grouped-Query Attention (GQA)** groups query heads so each group shares KV heads; **Multi-head Latent Attention (MLA)** compresses KV vectors into a low-rank latent space. **Local windowed attention** interleaved with global layers and **cross-layer attention** sharing KV across layers shrink cache further—Character.AI cut KV memory by over 20x combining MQA, local/global interleaving, and cross-layer sharing. Modern open models add six knobs over GPT-2: RMSNorm, RoPE, SwiGLU, GQA/MLA, MoE, and pre-norm. Variants include differential attention V2 (subtracting two softmax maps to cancel noise floor), native sparse attention (NSA: compress, top-k blocks, sliding window with a learned gate, differentiable end to end), multi-token prediction (MTP: predicting `t+2...` through depth modules sharing embeddings/head), hybrid SSM-transformer stacks such as Jamba (1 attention layer per 7 Mamba layers; attention KV at 256k context about 4 GB on GQA), DeepSeek-V3's MLA/MoE config (671B total, 37B active, 18x sparsity, 128 attention heads, KV LoRA rank 512, 256 experts top-8), and DualPipe/Hogwild experimental schedules.
-- **KV-cache management:** **PagedAttention** (pioneered by vLLM) splits each request's KV cache into non-contiguous virtual memory blocks, eliminating fragmentation and enabling sharing across shared prefixes. **KV-cache quantization** (FP8/INT4 cache) and **selective eviction** shrink footprint without retraining.
-- **Fused kernels and long-context attention:** **FlashAttention** fuses attention matmul, softmax, and dropout inside fast on-chip SRAM so large intermediate attention matrices never write back to slow HBM. **Ring Attention** distributes long-sequence blocks across GPUs in a ring, overlapping KV transfers with attention computation.
+- **Redesigning attention (requires training/finetuning):** **Multi-Query Attention (MQA)** shares one KV head set across all query heads; **Grouped-Query Attention (GQA)** groups query heads so each group shares KV heads [6]; **Multi-head Latent Attention (MLA)** compresses KV vectors into a low-rank latent space [4]. **Local windowed attention** interleaved with global layers and **cross-layer attention** sharing KV across layers shrink cache further—Character.AI cut KV memory by over 20x combining MQA, local/global interleaving, and cross-layer sharing. Modern open models add six knobs over GPT-2: RMSNorm, RoPE, SwiGLU, GQA/MLA, MoE, and pre-norm. Variants include differential attention V2 (subtracting two softmax maps to cancel noise floor), native sparse attention (NSA: compress, top-k blocks, sliding window with a learned gate, differentiable end to end), multi-token prediction (MTP: predicting `t+2...` through depth modules sharing embeddings/head) [5], hybrid SSM-transformer stacks such as Jamba (1 attention layer per 7 Mamba layers; attention KV at 256k context about 4 GB on GQA), DeepSeek-V3's MLA/MoE config (671B total, 37B active, 18x sparsity, 128 attention heads, KV LoRA rank 512, 256 experts top-8) [5], and DualPipe/Hogwild experimental schedules.
+- **KV-cache management:** **PagedAttention** (pioneered by vLLM) splits each request's KV cache into non-contiguous virtual memory blocks, eliminating fragmentation and enabling sharing across shared prefixes [1]. **KV-cache quantization** (FP8/INT4 cache) and **selective eviction** shrink footprint without retraining.
+- **Fused kernels and long-context attention:** **FlashAttention** fuses attention matmul, softmax, and dropout inside fast on-chip SRAM so large intermediate attention matrices never write back to slow HBM [7]. **Ring Attention** distributes long-sequence blocks across GPUs in a ring, overlapping KV transfers with attention computation.
 
 Long-context chatbots with high concurrency benefit from both GQA/MQA (fewer KV heads stored per token) and PagedAttention (no contiguous-allocation fragmentation plus shared prefix blocks); together they raise the concurrency that fits in HBM before the KV cache exceeds model weight memory.
 
@@ -169,17 +190,17 @@ Long-context chatbots with high concurrency benefit from both GQA/MQA (fewer KV 
 
 Model-level optimizations change the model, its weights, or its decoding algorithm and can slightly alter output quality, so re-run the evaluation suite after applying them.
 
-- **Quantization:** lowers numerical precision (FP16 → INT8/INT4/FP8) to shrink memory footprint and reduce bytes moved per token. **Weight-only quantization** is the most popular serving technique because it directly relieves decode bandwidth; **post-training quantization (PTQ)** calibrates a trained model quickly without retraining; **quantization-aware training (QAT)** simulates quantization during training to preserve more accuracy; **weight+activation quantization** (FP8/INT8) also accelerates compute-bound matrix multiplications.
+- **Quantization:** lowers numerical precision (FP16 → INT8/INT4/FP8) to shrink memory footprint and reduce bytes moved per token. **Weight-only quantization** is the most popular serving technique because it directly relieves decode bandwidth; **post-training quantization (PTQ)** calibrates a trained model quickly without retraining; **quantization-aware training (QAT)** simulates quantization during training to preserve more accuracy; **weight+activation quantization** (FP8/INT8) also accelerates compute-bound matrix multiplications [5][10].
 - **Pruning:** removes entire neurons/layers (changing architecture) or zeroes least-useful weights (creating sparsity). Despite academic results, pruning is less common in production because sparse matrices rarely accelerate well on standard GPU hardware without specialized support.
 - **Distillation:** trains a smaller student to imitate a larger teacher's outputs or logits, shrinking serving cost while preserving task-specific quality.
 
 Decode on a small batch leaves Tensor Cores idle while waiting on memory, so a cheap proposer guesses `K` tokens and the target model verifies them in one parallel forward pass—turning sequential decode into prefill-like work using idle FLOPs. Because one output token requires loading the entire model from HBM, a token costs 2–4x more than an input token on commercial APIs and takes roughly as long as processing ~100 input tokens. Techniques:
 
-1. **Speculative decoding (draft + verify):** a small fast **draft model** generates `K` candidate tokens sequentially; the large **target model** verifies all `K` tokens in parallel in one forward pass and accepts the longest matching prefix of `j` tokens plus one correction token (`j + 1` tokens in one step). In DeepMind's Chinchilla-70B test, a 4B draft model ran 8x faster per token (1.8 ms vs. 14.1 ms) and cut overall latency by more than half with zero quality change. The rejection-sampling rule preserves the target distribution exactly: accept a proposed token with probability `min(1, q(x)/p(x))`; on rejection sample the replacement from the residual distribution `normalize(max(0, q - p))`; on full acceptance sample a bonus token from the target. Losslessness holds even with a bad draft—a bad draft lowers acceptance `alpha` and speedup, not correctness. Expected tokens per verification with acceptance rate `alpha` and `N` drafts is `(1 - alpha^(N+1)) / (1 - alpha)`—at `alpha = 0.8`, `N = 4`, about **3.36 tokens** per target forward pass; a simpler planning approximation is `1 + K*alpha`, with speedup `(1 + K*alpha) / (1 + epsilon)` where verify overhead `epsilon` grows with concurrency (the production model scales overhead as `verify_overhead * (1 + concurrency / 256)`). Expected wall time per accepted token is `(N * c + 1) / E[accepted]`, where `c` is the draft-to-verifier cost ratio, so optimal `N` depends on both `alpha` and `c`. In production, measure `alpha` on your own traffic and gate on it: below roughly **0.55 acceptance at high concurrency**, speculation becomes net negative because rejected drafts pay a second target pass and worsen P99 ITL even when mean ITL improves.
+1. **Speculative decoding (draft + verify)** [3]: a small fast **draft model** generates `K` candidate tokens sequentially; the large **target model** verifies all `K` tokens in parallel in one forward pass and accepts the longest matching prefix of `j` tokens plus one correction token (`j + 1` tokens in one step). In DeepMind's Chinchilla-70B test, a 4B draft model ran 8x faster per token (1.8 ms vs. 14.1 ms) and cut overall latency by more than half with zero quality change. The rejection-sampling rule preserves the target distribution exactly: accept a proposed token with probability `min(1, q(x)/p(x))`; on rejection sample the replacement from the residual distribution `normalize(max(0, q - p))`; on full acceptance sample a bonus token from the target. Losslessness holds even with a bad draft—a bad draft lowers acceptance `alpha` and speedup, not correctness. Expected tokens per verification with acceptance rate `alpha` and `N` drafts is `(1 - alpha^(N+1)) / (1 - alpha)`—at `alpha = 0.8`, `N = 4`, about **3.36 tokens** per target forward pass; a simpler planning approximation is `1 + K*alpha`, with speedup `(1 + K*alpha) / (1 + epsilon)` where verify overhead `epsilon` grows with concurrency (the production model scales overhead as `verify_overhead * (1 + concurrency / 256)`). Expected wall time per accepted token is `(N * c + 1) / E[accepted]`, where `c` is the draft-to-verifier cost ratio, so optimal `N` depends on both `alpha` and `c`. In production, measure `alpha` on your own traffic and gate on it: below roughly **0.55 acceptance at high concurrency**, speculation becomes net negative because rejected drafts pay a second target pass and worsen P99 ITL even when mean ITL improves.
 2. **Inference with reference:** works like speculative decoding without a separate draft model. Whenever output copies verbatim spans from the input (RAG quotes, code edits, multi-turn chats), it proposes matching spans directly from the prompt for parallel verification—up to ~2x speedup on overlap-heavy workloads.
 3. **Parallel decoding (Medusa and Lookahead):** breaks strict left-to-right dependence by predicting multiple future tokens at once. **Lookahead decoding** uses iterative Jacobi verification from the same model; **Medusa** attaches lightweight extra decoding heads to a frozen backbone to predict `t+2`, `t+3`, etc., then verifies candidates with tree-based attention.
 4. **EAGLE and EAGLE-3 draft heads:** EAGLE-1 and EAGLE-2 trained drafts to predict the verifier's hidden states; EAGLE-3 turns the draft into a tiny purpose-built network trained directly on token prediction with a training-time test loop aligning training and inference. Tree drafting builds a tree of candidate continuations verified with a tree attention mask. vLLM exposes proposer families through `--speculative-config` with `ngram`, `suffix`, `eagle`, `eagle3`, `*_mtp`, and `draft_model` (vLLM 0.31.0); N-gram/suffix lookup proposers are cheap and strong on copy-heavy work such as code edits.
-5. **Multi-token prediction (MTP):** DeepSeek-V3 adds roughly 14B extra MTP parameters on top of a 671B model; the denser training signal improves the backbone, and trained MTP heads can serve at inference as speculative drafters with reported **80%+ acceptance**.
+5. **Multi-token prediction (MTP):** DeepSeek-V3 adds roughly 14B extra MTP parameters on top of a 671B model; the denser training signal improves the backbone, and trained MTP heads can serve at inference as speculative drafters with reported **80%+ acceptance** [5].
 
 > [!question]- Think first: Why does speculative decoding give little or no speedup when the server's MFU is already near maximum?
 > **Solution:** Speculation depends on **idle FLOPs** during memory-bandwidth-bound decode so parallel verification is nearly free. If compute units are already saturated, verifying extra draft tokens competes with real work and can increase latency; at high concurrency the verify overhead grows while the idle gap shrinks.
@@ -187,6 +208,8 @@ Decode on a small batch leaves Tensor Cores idle while waiting on memory, so a c
 ### 2.6 Production quantization formats, hardware, and engine selection
 
 Quantization and engine choice are functions of hardware first, scale second, workload third—not a leaderboard read.
+
+*Table 3: Production quantization formats by bit width, sweet spot, and serving engines.*
 
 | Format | Bits | Sweet spot | Engines |
 | --- | --- | --- | --- |
@@ -205,8 +228,8 @@ On NVIDIA Blackwell, TensorRT-LLM compounds NVFP4 weights/activations with FP8 K
 - **llama.cpp:** CPU/edge and Apple Silicon choice, widest model support, fastest CPU inference.
 - **Ollama:** dev-laptop one-command install; not built for shared production concurrency.
 - **TGI:** maintenance mode since December 11, 2025; prefer vLLM/SGLang for new projects.
-- **vLLM:** general-purpose production default (version notes in the rigor callout).
-- **SGLang:** prefix-heavy/agentic specialist with RadixAttention and disaggregation support (documentation claims 400,000+ GPUs in production).
+- **vLLM:** general-purpose production default with PagedAttention [1] (version notes in the rigor callout).
+- **SGLang:** prefix-heavy/agentic specialist with RadixAttention and disaggregation support [2] (documentation claims 400,000+ GPUs in production).
 - **TensorRT-LLM:** NVIDIA-locked throughput leader on Blackwell.
 
 Hardware constraints prune first: CPU/Apple Silicon → llama.cpp; AMD/ROCm → vLLM or SGLang (rules out TRT-LLM); single user → Ollama; 10–100 users → single-GPU vLLM; 100–10k+ → vLLM production stack or SGLang; prefix-heavy multi-turn/agent traffic → SGLang. Weight formats differ across the pipeline (GGUF for llama.cpp, HF safetensors for GPU engines), so conversion sits between laptop and production.
@@ -219,7 +242,7 @@ Hardware constraints prune first: CPU/Apple Silicon → llama.cpp; AMD/ROCm → 
 
 A naive serving loop runs one request at a time, and static batching pads every request to the longest prompt and waits for the slowest sequence. Modern engines fix three problems at once: paged KV allocation, iteration-level admission/retirement, and prompt chunking.
 
-**PagedAttention turns the KV cache into virtual memory.** Instead of reserving one contiguous `max_len` buffer per request, the engine splits KV cache into fixed-size blocks with a per-sequence block table mapping logical token positions to physical block IDs. Completed sequences return blocks to a free list, and eviction picks the least-recently-used block. Classic contiguous allocation wastes roughly **60–80%** of reserved HBM at production request mixes, while PagedAttention keeps fragmentation under **4%**. This is not a flag in vLLM—it is the only allocator the engine ships; the knob that matters is `--gpu-memory-utilization` (fraction of HBM one instance may use), ignored when `--kv-cache-memory-bytes` is set explicitly. Block size is version-dependent (16 tokens in vLLM 0.31.0; 64 tokens in v0.34.0): read your version's constant.
+**PagedAttention turns the KV cache into virtual memory** [1]. Instead of reserving one contiguous `max_len` buffer per request, the engine splits KV cache into fixed-size blocks with a per-sequence block table mapping logical token positions to physical block IDs. Completed sequences return blocks to a free list, and eviction picks the least-recently-used block. Classic contiguous allocation wastes roughly **60–80%** of reserved HBM at production request mixes, while PagedAttention keeps fragmentation under **4%**. This is not a flag in vLLM—it is the only allocator the engine ships; the knob that matters is `--gpu-memory-utilization` (fraction of HBM one instance may use), ignored when `--kv-cache-memory-bytes` is set explicitly. Block size is version-dependent (16 tokens in vLLM 0.31.0; 64 tokens in v0.34.0): read your version's constant.
 
 **Batching strategies:**
 
@@ -239,9 +262,11 @@ flowchart TD
     FWD --> TURN
 ```
 
+*Figure 2: Continuous-batching scheduler loop—finished sequences retire and waiting sequences admit at every decode iteration while prefill chunks interleave with decode tokens.*
+
 **Chunked prefill** breaks long prompts into slices (a 512-token default in the toy scheduler) so the scheduler can interleave decode steps between prefill pieces, trading a few milliseconds of prefill latency for a much lower P99 ITL tail. Simulators compare `simulate_naive`, `simulate_static(batch=16)`, and `simulate_continuous(chunked=False|True)` with `CHUNK_SIZE = 512`, `KV_BLOCK_SIZE = 16`, and `KV_BLOCKS_AVAILABLE = 1800`; `CONTINUOUS + CHUNKED` dominates on mixed traffic. The scratch-course numbers: continuous batching plus PagedAttention sustain roughly **15–25 tokens/s per user at 100 concurrent requests on 4xA100-80GB for Llama 3 70B**, compared with roughly **5 TPS/user** without those optimizations. Mixed-chunk scheduling measured in the SGLang manual (`--enable-mixed-chunk`, DGX Spark GB10, Qwen3-30B-A3B) lowered P99 ITL by **15–19%** at 0.5 and 2 requests/s while raising median TTFT by **49–74%** at 1–2 requests/s; on an L4 that could not keep up with prompt load, neither a smaller chunk nor mixed-chunk reliably smoothed the stream. Scheduling defaults are trade-offs conditioned on whether prefill keeps up, not free wins.
 
-**Prefix reuse (RadixAttention and Automatic Prefix Caching).** Nearly all RAG and agent traffic shares a long prefix: system prompt, tool schemas, retrieval preamble, conversation history. A prefix cache stores the KV for that shared prefix once and reuses it so new requests prefill only the novel suffix. vLLM hashes each full KV block chained to its predecessor, so one hash names a whole prefix (SHA-256 default since vLLM 0.11 per the manual); only full blocks are cached, so the final partial block is always recomputed. SGLang indexes cached token runs in a radix tree (**RadixAttention**); at SGLang 1.0.0 the default is `UnifiedRadixCache` with historical class name `RadixCache`.
+**Prefix reuse (RadixAttention and Automatic Prefix Caching).** Nearly all RAG and agent traffic shares a long prefix: system prompt, tool schemas, retrieval preamble, conversation history. A prefix cache stores the KV for that shared prefix once and reuses it so new requests prefill only the novel suffix, as formalized by SGLang's RadixAttention [2]. vLLM hashes each full KV block chained to its predecessor, so one hash names a whole prefix (SHA-256 default since vLLM 0.11 per the manual); only full blocks are cached, so the final partial block is always recomputed. SGLang indexes cached token runs in a radix tree (**RadixAttention**); at SGLang 1.0.0 the default is `UnifiedRadixCache` with historical class name `RadixCache`.
 
 The radix-cache simulator implements `walk(segments)`, `insert(segments)`, and leaf-first LRU `_evict_one()`; `simulate(requests, scheduler)` compares FCFS ordering against `CACHE_AWARE` ordering scored by shared branch length times prefix tokens; `workload_rag` and `workload_scrambled` show gain collapsing when prompt component order is inconsistent.
 
@@ -297,15 +322,36 @@ Compliance maps controls across SOC 2, HIPAA, GDPR, PCI-DSS, the EU AI Act timel
 
 Disaggregated benchmarks need a verification habit: compare `Total generated tokens (retokenized)` against `Total generated tokens` and inspect mean TTFT. In a cited SGLang 0.5.22 capture, the gateway counted requests as successful even when the Mooncake TCP transfer queue filled and sessions failed—output claimed 751.85 tok/s while retokenized tokens were 0 and mean TTFT was 0.00 ms. Always verify retokenized output and non-zero latency samples before trusting a disaggregated benchmark.
 
-## 3. Cross-domain connections
+### 2.9 Performance engineering across the stack
+
+Serving performance is a hardware-software co-design problem: arithmetic intensity determines whether a kernel is memory- or compute-bound, precision determines peak FLOP/s, and scheduling determines whether prefill bubbles idle the decode stream [10]. Practical levers stack in this order: (1) remove redundant bytes with weight/KV quantization and prefix reuse; (2) raise concurrency with continuous batching and PagedAttention until memory or latency binds; (3) convert idle FLOPs into verified tokens with speculation; (4) split prefill/decode when interference dominates; and (5) scale out with cache-aware routing and autoscaling tied to goodput [8][9][10]. DeepSpeed-FastGen's dynamic SplitFuse work demonstrates the same principle—mixing prompt and generation tokens inside one scheduling loop to keep the GPU busy without padding waste [8].
+
+## 3. Comparative summary table
+
+*Table 4: Optimizations and their target bottleneck, trade-off, and primary evidence.*
+
+| Mechanism | Targets | Primary benefit | Main trade-off | Reference |
+| --- | --- | --- | --- | --- |
+| PagedAttention | KV fragmentation, sharing | 60–80% reserved waste → <4% fragmentation | Version-dependent block size | [1] |
+| RadixAttention / prefix cache | Repeated prefill | 6.4x throughput, 50–99% hit rate | Fails when prompts are scrambled | [2] |
+| Continuous + chunked batching | GPU idle time, ITL tails | 15–25 vs 5 TPS/user | Chunking raises median TTFT | [9] |
+| Speculative decoding | Idle decode FLOPs | 2–3x decode speedup at high acceptance | Breaks down under high concurrency / low alpha | [3] |
+| GQA / MLA | KV cache per token | 4x+ KV reduction | Requires training / architecture choice | [4][6] |
+| FlashAttention | HBM traffic in attention | Exact attention without materializing matrices | Kernel/architecture support | [7] |
+| Disaggregated prefill/decode | Prefill-decode interference | Steadier P99 ITL at scale | 20–80 ms KV transfer tax for short work | [9] |
+| Quantization (FP8/AWQ/INT4) | Weight bandwidth & memory | 2–4x weight footprint reduction | Accuracy loss; domain calibration needed | [5][10] |
+
+## 4. Cross-domain connections
 
 - **Containerized serving and engine deployment:** vLLM, SGLang, and TensorRT-LLM ship as container images with GPU runtime requirements; container networking, volumes, and image layers map to [[Self-Hosting/03_Docker_Containers_and_Networking|Docker Containers and Networking]].
 - **Kubernetes GPU autoscaling:** Karpenter node provisioning, KAI gang scheduling, HPAs on queue depth/KV utilization, and canary rollouts connect directly to [[DevOps/Terraform/05_Azure_Workloads_And_Compute/03_Azure_Kubernetes_Service_AKS_With_Terraform|Azure Kubernetes Service (AKS) with Terraform]] and the GitOps/CI-CD practices in [[DevOps/Terraform/06_Security_Testing_And_CI_CD/04_CI_CD_GitOps_And_Team_Workflows|CI/CD, GitOps, and Team Workflows]].
 - **Observability and metrics pipelines:** TTFT/TPOT/ITL percentiles, goodput, OTel GenAI spans, and log/metric routing mirror [[Self-Hosting/06_Observability_Monitoring_and_Alerting|Observability, Monitoring, and Alerting]], [[Monitoring/Splunk/02_Architecture_Indexing_And_SPL_Essentials|Splunk Architecture, Indexing, and SPL Essentials]], and [[Microsoft/Azure/AZ-104/06_Monitoring_And_Recovery/01_Azure_Monitor|Azure Monitor]].
 - **FinOps and governance:** per-tenant attribution, spend caps, batch-versus-online pricing tiers, and compliance mapping align with [[DevOps/Terraform/06_Security_Testing_And_CI_CD/03_Policy_As_Code_Compliance_And_FinOps|Policy as Code, Compliance, and FinOps]] and the redundancy/failover design in [[Core Knowledge/High Availability/01_HA_Fundamentals|HA Fundamentals]].
-- **Related AI atoms:** quantization memory math lives in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory|Finetuning, Datasets, and GPU Memory]]; attention/KV structure in [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, Attention, and KV Cache]]; application-layer routing/caching in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing|Caching and Model Routing]].
+- **Related AI atoms:** quantization memory math lives in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory|Finetuning, Datasets, and GPU Memory]]; attention/KV structure in [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, Attention, and KV Cache]]; application-layer routing/caching in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing|Caching and Model Routing]]; and observability conventions in [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Observability_OTel_And_Continual_Improvement|Observability, OTel, and Continual Improvement]].
 
-## 4. Common traps and troubleshooting
+## 5. Common traps and troubleshooting
+
+*Table 5: Serving troubleshooting—symptoms, causes, diagnostics, and fixes.*
 
 | Symptom | Likely cause | Diagnostic signal | Fix |
 | --- | --- | --- | --- |
@@ -326,7 +372,9 @@ Disaggregated benchmarks need a verification habit: compare `Total generated tok
 
 **Bad:** reporting only mean latency and `nvidia-smi` utilization, then scaling replicas on GPU duty cycle. **Good:** reporting P50/P95/P99 TTFT, TPOT, and ITL alongside joint-SLO goodput, and scaling on queue depth, KV-cache utilization, or P99 TTFT.
 
-## 5. Expert judgment (when to use and when not to)
+## 6. Expert judgment (when to use and when not to)
+
+*Table 6: Serving design decisions—defaults, upgrades, and anti-patterns.*
 
 | Decision | Default | Upgrade when | Avoid when |
 | --- | --- | --- | --- |
@@ -341,40 +389,61 @@ Disaggregated benchmarks need a verification habit: compare `Total generated tok
 
 Expert practice starts by naming the bottleneck: prefill or decode, compute or bandwidth, queueing or KV memory, and then picking the single knob that moves it. Keep one server and data-parallel copies until measurement proves a split is needed; gate speculation and quantization on your own eval and acceptance-rate data; and treat every serving metric as a distribution with a named measurement tool and definition.
 
-## 6. Sources and evolution
-
-- **Chip Huyen, *AI Engineering* (2025), Chapter 9:** prefill/decode roofline split and arithmetic intensity; online versus batch API tiers; TTFT/TPOT/ITL definitions and percentile example; latency formula; throughput-to-cost worked example; goodput; MFU/MBU and the 7B FP16 A100 worked example; accelerator memory hierarchy and compute/power figures; quantization/pruning/distillation; speculative decoding (Chinchilla-70B/4B, `j+1` acceptance), inference with reference, Medusa/Lookahead; KV-cache formula and Llama 2 13B ~54 GB example; MQA/GQA/MLA, local/cross-layer attention, PagedAttention, FlashAttention, Ring Attention; static/dynamic/continuous batching; disaggregated serving ratios and chunked prefill; prompt caching benchmarks and prefix-ordering rule; parallelism families.
-- **AI Engineering from Scratch, `phases/10-llms-from-scratch`:** quantization implementation and formats (FP32/FP16/BF16/FP8 E4M3/E5M2, symmetric/asymmetric/per-channel scaling, GPTQ 128-example calibration, AWQ salient weights, GGUF); inference optimization (KV cache classes, static vs continuous batching, prefix trie, PagedAttention; 15–25 TPS/user vs 5 TPS/user on 4xA100-80GB Llama 3 70B); speculative decoding rejection math `min(1, q/p)`, residual `(q-p)_+`, expected tokens `(1 - alpha^(N+1))/(1-alpha)`, EAGLE-1/2/3 and tree drafting; modern architecture variants (MTP/DeepSeek-V3, NSA, differential attention V2, Jamba, DualPipe, Hogwild); GPT-2 KV-cache reference numbers.
-- **AI Engineering from Scratch, `phases/17-infrastructure-and-production`:** four reference metrics and DGX Spark measurement; GenAI-Perf versus LLMPerf TPOT discrepancy; PagedAttention fragmentation numbers and `--gpu-memory-utilization`; continuous batching/chunked prefill simulator constants; SGLang RadixAttention and cache-aware scheduling; speculation break-even alpha ~0.55 and tail simulation; production quantization table, calibration trap, KV-versus-weight accounting, Blackwell TRT-LLM/SemiAnalysis figures; 2026 engine selection table and TGI maintenance mode date; managed platform and per-minute breakeven economics; edge inference bandwidth ceiling; three-layer GPU autoscaling (Karpenter/KAI/DCGM trap); cold-start mitigations and live migration; disaggregation transfer tax and Mooncake two-L4 measurement; LMCache/Connector API; multi-region cache-aware routing and DR failure statistic; gateways, model routing, prompt/semantic caching, batch APIs; observability/OTel, shadow/canary/A-B/load-testing traps, SRE/chaos/security/compliance/FinOps, and demo-interface contract.
-- **vLLM 101 and SGLang 101 manuals:** request lifecycle (router → scheduler → prefill → KV blocks → decode → stream); vLLM block-pool management and block-size version drift; SGLang scheduler loop, `--enable-mixed-chunk` measurements, RadixCache/UnifiedRadixCache and `--schedule-policy` behavior, prefix-cache TTFT/output measurements, and disaggregation/Mooncake operational caveats.
-- **Cross-source reconciliation added here:** corrected Chip Huyen Chapter 9 arithmetic typo in the MBU worked example, date-stamped TGI maintenance status against legacy quantization tables, and flagged fast-moving engine version/block-size facts plus the need to verify current release benchmarks.
-
 ## Active recall
 
-**1. A 7B-parameter FP16 model decodes at 40 tokens/s on a GPU with 2,000 GB/s peak memory bandwidth. What is its MBU, and what does the result imply about switching to INT4 weights?**
+**Question 1:** A 7B-parameter FP16 model decodes at 40 tokens/s on a GPU with 2,000 GB/s peak memory bandwidth. What is its MBU, and what does the result imply about switching to INT4 weights?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** `MBU = (7 × 10^9 × 2 bytes × 40 tokens/s) / 2,000 GB/s = 560 GB/s / 2,000 GB/s = 28%`. Moving to INT4 (0.5 bytes/parameter) cuts bytes moved by 4x for the same weights, leaving room for much higher token rates before hitting the bandwidth ceiling.
 >
 > **Why:** Decode is memory-bandwidth-bound, so MBU measures how much of peak HBM bandwidth the weight stream consumes; reducing bytes per parameter directly raises the achievable token rate.
 
-**2. Why is prefill compute-bound while decode is memory-bandwidth-bound, and how does that change your optimization choice for each?**
+**Question 2:** Why is prefill compute-bound while decode is memory-bandwidth-bound, and how does that change your optimization choice for each?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Prefill multiplies weight matrices against many prompt tokens in parallel, giving high arithmetic intensity and saturating compute cores; decode reads the entire weight matrix (plus KV blocks) from HBM just to emit one token per request, giving low arithmetic intensity and waiting on memory. Extra FLOP/s helps prefill; more HBM bandwidth, weight quantization, batching, prefix caching, and speculation help decode.
 >
 > **Why:** Matching the optimization to the active roofline regime avoids spending on hardware that sits idle during the bottleneck phase.
 
-**3. Compute KV-cache memory for Llama 2 13B (`L = 40`, `H = 5,120`, FP16 `M = 2`) serving 32 users at 2,048 tokens. What does this imply for high-concurrency serving?**
+**Question 3:** Compute KV-cache memory for Llama 2 13B (`L = 40`, `H = 5,120`, FP16 `M = 2`) serving 32 users at 2,048 tokens. What does this imply for high-concurrency serving?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** `2 × 32 × 2,048 × 40 × 5,120 × 2 ≈ 53.7 GB` (about **54 GB**) just for KV cache, before model weights, or roughly 1.68 GB per sequence.
 >
 > **Why:** KV cache grows linearly with batch size and sequence length; at production concurrency it can rival or exceed weight memory, so engines need PagedAttention, GQA/MQA/MLA, KV quantization, prefix sharing, or KV offload to raise concurrency.
 
-**4. A service completes 10 requests/s, but 4 violate the `TTFT ≤ 250 ms` SLO while all 10 meet `TPOT ≤ 80 ms`. What is its goodput? Why add chunked prefill or disaggregated serving if total throughput is unchanged?**
+**Question 4:** A service completes 10 requests/s, but 4 violate the `TTFT ≤ 250 ms` SLO while all 10 meet `TPOT ≤ 80 ms`. What is its goodput? Why add chunked prefill or disaggregated serving if total throughput is unchanged?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Goodput is **6 RPS** (`10 − 4`), because only requests satisfying every SLO constraint count. Chunked prefill or disaggregated serving targets the tail: long prefill turns stall decode steps and spike P99 ITL, so smoothing or separating prefill reduces SLO violations even when aggregate token throughput is flat.
 >
 > **Why:** Throughput hides latency violations caused by aggressive batching and prefill interference; goodput with percentiles reflects whether real users actually received compliant answers.
+
+**Question 5:** Your SGLang instance serves a 4,096-token shared system prompt at 64 concurrent users, and a colleague proposes round-robin routing across 4 replicas to "balance load." What happens to TTFT and why?
+
+> [!success]- Show solution
+> **Answer:** Round-robin sends 3 of 4 requests to replicas that lack the cached prefix, forcing full prefill and roughly 10x worse TTFT (about 800 ms vs 80 ms on a 2K prompt). Use a **cache-aware router** keyed on prefix hash with least-queue fallback, and keep immutable prompt components first so all replicas see the same stable prefix.
+>
+> **Why:** Prefix caching is per-replica memory; load balancing that ignores KV-cache locality destroys the hit rate, and prefill time dominates TTFT on long shared prompts.
+
+## References
+
+[1] Woosuk Kwon, Zhuohan Li, Siyuan Zhuang et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention.* arXiv:2309.06180. https://arxiv.org/abs/2309.06180 — Introduces PagedAttention and vLLM, turning the KV cache into paged virtual memory and raising serving throughput.
+
+[2] Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie et al. (2023). *SGLang: Efficient Execution of Structured Language Model Programs.* arXiv:2312.07104. https://arxiv.org/abs/2312.07104 — Introduces RadixAttention prefix-tree KV reuse and a structured frontend for multi-step LLM programs.
+
+[3] Yaniv Leviathan, Matan Kalman, Yossi Matias (2022). *Fast Inference from Transformers via Speculative Decoding.* arXiv:2211.17192. https://arxiv.org/abs/2211.17192 — Draft-then-verify decoding that preserves the target distribution while cutting latency.
+
+[4] DeepSeek-AI, Aixin Liu, Bei Feng et al. (2024). *DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model.* arXiv:2405.04434. https://arxiv.org/abs/2405.04434 — Introduces Multi-head Latent Attention (MLA) for compressed KV representations in an efficient MoE model.
+
+[5] DeepSeek-AI, Aixin Liu, Bei Feng et al. (2024). *DeepSeek-V3 Technical Report.* arXiv:2412.19437. https://arxiv.org/abs/2412.19437 — FP8 training/inference, MLA/MoE at 671B scale, and multi-token prediction heads.
+
+[6] Joshua Ainslie, James Lee-Thorp, Michiel de Jong et al. (2023). *GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints.* arXiv:2305.13245. https://arxiv.org/abs/2305.13245 — Grouped-Query Attention reduces KV heads and cache size while retaining quality.
+
+[7] Tri Dao (2023). *FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning.* arXiv:2307.08691. https://arxiv.org/abs/2307.08691 — IO-aware exact attention kernel that avoids materializing large attention matrices in HBM.
+
+[8] Connor Holmes, Masahiro Tanaka, Michael Wyatt et al. (2024). *DeepSpeed-FastGen: High-throughput Text Generation for LLMs via MII and DeepSpeed-Inference.* arXiv:2401.08671. https://arxiv.org/abs/2401.08671 — Dynamic SplitFuse scheduling that mixes prompt and generation tokens to improve throughput.
+
+[9] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4 — Chapter 9: prefill/decode roofline, latency and goodput metrics, KV-cache math, attention variants, batching, quantization, and speculative decoding.
+
+[10] Chris Fregly (2025). *AI Systems Performance Engineering: Optimizing Hardware, Software, and Algorithms for AI.* O'Reilly Media — Accelerator memory hierarchy, roofline performance engineering, precision formats, and production serving optimization.

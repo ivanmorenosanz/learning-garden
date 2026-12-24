@@ -7,6 +7,7 @@ sources:
   - "AI Platform Engineering — Identity, Roles, and OAuth for AI Applications"
   - "MCP Specification 2026-07-28 — Authorization (OAuth 2.1, RFC 9728, RFC 8414, CIMD)"
   - "Microsoft Entra ID documentation — OAuth 2.0 authorization code flow and on-behalf-of flow; RFC 7636 PKCE; RFC 8693 Token Exchange"
+  - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025)"
   - "OWASP Top 10 for LLM Applications 2025 — LLM06 Excessive Agency"
   - "AI Engineering from Scratch, phases/17-infrastructure-and-production (secrets, audit)"
 related:
@@ -25,24 +26,28 @@ tags:
   - abac
   - mcp
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Identity, Roles, and OAuth for AI Apps
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#05 — Production infrastructure and governance|Production Infrastructure and Governance]]
 
+> [!abstract] Abstract
+> Connecting an AI application to real data and live tools safely requires keeping three identities distinct—the end user, the application or agent workload, and the downstream resource—validating short-lived OAuth tokens strictly, exchanging tokens with audience boundaries instead of passing them through, and enforcing RBAC plus ABAC at every API, retrieval, and tool boundary in code rather than in the system prompt [1][2]. The user authenticates via OpenID Connect Authorization Code flow with **PKCE** (RFC 7636); the chatbot API must verify signature, `iss`, `aud`, `exp`/`nbf`, scopes/roles, tenant, and token type on every request before trusting any claim. Downstream calls use **On-Behalf-Of** or **RFC 8693 token exchange** to mint a token whose audience is the downstream service, while token passthrough is forbidden because it breaks audience binding and turns the recipient into a confused deputy. This note codifies the token flow, JWT validation contract, RBAC/ABAC enforcement layers, remote MCP OAuth 2.1 resource-server pattern, and credential hygiene.
+
 **In one sentence:** Connecting an AI application to real data and live tools safely requires keeping three identities distinct—the end user, the application or agent workload, and the downstream resource—validating short-lived OAuth tokens strictly, exchanging tokens with audience boundaries instead of passing them through, and enforcing RBAC plus ABAC at every API, retrieval, and tool boundary in code rather than in the system prompt.
 
 **If you remember only one thing:** Never read protected data with the application's identity and show it to any user, and never forward (pass through) a user's access token to a downstream service—every retrieval and tool call must carry the human user's authorization context or use an explicitly scoped service identity.
 
-## 1. Intuition and mental model
+> [!info] New to AI app identity?
+> Think of it like a bank visit. The **customer** presents photo ID at the door (the end user's OIDC access token). The **teller** (your application backend) has their own employee badge to open the cash drawer and call headquarters (application/workload identity). When the teller needs the vault opened for *this specific customer*, they cannot just flash their own employee badge and show the customer anything—they get a fresh authorization from the vault that explicitly names that customer and that vault operation (on-behalf-of or token exchange). The **vault** (downstream resource) checks that the authorization is addressed to the vault, not to the front desk.
+
+## 1. Intuition and formal definitions
 
 A company chatbot that can read restricted documents and call live systems needs to answer four questions on every hop: **who is calling**, **what they may ask for**, **what the bot may do on their behalf**, and **how each hop proves it**.
 
-Think of it like a bank visit. The **customer** presents photo ID at the door (the end user's OIDC access token). The **teller** (your application backend) has their own employee badge to open the cash drawer and call headquarters (application/workload identity). When the teller needs the vault opened for *this specific customer*, they cannot just flash their own employee badge and show the customer anything—they get a fresh authorization from the vault that explicitly names that customer and that vault operation (on-behalf-of or token exchange). The **vault** (downstream resource) checks that the authorization is addressed to the vault, not to the front desk.
-
-Three identities must not be confused:
+*Table 1: The three identities in an AI application and what each credential is used for.*
 
 | Identity | Represents | Credential | Used for |
 | --- | --- | --- | --- |
@@ -50,10 +55,17 @@ Three identities must not be confused:
 | **Application / agent workload** | Your chatbot backend, orchestrator, or agent runtime | App registration plus client secret/certificate, managed identity, or workload identity federation | Calling the LLM API, vector database, and internal APIs |
 | **Downstream resource** | MCP servers, indexers, cron jobs, SQL/BI systems | Managed identity or client-credentials token with least privilege | Reading SQL, calling upstream APIs, indexing |
 
+> [!note] Formal definition — token audience binding and confused deputy
+> A bearer token $T$ carries claims $(iss, aud, exp, scp, roles, tid, oid)$. A resource $R$ may accept $T$ only if $\text{aud}(T) = R$ and every validation check passes. **Token passthrough** forwards a token with $\text{aud}(T_1) = R_1$ to a different resource $R_2 \ne R_1$, violating audience binding and turning $R_2$ into a **confused deputy** that executes authority never intended for it.
+>
+> **Symbol legend:** $T$ = access token; $iss$ = issuer; $aud$ = intended audience (the API the token is for); $exp$ = expiry; $scp$ = OAuth scopes; $roles$ = application roles; $tid$ = tenant ID; $oid$ = user object ID; $R$ = downstream resource.
+
+Audience binding protects the downstream resource only when every hop preserves the end user's identity instead of substituting the application's own.
+
 > [!danger] The number-one identity mistake
 > Using the **application's** identity to read data and then showing it to any user collapses per-user permissions into "the bot can see everything." Every retrieval and tool call must carry the **human user's** authorization context (or explicitly public data).
 
-## 2. Internal mechanics (deep dive)
+## 2. Deep-dive mechanics
 
 ### 2.1 User sign-in: Authorization Code Flow with PKCE
 
@@ -80,16 +92,20 @@ sequenceDiagram
     API-->>APP: Answer + citations
 ```
 
+*Figure 1: Authorization Code flow with PKCE—the user token is scoped to the chatbot API, and the backend exchanges it for a downstream-scoped token before calling data or tool services.*
+
 Key properties of the flow:
 
 - **PKCE** (`code_challenge` / `code_verifier`) prevents authorization-code interception in public clients such as single-page apps, mobile, and desktop clients.
-- **The access token audience is your API**, not the downstream database. Downstream calls use a *different* token obtained through token exchange (see §2.4).
+- **The access token audience is your API**, not the downstream database. Downstream calls use a *different* token obtained through token exchange (see §2.3).
 - **Never** put the access token in a URL query string, a prompt, or a log.
 - **Bind sessions to the user:** a session ID alone is not authentication; re-validate the token on every request.
 
 ### 2.2 Strict JWT validation checklist
 
 A JWT is trustworthy only after **all** checks pass in backend middleware on every request:
+
+*Table 2: JWT validation checks, what to verify, and failure meaning.*
 
 | Check | What to verify | Failure means |
 | --- | --- | --- |
@@ -144,6 +160,8 @@ def require_role(role: str):
 
 When the chatbot backend must call a downstream API, choose the token pattern by **whose permissions the downstream system enforces**:
 
+*Table 3: Downstream token patterns—flow and when to use.*
+
 | Pattern | Flow | Use when |
 | --- | --- | --- |
 | **On-Behalf-Of (OBO)** | Backend exchanges the user's access token for a **new token scoped to the downstream API**, preserving user identity | Downstream APIs enforce per-user permissions or row-level security (BI, directory, line-of-business APIs) |
@@ -174,6 +192,10 @@ flowchart LR
     ABAC -->|"no claim"| F0["Deny / public only"]
 ```
 
+*Figure 2: Two-stage authorization—RBAC selects permitted operations per role, then ABAC filters rows and chunks by tenant and attribute claims at the data layer.*
+
+*Table 4: Authorization enforcement layers and where each rule is enforced.*
+
 | Enforcement layer | Example rule | Enforced where |
 | --- | --- | --- |
 | **Role (RBAC)** | `Chat.Viewer` may ask questions; `Chat.Admin` may reindex | API gateway / orchestrator middleware |
@@ -199,6 +221,8 @@ Remote MCP servers are OAuth 2.1 **resource servers**. The sequence is detailed 
 4. The MCP server validates the token, extracts user identity and tenant/variant claims, and applies row-level filters. It then uses **its own** least-privilege service credential (or OBO) for upstream systems—it never forwards the client's token.
 
 Scope design example:
+
+*Table 5: Example MCP scopes and what the server enforces.*
 
 | Scope | Grants | Server enforces |
 | --- | --- | --- |
@@ -231,6 +255,8 @@ Scope design example:
 
 ## 4. Common traps and troubleshooting
 
+*Table 6: Identity and OAuth anti-patterns—consequence, diagnostic, and fix.*
+
 | Anti-pattern / symptom | Consequence | Diagnostic signal | Fix |
 | --- | --- | --- | --- |
 | Using app identity for user-scoped reads | Cross-user data leak | All users see same results; retrieval has no user filter | Carry user authorization context via OBO or pre-filter with user claims |
@@ -248,6 +274,8 @@ Scope design example:
 
 ## 5. Expert judgment (when to use and when not to)
 
+*Table 7: Identity design decisions—defaults, upgrades, and when to avoid.*
+
 | Decision | Default | Upgrade when | Avoid when |
 | --- | --- | --- | --- |
 | User sign-in flow | Authorization Code + PKCE (OIDC) | Add MFA/conditional access at the IdP; short-lived access tokens | Implicit flow, or tokens in query strings |
@@ -259,41 +287,47 @@ Scope design example:
 
 The safest architecture keeps **tokens short-lived, audiences narrow, permissions scoped, and decisions enforced twice** (orchestrator plus data layer). Start with read-only tools and explicit roles; add write tools and delegated exchanges only when the data layer can enforce per-user boundaries and every action is audited.
 
-## 6. Sources and evolution
-
-- **AI Platform Engineering — Identity, Roles, and OAuth for AI Applications:** three identities table and the app-identity anti-pattern; Authorization Code + PKCE sequence and properties; JWT validation checklist and FastAPI/PyJWT example; Entra group-claims overflow; OBO versus client credentials versus RFC 8693 versus forbidden passthrough; RBAC + ABAC flow and enforcement table; defense-in-depth rule; MCP OAuth resource-server steps and scope table; secrets/session/token hygiene; common mistakes checklist.
-- **MCP Specification 2026-07-28 — Authorization:** OAuth 2.1 resource-server model, RFC 9728 Protected Resource Metadata, RFC 8414 metadata discovery, CIMD preferred over deprecated RFC 7591 DCR, PKCE enforcement, audience-bound tokens, and no token passthrough.
-- **Microsoft Entra ID and IETF references:** OAuth 2.0 authorization code flow with PKCE; on-behalf-of flow; RFC 7636 PKCE; RFC 8693 OAuth 2.0 Token Exchange.
-- **OWASP Top 10 for LLM Applications 2025 (LLM06 Excessive Agency):** least privilege, scoped tools, and human approval for writes.
-- **AI Engineering from Scratch, `phases/17-infrastructure-and-production`:** vault-backed secret management, rotation, commit scanning, immutable audit logging, and PII scrubbing before prompts leave infrastructure.
-- **Cross-source reconciliation added here:** updated the MCP authorization section from the older `2025-11-25` citation to the modern `2026-07-28` stateless baseline including CIMD and deprecated DCR; normalized downstream terminology and linked app-side identity to the MCP protocol atom.
-
 ## Active recall
 
 **Question 1:** A chatbot backend uses its own managed identity to query the document store and returns results to any signed-in user. What is the security flaw, and how should retrieval be authorized?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** The application identity collapses all users into one permission set, so any user can receive documents they are not authorized to see. Retrieval should use the authenticated user's verified claims (tenant, groups, roles) to pre-filter documents at the data layer, and downstream calls should use OBO or token exchange when the downstream enforces per-user permissions.
 >
 > **Why:** Authentication alone proves who asked, not what data they may access; authorization must travel with the request at the data boundary.
 
 **Question 2:** Which JWT checks must pass before trusting an access token, and what does each specific failure indicate?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Signature with cached JWKS (`kid`, refresh on rotation); exact issuer (`iss`); your API audience (`aud`); lifetime (`exp`, `nbf`) with ≤ 2 minutes clock skew; scopes (`scp`) or roles (`roles`); tenant/object ID (`tid`, `oid`); and token type (access token, not ID token). Signature failure means forged; wrong `iss` means foreign tenant; wrong `aud` means token reuse/misissued; expired means replay; missing scope/role means authenticated but not authorized.
 >
 > **Why:** Each claim enforces a distinct trust property; skipping any one leaves a known bypass such as cross-API token reuse or accepting an identity token as an authorization token.
 
 **Question 3:** Explain why token passthrough is forbidden and when client credentials are the right alternative.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Passthrough forwards a token whose audience is API A to API B, breaking audience binding and creating a confused deputy where the downstream executes with an authorization never intended for it. Use OBO or RFC 8693 token exchange when the downstream must enforce per-user permissions; use a least-privilege **client-credentials** token only for shared reference data, background indexing, or operations with no user context.
 >
 > **Why:** Tokens are audience-scoped capabilities; each hop should present a token minted for that recipient with only the authority the recipient needs.
 
 **Question 4:** What are RFC 9728 and RFC 8414 used for in remote MCP authorization, and what is CIMD?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** RFC 9728 defines Protected Resource Metadata at `.well-known/oauth-protected-resource`, which a `401` response points clients to so they can discover the authorization server and required scopes. RFC 8414 defines Authorization Server Metadata for discovering token/authorization endpoints and capabilities. CIMD is OAuth Client ID Metadata Documents, the preferred client registration mechanism in the current MCP spec; it must not contain shared secrets, and Dynamic Client Registration (RFC 7591) is deprecated but retained for compatibility.
 >
 > **Why:** Standardized metadata discovery lets clients find the right authorization server and obtain a token with the MCP server as its audience without ad-hoc configuration or secret-bearing registration.
+
+**Question 5:** A user belongs to 350 Entra ID groups and receives a 403 on every request despite having the right membership. What is the likely cause and fix?
+
+> [!success]- Show solution
+> **Answer:** Entra ID group-claim **overflow**: beyond ~200 groups, the `groups` claim is replaced by a `_claim_names`/`_claim_sources` pointer, so the app sees no group IDs. Fix by authorizing on **app roles** or a small set of security groups, or query the directory API as a fallback.
+>
+> **Why:** Token claim size limits silently truncate large group lists; role design must fit inside the token contract rather than assuming every group appears.
+
+## References
+
+[1] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4 — Application architecture, gateway responsibilities, access control, and production security practices for AI applications.
+
+[2] Chris Fregly (2025). *AI Systems Performance Engineering: Optimizing Hardware, Software, and Algorithms for AI.* O'Reilly Media — Production system security boundaries, secrets handling, and operational instrumentation for AI infrastructure.
+
+**Standards and specifications referenced in text:** RFC 7636 (PKCE), RFC 9728 (OAuth 2.0 Protected Resource Metadata), RFC 8414 (OAuth 2.0 Authorization Server Metadata), RFC 8693 (OAuth 2.0 Token Exchange), RFC 7591 (Dynamic Client Registration), OpenID Connect Core, Microsoft Entra ID on-behalf-of flow, and the MCP Authorization specification (2026-07-28).

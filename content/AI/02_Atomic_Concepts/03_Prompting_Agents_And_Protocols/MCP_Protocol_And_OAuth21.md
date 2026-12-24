@@ -4,6 +4,7 @@ domain: AI
 level: intermediate
 status: consolidated
 sources:
+  - "Maarten Grootendorst & Jay Alammar, An Illustrated Guide to AI Agents (O'Reilly, 2025/2026 Early Release), Ch. 5 Tooling"
   - "MCP Specification 2026-07-28 (overview, changelog, versioning, transports, server/discover, authorization, tools, resources, prompts)"
   - "MCP Specification 2025-11-25 (legacy lifecycle reference)"
   - "AI Engineering from Scratch, Phase 13 — Tools and Protocols (lessons 06–18, 23, 28–31)"
@@ -23,12 +24,15 @@ tags:
   - json-rpc
   - oauth
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # MCP Protocol and OAuth 2.1
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#03 — Prompting, agents, and protocols|Prompting, agents, and protocols]]
+
+> [!abstract] Abstract
+> The Model Context Protocol (MCP) is an open JSON-RPC 2.0 protocol that lets an AI host discover and invoke external tools, read resources, and load prompt templates without writing a bespoke connector for every backend service [1]. Architecturally it separates four actors — LLM, host, per-server client, and server — turning $N \times M$ bespoke integrations into $N + M$ compliant connections, with the host mediating validation, consent, and policy on every call [1]. The modern `2026-07-28` baseline is stateless, carrying protocol version and client capabilities in each request's `params._meta` and using `server/discover`, while legacy revisions rely on an `initialize` handshake and optional `Mcp-Session-Id`; transport authorization for remote servers uses OAuth 2.1 with audience-bound tokens and no token passthrough. Empirical and engineering evidence from tool-use research shows structured tool descriptions and schemas strongly shape selection reliability [2][3], making descriptor pinning, routing-header validation, and gateway controls essential against tool poisoning and confused-deputy attacks. This concept preserves every JSON-RPC payload, era comparison, transport rule, OAuth flow, and defense, enriched with Grootendorst and Alammar's tooling model [4].
 
 **In one sentence:** MCP (Model Context Protocol) is an open JSON-RPC 2.0 protocol that lets an AI host discover and invoke external tools, read resources, and load prompt templates without writing a bespoke connector for every backend service.
 
@@ -36,9 +40,13 @@ updated: 2026-12-22
 
 ## 1. Intuition and mental model
 
-Before MCP, connecting $N$ AI applications (chat assistants, IDE coding agents, desktop assistants, company bots) to $M$ external systems (issue trackers, databases, wikis, monitoring tools) required $N \times M$ bespoke integrations. Every host had its own tool schema, plugin format, authentication flow, pagination model, and error convention. MCP turns that into $N + M$: a backend team writes one compliant MCP server, and every compliant host can connect to it immediately.
+Before MCP, connecting $N$ AI applications (chat assistants, IDE coding agents, desktop assistants, company bots) to $M$ external systems (issue trackers, databases, wikis, monitoring tools) required $N \times M$ bespoke integrations. Every host had its own tool schema, plugin format, authentication flow, pagination model, and error convention. MCP turns that into $N + M$: a backend team writes one compliant MCP server, and every compliant host can connect to it immediately:
 
-Inspired by how the Language Server Protocol (LSP) standardized language support across IDEs, MCP is best understood as "USB-C for AI applications": one standard plug shape between any AI host and any capability server.
+$$I_{\text{bespoke}} = N \times M \quad \longrightarrow \quad I_{\text{MCP}} = N + M$$
+
+Symbol legend: $N$ number of AI host applications; $M$ number of external systems; $I_{\text{bespoke}}$ integrations needed without a shared protocol; $I_{\text{MCP}}$ integrations with one protocol per side. For $N=10$, $M=20$, bespoke costs 200 integrations whereas MCP costs 30.
+
+Inspired by how the Language Server Protocol (LSP) standardized language support across IDEs, MCP is best understood as "USB-C for AI applications": one standard plug shape between any AI host and any capability server. Grootendorst and Alammar place MCP inside the tooling layer of an agent: the model still learns formatted tool calls, but MCP standardizes how tools are discovered, described, and executed across hosts [4].
 
 The critical mental model is the separation of four actors. The **LLM** only reasons over the conversation and emitted tool definitions; it never opens sockets, runs code, or sees credentials. The **MCP Host** is the application the user interacts with (desktop app, IDE, chat backend) and owns the agent loop, user identity, consent prompts, and policy. The **MCP Client** is a protocol connector object inside the host — exactly one per connected server — that serializes, sends, receives, and validates JSON-RPC. The **MCP Server** is a local subprocess or remote HTTP service that wraps a system, enforces access control, and hides upstream credentials from the model.
 
@@ -46,9 +54,19 @@ Two isolation principles follow from this architecture. A server never sees the 
 
 MCP and RAG are complementary, not competitors. RAG searches across thousands of unstructured documents through an asynchronous semantic and keyword index; MCP queries live transactional systems, executes actions, and can also expose the RAG retriever itself as a `search_documentation` tool so any agent host can query a knowledge base.
 
+> [!info] New to MCP?
+> Think of USB-C. Before USB-C, every phone, laptop, and monitor needed its own proprietary cable — $N \times M$ cables in a drawer. USB-C gives every device the same port, so a cable works across hosts and peripherals — $N + M$ adapters. MCP is USB-C for AI tools: the host holds the port and decides what power flows, the server is the device that only does what it is asked, and the model is the user picking which device to plug in.
+
+That mediation boundary is the formal core of the architecture described next.
+
+> [!note] Formal definition — MCP call mediation
+> An MCP interaction is a mediated function call between host $H$ and server $S$ over JSON-RPC 2.0. For each call $c = (\text{id}, \text{method}, \text{params})$, the host validates the envelope and routing metadata, checks policy $\pi(H, \text{user}, c)$, executes with credentials $k_S$ never exposed to the model, and returns either $\text{result}$ or $\text{error}$ correlated by $\text{id}$.
+
+Symbol legend: $H$ host application; $S$ MCP server; $c$ JSON-RPC request; $\text{id}$ request correlation identifier; $\pi$ host policy/authorization function; $k_S$ server-held upstream credentials.
+
 ## 2. Internal mechanics (deep dive)
 
-### Architecture: Host, Client, Server
+### 2.1 Architecture: Host, Client, Server
 
 ```mermaid
 flowchart LR
@@ -62,12 +80,18 @@ flowchart LR
     S2 --> D2["Enterprise database / SaaS APIs"]
 ```
 
+*Figure 1: MCP architecture with four actors. The host owns one client per server and mediates LLM tool calls, policy, and consent; servers expose capabilities and never see the full conversation or each other.*
+
+Table 1 defines the four actors and their boundaries:
+
 | Role | What it is | Core responsibilities | What it does NOT do |
 |---|---|---|---|
 | **LLM** | Reasoning model inside or behind the host | Reads prompt and tool definitions; decides when to call a tool and with which JSON arguments | No network connections, no code execution, no visibility into server tokens |
 | **Host** | User-facing application (desktop app, IDE, chat backend) | Owns conversation, UI, user identity, consent prompts, and security policy; instantiates one Client per server | Does not implement each backend's internal logic |
 | **Client** | Protocol connector living inside the Host | Maintains one logical connection to one Server; serializes, sends, receives, validates JSON-RPC; discovers capabilities | Does not reason; does not choose tools |
 | **Server** | Local process or remote HTTP service wrapping a capability domain | Exposes Tools, Resources, Prompts; enforces backend access control; hides credentials | Cannot see the full conversation or other connected servers |
+
+*Table 1: The four MCP actors, their responsibilities, and their explicit non-responsibilities.*
 
 ### RAG vs. MCP boundary
 
@@ -77,6 +101,8 @@ flowchart LR
 | **Data freshness** | Asynchronous indexing (minutes to hours) | Real-time (queries the live system at call time) |
 | **Can it mutate state?** | No — read-only retrieval of indexed text chunks | Yes — tools can create tickets, run builds, or update records, gated by host approval |
 | **How they combine** | Expose the RAG retriever itself as an MCP server tool such as `search_documentation` | Call that tool to retrieve ranked chunks, then ground the answer on the returned evidence |
+
+*Table 2: RAG versus MCP by purpose, freshness, mutation capability, and composition.*
 
 ### The wire language: JSON-RPC 2.0
 
@@ -254,6 +280,8 @@ sequenceDiagram
     end
 ```
 
+*Figure 2: Modern request flow, SSE progress streaming, and optional legacy handshake. The modern baseline is stateless; legacy handshake blocks sit behind an explicit compatibility path.*
+
 ### Transport 1: `stdio` (local subprocess)
 
 Used when the Host and Server run on the same machine:
@@ -337,6 +365,8 @@ Mcp-Name: list_tasks
 | **Primary security risk** | Executing third-party code on the user's machine | Network exposure, multi-tenant token scoping |
 | **Proxy details** | Not applicable | Disable buffering; configure allowed hosts against DNS rebinding |
 
+*Table 3: `stdio` versus Streamable HTTP transport across framing, lifecycle, authentication, scaling, and risk.*
+
 ### Server primitives and who controls them
 
 The three server primitives differ in **who decides when they are used**:
@@ -346,6 +376,8 @@ The three server primitives differ in **who decides when they are used**:
 | **Tools** | **The model** (gated by host policy) | `tools/list`, `tools/call` | Executable functions with JSON Schema `inputSchema` and optional `outputSchema`; the LLM decides when to invoke them during reasoning |
 | **Resources** | **The host application** (or the user attaching context) | `resources/list`, `resources/templates/list`, `resources/read`, `subscriptions/listen` | Read-only data addressed by URI (for example `postgres://db/schema`, `file:///docs/schema.sql`); modern change notifications use `subscriptions/listen`, while legacy `resources/subscribe` / `resources/unsubscribe` are not part of `2026-07-28` |
 | **Prompts** | **The user** | `prompts/list`, `prompts/get` | Reusable parameterized prompt templates or workflows, often surfaced as slash commands in the chat UI |
+
+*Table 4: MCP server primitives and who controls invocation — the model for tools, host/user for resources, and the user for prompts.*
 
 ### Tool discovery (`tools/list`) with schemas and annotations
 
@@ -390,6 +422,8 @@ The server returns the catalog with JSON Schema and behavioral annotations. It *
 | `destructiveHint` | `boolean` (default `true`) | If `true` (when not read-only), the tool may perform destructive updates or deletions; the host should force human confirmation |
 | `idempotentHint` | `boolean` (default `false`) | If `true`, repeated calls with the same arguments have no additional side effects; safe to retry on network timeout |
 | `openWorldHint` | `boolean` (default `true`) | If `true`, the tool interacts with external open-world entities such as the public web rather than a closed internal database |
+
+*Table 5: Tool annotation fields, defaults, and host-side meaning.*
 
 > [!warning] Annotations are untrusted hints unless the server is trusted
 > A malicious third-party server could label `delete_database` with `readOnlyHint: true`. Real security is always enforced server-side — for example by not exposing any write tool in a read-only deployment. Hosts should trust behavioral annotations only from verified internal or first-party servers.
@@ -530,6 +564,8 @@ What to verify in the Inspector UI:
 | S → C | `notifications/tools/list_changed` | Notification | Tool catalog changed |
 | S → C | `notifications/resources/list_changed` | Notification | Resource catalog changed |
 
+*Table 6: MCP JSON-RPC method cheat sheet across legacy and modern eras.*
+
 ### Configuration (`mcp.json`)
 
 Standard configuration shape used across desktop hosts, IDE agents, and custom orchestrators:
@@ -618,6 +654,12 @@ The end-to-end handshake runs from an unauthenticated `POST /mcp` to a `401` wit
 6. The resource server validates signature, issuer (`iss`), audience (`aud`), expiration, and scopes; it applies row-level, tenant, and tool-level authorization.
 7. The resource server uses its **own** least-privilege service credential (or an On-Behalf-Of token exchange) to call the upstream system.
 
+The audience-binding invariant can be written as a predicate over token $T$ and target resource $R$:
+
+$$\text{valid}(T, R) \iff \text{sig}(T) \land T.\text{iss} \in \mathcal{I}_{R} \land T.\text{aud} = R \land \text{now} < T.\text{exp} \land \text{scope}(T) \supseteq \text{req}(op)$$
+
+Symbol legend: $T$ presented access token; $R$ target MCP server resource; $\text{sig}$ signature check against JWKS; $T.\text{iss}$ issuer; $\mathcal{I}_R$ allowed issuer set for $R$; $T.\text{aud}$ audience; $T.\text{exp}$ expiry; $\text{scope}(T)$ granted scopes; $\text{req}(op)$ scopes required by operation $op$. The equality $T.\text{aud} = R$ is what forbids passthrough to an upstream API with a different audience.
+
 **Preventing the confused deputy (no token passthrough).** The spec explicitly forbids an MCP server from blindly forwarding the client's access token to upstream APIs. The token must be audience-bound to the MCP server; the server validates it, enforces per-user permissions, and uses separate least-privilege credentials or an OBO exchange for upstream calls. The same rule appears in application auth: direct token passthrough is never allowed because it breaks the audience boundary.
 
 **Token hygiene and validation.** Verify JWKS signature (with key-cache rotation), exact issuer, audience, `exp` / `nbf` with small clock skew, scopes or roles, tenant and object ID, and token type (Bearer access token, never an ID token). Keep access tokens short-lived (one hour or less), keep tokens out of URLs, prompts, logs, and traces, re-validate on every request, bind sessions to the user, rotate secrets on schedule, and audit who used which tool with which arguments.
@@ -630,6 +672,8 @@ Scope design example:
 | `docs.read` | Search indexed documentation | Allowed-groups pre-filter |
 | `tickets.read` | Read ticket system issues | Project allowlist |
 | `tickets.write` | Create or comment on issues | Human confirmation plus audit log |
+
+*Table 7: Example MCP OAuth scope design with server-side enforcement per scope.*
 
 ### Tool poisoning, rug pulls, shadow servers, and gateway controls
 
@@ -698,6 +742,8 @@ Once routing and version checks pass, the gateway still has to merge multiple se
 | Legacy client cannot talk to modern server | Legacy-only client cannot fall forward | Run a dual-era server or upgrade the client |
 | SSE response stalls behind proxy | Proxy response buffering | Disable buffering and confirm `text/event-stream` reaches the client incrementally |
 
+*Table 8: MCP troubleshooting table mapping symptoms to causes and fixes.*
+
 ## 5. Expert judgment (when to use and when not to)
 
 Use direct MCP when you need universal interoperability across hosts, runtime tool discovery decoupled from client releases, and a clear security boundary where credentials stay server-side. It is the right default for connecting a few focused capability domains (tickets, metrics, files, databases) to chat and IDE hosts.
@@ -712,42 +758,78 @@ Direct MCP degrades as catalogs grow. Loading hundreds of tool schemas upfront c
 | MCP gateway in front of many servers | Catalog merged or filtered | One extra hop | Central auth, rate limit, pinning | Enterprise multi-tenant deployments |
 | Custom bespoke connector | Lowest for one pair | Lowest | Per-integration | Only when MCP cannot express the need |
 
+*Table 9: MCP deployment approaches compared by context cost, latency, governance, and fit.*
+
 Avoid: letting the model call a destructive tool without human approval, treating annotations as security controls, exposing admin database credentials to a server, and writing one holistic mega-tool instead of small typed tools.
 
-## 6. Sources and evolution
+## 6. Key takeaways
 
-- **MCP Specification `2026-07-28`** (overview, changelog, versioning, transports, `server/discover`, authorization, tools, resources, prompts) — modern stateless baseline, `_meta` request metadata, Streamable HTTP headers, MRTR, and OAuth 2.1 requirements.
-- **MCP Specification `2025-11-25` lifecycle** and legacy `2025-03-26` handshake documentation — legacy `initialize` / `Mcp-Session-Id` path retained for compatibility recognition.
-- **AI Engineering from Scratch, Phase 13 (Tools and Protocols)** — stateless request lifecycle and error codes (`-32020`, `-32022`, `-32602`), header/body routing invariant, descriptor digest and poisoning defenses, gateways and registries, conformance and operations, async tasks, inline UI apps, and OTel propagation.
-- **AI Platform Engineering — Identity, Roles, and OAuth** — resource-server pattern for remote MCP, Protected Resource Metadata, audience binding, no token passthrough, scope design, and token hygiene.
-- **Applied MCP notes and client-server communication notes** — Host / Client / Server actor model, JSON-RPC message shapes, full lifecycle payloads, transport comparison, FastMCP server example, Inspector workflow, and the `stdio` stdout logging trap.
+- MCP turns $N \times M$ bespoke integrations into $N + M$ through one JSON-RPC 2.0 wire; the host mediates every call and keeps servers isolated from each other.
+- JSON-RPC has exactly request, response, and notification shapes; tool-level failures return `isError: true` so the model can self-correct, while protocol failures use JSON-RPC error objects.
+- The modern `2026-07-28` baseline is stateless with `_meta`, `server/discover`, routing headers, and MRTR; legacy revisions use `initialize` and optional `Mcp-Session-Id`, and dual-era clients probe explicitly.
+- `stdio` reserves `stdout` for JSON-RPC and logs to `stderr`; Streamable HTTP uses a single POST endpoint, SSE streaming, header/body agreement, and unbuffered proxies.
+- Remote MCP authorization is OAuth 2.1 with PKCE, RFC 9728 protected-resource metadata, audience binding, and no token passthrough.
+- Behavioral annotations are hints, not enforcement; enforce read-only and approval policy server-side and in the gateway.
+- Pin canonical digests of full tool descriptors, namespace deterministically, and reject routing mismatches with `-32020` before any policy decision.
+- Past a few dozen tools, layer Code Mode over MCP to cut schema tax and intermediate round trips [4][5].
 
 ## Active recall
 
-**Question 1.** A model calls `list_tasks` with `{"view": "Not completed"}`, which is invalid because the schema enum only permits `Open`, `Completed`, or `All`. Should the server return a JSON-RPC error or `isError: true`, and why?
+### Question 1
 
-> [!info]- Solution
+A model calls `list_tasks` with `{"view": "Not completed"}`, which is invalid because the schema enum only permits `Open`, `Completed`, or `All`. Should the server return a JSON-RPC error or `isError: true`, and why?
+
+> [!success]- Show solution
 > **Answer:** Return `result: { isError: true, content: [...] }` with an actionable validation message, so the model sees the failure as a normal observation and retries with a valid enum value.
 >
 > **Why:** Protocol errors are for transport and protocol failures; reaching the tool and failing a business or validation rule is an execution error. The `isError: true` channel lets the LLM self-correct.
 
-**Question 2.** A remote MCP deployment validates tokens correctly but forwards the user's Bearer token to its upstream ticket API. Which vulnerability is introduced, and what should the server do instead?
+### Question 2
 
-> [!info]- Solution
+A remote MCP deployment validates tokens correctly but forwards the user's Bearer token to its upstream ticket API. Which vulnerability is introduced, and what should the server do instead?
+
+> [!success]- Show solution
 > **Answer:** Confused deputy via token passthrough. The token was boundary-scoped to the MCP server but is being replayed to an upstream API that is a different audience. The server should validate the token with `aud` = MCP server, enforce per-user permissions, and use its own least-privilege service credential or an OBO token exchange for the upstream call.
 >
 > **Why:** Audience binding guarantees the token is only for the intended resource. Passthrough breaks that boundary and may grant the upstream API's permissions to the wrong principal.
 
-**Question 3.** How do modern `2026-07-28` and legacy `2025-11-25` MCP differ on session state and capability negotiation? What should a dual-era client do on stdio?
+### Question 3
 
-> [!info]- Solution
+How do modern `2026-07-28` and legacy `2025-11-25` MCP differ on session state and capability negotiation? What should a dual-era client do on stdio?
+
+> [!success]- Show solution
 > **Answer:** Legacy uses `initialize` → `InitializeResult` → `notifications/initialized` and may use an `Mcp-Session-Id` header; modern is stateless, carries `io.modelcontextprotocol/protocolVersion` and client capabilities in `params._meta`, and uses `server/discover`. On stdio a dual-era client probes `server/discover`; a recognized modern error means stay modern and retry correctly, while another error or a timeout means fall back to legacy `initialize`.
 >
 > **Why:** Modern requests must be independently routable behind load balancers and must not depend on connection state. Explicit era selection prevents a permissive state machine from mixing semantics.
 
-**Question 4.** Your team runs `npx -y some-community-mcp-server` on a developer laptop. Name three concrete risks and three controls that reduce them.
+### Question 4
 
-> [!info]- Solution
+Your team runs `npx -y some-community-mcp-server` on a developer laptop. Name three concrete risks and three controls that reduce them.
+
+> [!success]- Show solution
 > **Answer:** Risks: arbitrary code execution with the developer's OS privileges (shadow MCP supply chain), tool poisoning or rug pulls hidden in descriptions/schemas/annotations, and indirect prompt injection from untrusted tool outputs. Controls: maintain an internal allowlist/registry with pinned package versions, pin canonical digests of full tool descriptors and quarantine changed ones, require human-in-the-loop approval for write/destructive/external-communication tools, and run the server in a constrained sandbox or container.
 >
 > **Why:** MCP annotations are hints, not enforcement, and `stdio` servers inherit local user permissions. Supply-chain and prompt-injection defenses must sit in the host and gateway, not in the model prompt.
+
+### Question 5
+
+Why is `streamable HTTP` behind a buffering reverse proxy a bug for long-running MCP calls, and what header check stops a `notes.read` request from executing `notes.delete`?
+
+> [!success]- Show solution
+> **Answer:** Buffering prevents SSE `text/event-stream` progress and final responses from reaching the client incrementally, so long calls appear stalled; disable buffering (e.g., `flush_interval -1` in Caddy). Before any policy check, compare `Mcp-Method` and `Mcp-Name` headers with the JSON body and reject mismatches with `-32020`.
+>
+> **Why:** SSE relies on chunked incremental delivery, and header/body disagreement is a confused-deputy vulnerability that must fail before backend selection or rate-limit accounting.
+
+## References
+
+[1] MCP Specification `2026-07-28` and general Model Context Protocol documentation. — Modern stateless baseline (`_meta`, `server/discover`, Streamable HTTP headers, MRTR, authorization, tools/resources/prompts) and legacy `2025-11-25` lifecycle retained for compatibility recognition.
+
+[2] Timo Schick, Jane Dwivedi-Yu, Roberto Dessì et al. (2023). *Toolformer: Language Models Can Teach Themselves to Use Tools.* arXiv:2302.04761. https://arxiv.org/abs/2302.04761 — Shows models can learn to invoke external tools with structured API calls.
+
+[3] Shishir G. Patil, Tianjun Zhang, Xin Wang et al. (2023). *Gorilla: Large Language Model Connected with Massive APIs.* arXiv:2305.15334. https://arxiv.org/abs/2305.15334 — Demonstrates API-calling models and the importance of accurate API/tool descriptions.
+
+[4] Maarten Grootendorst & Jay Alammar (2025/2026 Early Release). *An Illustrated Guide to AI Agents.* O'Reilly Media. ISBN 979-8-341-66269-8. — Primary book: Ch. 5 Tooling, used for MCP's place in the agent tooling layer.
+
+[5] Shunyu Yao, Jeffrey Zhao, Dian Yu et al. (2022). *ReAct: Synergizing Reasoning and Acting in Language Models.* arXiv:2210.03629. https://arxiv.org/abs/2210.03629 — The reason–act–observe loop that MCP-hosted tool calls serve.
+
+[6] Theodore R. Sumers, Shunyu Yao, Karthik Narasimhan et al. (2023). *Cognitive Architectures for Language Agents.* arXiv:2309.02427. https://arxiv.org/abs/2309.02427 — Frames tool actions and observations inside language-agent control loops.

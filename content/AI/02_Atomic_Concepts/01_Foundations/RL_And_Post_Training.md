@@ -5,6 +5,8 @@ level: intermediate
 status: consolidated
 sources:
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 1 (Sampling and Test-Time Compute) and Chapter 2 (Post-Training)"
+  - "Prince, Understanding Deep Learning (2023/2026), Chapter 19"
+  - "Raschka, Build a Reasoning Model (From Scratch) (2026), Chapters 6–8"
   - "AI Engineering from Scratch, Phase 9 — Reinforcement Learning and Post-Training Foundations"
   - "AI Engineering from Scratch, Phase 10, Lessons 06–09 — SFT, RLHF, DPO, Constitutional AI, and GRPO"
   - "Sutton & Barto — Reinforcement Learning: An Introduction (concepts)"
@@ -16,6 +18,7 @@ related:
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration|LLM-as-a-Judge and Human Calibration]]"
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]"
   - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/AI_Alignment_Safety_And_Governance|AI Alignment, Safety, and Governance]]"
+  - "[[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning|Understanding Deep Learning course]]"
 tags:
   - ai
   - ai-engineering
@@ -26,12 +29,15 @@ tags:
   - dpo
   - post-training
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Reinforcement Learning and Post-Training
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#01 — Foundations and core models|01 — Foundations and core models]]
+
+> [!abstract] Abstract
+> Reinforcement learning formalizes sequential decision making as a Markov decision process and optimizes a policy through value estimation or policy gradients [1][2]. In language-model post-training, the same machinery turns next-token predictors into assistants through supervised fine-tuning, preference optimization (RLHF with PPO or direct preference optimization), and verifiable-reward reinforcement learning such as GRPO [3][4][5][6]. The central estimator is advantage-weighted log-policy gradient, where the advantage comes from a return, critic, group baseline, or reward model, and a KL anchor to a reference policy limits reward hacking [3][5]. This note derives the classical algorithms, contrasts the post-training recipes, and documents the sampling, evaluation, and distillation practices used for reasoning models.
 
 **In one sentence:** Reinforcement learning turns an agent's interaction stream into a Markov decision process and estimates value or policy gradients from sampled returns, bootstrapped targets, or verifiable rewards — and the same policy-gradient family, extended with preference models, verifiers, and KL anchors, turns a raw next-token predictor into an aligned, reasoning-capable assistant.
 
@@ -52,6 +58,7 @@ flowchart LR
     PREF --> OUT["Aligned assistant model<br/>Helpful, safe, conversational"]
     OUT --> SAMPLE["Sampling and test-time compute<br/>temperature, top-k, top-p, min-p, best-of-N"]
 ```
+*Figure 1: The post-training pipeline from base completion model to aligned assistant and inference-time control.*
 
 ## 2. Internal mechanics (deep dive)
 
@@ -66,11 +73,20 @@ V^pi(s) = sum_a pi(a | s) sum_{s'} P(s' | s, a) [R(s, a, s') + gamma V^pi(s')]
 Q^pi(s, a) = sum_{s'} P(s' | s, a) [R(s, a, s') + gamma sum_{a'} pi(a' | s') Q^pi(s', a')]
 ```
 
+| Symbol | Meaning |
+|---|---|
+| $V^\pi(s)$ | Expected discounted return from state $s$ following $\pi$ |
+| $Q^\pi(s, a)$ | Expected discounted return after taking action $a$ in $s$ |
+| $\gamma$ | Discount factor controlling effective horizon |
+| $G_t$ | Realized return from step $t$ onward |
+
 Both satisfy the Bellman expectation equations, splitting expected return into immediate reward plus discounted successor value. The discount controls effective horizon, roughly `1 / (1 - gamma)`: `gamma = 0.9` looks about 10 steps ahead, `0.99` about 100, and `1.0` is only safe with a finite horizon or absorbing terminal.
 
 The GridWorld reference is a 4×4 grid with constant step reward `-1.0` and terminal `(3, 3)`. `step(state, action)` clamps movement to grid bounds and returns `(next_state, reward, done)`. Policy evaluation iterates the Bellman expectation for the uniform policy; with a larger `gamma`, future negative step rewards count more, so values near the terminal become more negative. Adding a slip probability `SLIP = 0.1` (with perpendicular slips of `SLIP / 2.0`) makes the environment stochastic.
 
 When the model `P` and `R` are known, **dynamic programming** iterates Bellman backups to convergence. **Policy iteration** alternates exact policy evaluation `V^pi` with greedy policy improvement; **value iteration** collapses both into one sweep applying `V(s) <- max_a sum P (r + gamma V(s'))`. The Bellman optimality operator is a `gamma`-contraction in the sup-norm, guaranteeing a unique fixed point and geometric convergence. With `gamma = 1` on an infinite-horizon task, the contraction factor is 1, returns can be unbounded, and no unique fixed point is guaranteed unless there is a finite horizon or absorbing terminal.
+
+*Table 1: Classical RL algorithm comparison.*
 
 | Method | Needs a model | Update | Best used for |
 |---|---|---|---|
@@ -100,7 +116,9 @@ SARSA:       Q(s, a) <- Q(s, a) + alpha [r + gamma * Q(s', a') - Q(s, a)]
 
 **Q-learning** uses the `max` over next-state actions, assuming greedy behavior after the transition; that makes it **off-policy** — it learns `Q*` even while the agent explores epsilon-greedily. **SARSA** uses the action actually taken next, `a'`, making it **on-policy** and more conservative near risky transitions such as a cliff-walking edge. **Expected SARSA** replaces the sampled `Q(s', a')` with its expectation under `pi`, lowering variance. The `max` in Q-learning is upward-biased under noisy estimates, fixed by **Double Q-learning** with two tables (or Double DQN).
 
-**Deep Q-learning (DQN)** replaces the table with a neural network `Q(s, a; theta)` and adds three stabilizers to fight the **deadly triad** of function approximation, bootstrapping, and off-policy learning: an **experience replay buffer** that decorrelates transitions, a **target network** `theta^-` copied periodically for the bootstrap target, and reward clipping or normalization. The toy DQN uses a 16-dimensional one-hot state feature, replay capacity 2,000, batch size 32, target sync every 200 steps, and epsilon decaying from `1.0` to `0.05`; `y = r` on terminal transitions and `y = r + gamma * max(q_next)` otherwise, backpropagating the TD error for the taken action only. **Double DQN** uses the online network to select the `argmax` and the target network to evaluate it.
+**Deep Q-learning (DQN)** replaces the table with a neural network `Q(s, a; theta)` and adds three stabilizers to fight the **deadly triad** of function approximation, bootstrapping, and off-policy learning: an **experience replay buffer** that decorrelates transitions, a **target network** `theta^-` copied periodically for the bootstrap target, and reward clipping or normalization [7]. The toy DQN uses a 16-dimensional one-hot state feature, replay capacity 2,000, batch size 32, target sync every 200 steps, and epsilon decaying from `1.0` to `0.05`; `y = r` on terminal transitions and `y = r + gamma * max(q_next)` otherwise, backpropagating the TD error for the taken action only. **Double DQN** uses the online network to select the `argmax` and the target network to evaluate it.
+
+*Table 2: Value-based RL targets and their scopes.*
 
 | Algorithm | Target | On/off policy | Main weakness |
 |---|---|---|---|
@@ -139,7 +157,7 @@ An entropy bonus keeps the policy from collapsing to a deterministic action too 
 
 ### 2.4 PPO: clipped surrogate objective
 
-A2C is on-policy: data is useful for one update. **Proximal Policy Optimization (PPO)** reuses each rollout for `K` epochs by importing the likelihood ratio `r_t(theta) = pi_theta(a_t | s_t) / pi_old(a_t | s_t)` (computed as `exp(log_new - log_old)`) and clipping the surrogate objective:
+A2C is on-policy: data is useful for one update. **Proximal Policy Optimization (PPO)** reuses each rollout for `K` epochs by importing the likelihood ratio `r_t(theta) = pi_theta(a_t | s_t) / pi_old(a_t | s_t)` (computed as `exp(log_new - log_old)`) and clipping the surrogate objective [4]:
 
 ```text
 L_clip = E[ min( r_t * A_t, clip(r_t, 1 - eps, 1 + eps) * A_t ) ]
@@ -148,6 +166,8 @@ L_clip = E[ min( r_t * A_t, clip(r_t, 1 - eps, 1 + eps) * A_t ) ]
 If the ratio tries to move too far in the beneficial direction, the clipped term flattens the gradient so the update stays within a soft trust region. The `min` lets the gradient continue in the direction that moves back into the trust region when the ratio is on the wrong side, while clipping stops movement further away. The full loss adds value regression and entropy terms; `eps = 0.2`, `K = 4–10`, and GAE(`lambda = 0.95`) are standard.
 
 Three diagnostics should be monitored every update:
+
+*Table 3: PPO health diagnostics.*
 
 | Diagnostic | Expected band | Meaning when it drifts |
 |---|---|---|
@@ -179,7 +199,7 @@ The crucial implementation detail is the **loss mask**: tokenize the instruction
 
 ### 2.6 RLHF: pairwise reward model plus PPO with a KL penalty
 
-Humans cannot write a scalar reward for a good answer, but they can compare two responses. **RLHF** works in three stages: SFT, reward model (RM) training, and PPO optimization against the RM with a KL penalty.
+Humans cannot write a scalar reward for a good answer, but they can compare two responses. **RLHF** works in three stages: SFT, reward model (RM) training, and PPO optimization against the RM with a KL penalty [3].
 
 **Reward model.** Scoring a single response directly (pointwise evaluation) is noisy: one labeler gives 5/10, another 7/10, and the same labeler shifts over time. Labelers instead compare pairs `(prompt, winning_response, losing_response)`. Even with pairwise ranking, InstructGPT's inter-labeler agreement was about **73%**, and Llama 2 paid about $3.50 per comparison versus roughly $25 per written response. The RM learns scalar scores such that the winner scores higher using the **Bradley-Terry** pairwise logistic loss:
 
@@ -212,6 +232,7 @@ flowchart LR
     S -. "frozen reference" .-> W
     PPO --> G
 ```
+*Figure 2: RLHF loop with reward-model scoring and a KL leash to the frozen reference policy.*
 
 **Bad:** run PPO against the reward model with `beta = 0` and no held-out human evaluation; the reward climbs while response quality collapses.
 
@@ -222,21 +243,29 @@ flowchart LR
 
 ### 2.7 DPO, KTO, ORPO, SimPO, RLAIF, Constitutional AI, and GRPO
 
-**DPO (Direct Preference Optimization).** The RLHF objective has a closed-form optimal policy; substituting it back into the Bradley-Terry objective cancels the normalizing term `Z(x)` because both responses condition on the same prompt. What remains is a loss that depends only on the policy and reference model's sequence log-probabilities for the preferred and rejected responses:
+**DPO (Direct Preference Optimization).** The RLHF objective has a closed-form optimal policy; substituting it back into the Bradley-Terry objective cancels the normalizing term `Z(x)` because both responses condition on the same prompt [5]. What remains is a loss that depends only on the policy and reference model's sequence log-probabilities for the preferred and rejected responses:
 
 ```text
 L_DPO = -E[ log sigma( beta * [ (log pi(y_w|x) - log pi_ref(y_w|x))
                               - (log pi(y_l|x) - log pi_ref(y_l|x)) ] ) ]
 ```
 
-Implementation needs `compute_sequence_log_prob(model, prompt, response)`, `dpo_loss`, and a single training loop; no reward model, no PPO loop, and no value network. Evaluation measures pairwise preference accuracy and can inspect the implicit reward. DPO is simpler operationally and is used by Llama 3, but RLHF still has an edge when you want an explicit, inspectable reward model or an online learning loop. The family beyond DPO — **KTO**, **ORPO**, and **SimPO** — are variations on the same preference-optimization theme.
+| Symbol | Meaning |
+|---|---|
+| $y_w, y_l$ | Preferred (winner) and rejected (loser) responses |
+| $\pi_{\text{ref}}$ | Frozen SFT reference policy |
+| $\pi$ | Policy being trained |
+| $\beta$ | Temperature controlling deviation from the reference |
+| $Z(x)$ | Partition function that cancels because both responses share prompt $x$ |
+
+Implementation needs `compute_sequence_log_prob(model, prompt, response)`, `dpo_loss`, and a single training loop; no reward model, no PPO loop, and no value network. Evaluation measures pairwise preference accuracy and can inspect the implicit reward `beta * (log pi(y|x) - log pi_ref(y|x))`. DPO is simpler operationally and is used by Llama 3, but RLHF still has an edge when you want an explicit, inspectable reward model or an online learning loop. The family beyond DPO — **KTO**, **ORPO**, and **SimPO** — are variations on the same preference-optimization theme.
 
 > [!warning] Technical rigor note: DPO removes the reward-model stage, not the preference data
 > A common misreading says "DPO needs no preference data because there is no reward model." DPO still trains on `(prompt, preferred, rejected)` triples; what it removes is the separate reward-model training stage and the PPO optimization loop. Weak preference pairs produce weak DPO models just as surely as they produce a weak reward model. Also note that the closed-form derivation assumes the policy stays anchored to the reference distribution; in practice `beta` controls that trade-off and poor regularization can still overfit preferences.
 
 **RLAIF and Constitutional AI.** **RLAIF (RL from AI Feedback)** replaces human preference rankers with a strong model. **Constitutional AI (CAI)** replaces human preference labels with a written constitution and model self-critique: stage one runs `critique(response, principle)` against a principle and then `revise(response, critique_result)` to produce revised responses for SFT; rule-based rewards (`reward_math`, `reward_format`, or verifiers) and preference models then supply the optimization signal. Self-improvement rounds apply the same feedback multiplier loop.
 
-**GRPO (Group Relative Policy Optimization).** GRPO applies a self-play-like improvement loop to language-model reasoning and removes PPO's value network — a full second model the same size as the policy. For each prompt, sample a group of `G` completions (typically 16 or 64; 8–64 is the practical range), score each with a deterministic verifier or rule-based reward, and compute the group-relative advantage:
+**GRPO (Group Relative Policy Optimization).** GRPO applies a self-play-like improvement loop to language-model reasoning and removes PPO's value network — a full second model the same size as the policy [6]. For each prompt, sample a group of `G` completions (typically 16 or 64; 8–64 is the practical range), score each with a deterministic verifier or rule-based reward, and compute the group-relative advantage:
 
 ```text
 A_i = (r_i - mean(r)) / std(r)
@@ -246,9 +275,57 @@ Then update the policy with `lr / G * A_i * grad log pi`, applying a KL pull tow
 
 **Post-training evaluation.** The evaluation harness couples deterministic metrics (`exact_match`, `token_f1`), an LLM-judge rubric for open-ended outputs, `ELOTracker` for pairwise rankings, and perplexity `exp(mean negative log-probability)` as a health check. The main warning is **Goodhart's law**: once a benchmark becomes a target, models are optimized against it rather than the underlying capability. The only eval that matters is your own task-specific suite with roughly 50 cases for a prototype and 200+ for production plus confidence reporting.
 
+### 2.7.1 RLVR: reinforcement learning with verifiable rewards
+
+**RLVR** trains reasoning models with rewards computed by deterministic checkers instead of a learned reward model [8][6]. The promise is that exact-match verification of a final answer in math, code tests, or a formatted response cannot be gamed as easily as a neural reward model, though verifier bugs and reward shortcuts remain real risks. The DeepSeek-R1 recipe illustrates the components [8]:
+
+- **Reward composition:** an **accuracy reward** (outcome exact match against a verifier, for example checking the boxed final answer) plus a small **format reward** that rewards putting the reasoning inside thinking tags and the final answer after them. The accuracy reward is the main learning signal; the format reward shapes output structure.
+- **Verifier discipline:** the verifier must strip whitespace, normalize equivalent symbolic forms, and reject missing answers. A verifier that accepts multiple formats inconsistently turns the reward into noise; a verifier that is too permissive enables reward hacking through lucky guesses.
+- **Group-relative optimization:** DeepSeek-R1-Zero used GRPO over a group of sampled completions per question with rule-based rewards only, showing emergent long chain-of-thought behavior, self-verification, and reflection without SFT on reasoning traces [8].
+- **GRPO objective details:** in token-level form, for completion $o_i$ with length $|o_i|$ and advantage $\hat{A}_{i,t}$, the clipped surrogate is
+
+$$
+\mathcal{J}_{\text{GRPO}}(\theta) = \mathbb{E}\left[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\sum_{t=1}^{|o_i|} \min\left(\rho_{i,t}\hat{A}_{i,t},\ \text{clip}(\rho_{i,t}, 1-\epsilon, 1+\epsilon)\hat{A}_{i,t}\right) - \beta\, D_{KL}\left(\pi_\theta \| \pi_{\text{ref}}\right)\right]
+$$
+
+where $\rho_{i,t} = \pi_\theta(o_{i,t}\mid q, o_{i,<t}) / \pi_{\text{old}}(o_{i,t}\mid q, o_{i,<t})$ is the per-token likelihood ratio and the KL term is often estimated with a low-variance unbiased estimator such as $k_3$: $\frac{\pi_{\text{ref}}}{\pi_\theta} - \log\frac{\pi_{\text{ref}}}{\pi_\theta} - 1$. Dividing by response length keeps long and short completions on comparable scale, but it interacts with length bias: a per-token mean reward can incentivize shorter answers if correct, or longer answers if format rewards dominate.
+
+| Symbol | Meaning |
+|---|---|
+| $G$ | Number of sampled completions per prompt |
+| $\hat{A}_{i,t}$ | Group-normalized advantage for completion $i$ at token $t$ |
+| $\rho_{i,t}$ | Per-token importance ratio between current and rollout policy |
+| $\epsilon$ | PPO-style clipping margin (often 0.2) |
+| $\beta$ | KL penalty weight to the reference policy |
+
+> [!warning] Technical rigor note: verifiable rewards remove the reward model, not reward hacking
+> Rule-based verifiers are deterministic, but they can be wrong, incomplete, or exploitable: regex extraction can accept malformed answers, unit tests can be satisfied by hard-coded outputs, and format rewards can dominate accuracy rewards if weighted incorrectly. DeepSeek-R1-Zero's directly RL-trained outputs also mixed languages and had reduced readability, which is why the full DeepSeek-R1 pipeline added a cold-start SFT stage, language-consistency rewards, and a rejection-sampling SFT/distillation phase [8]. Treat verifier code as production code with its own tests and adversarial audit.
+
+### 2.7.2 PPO, DPO, and GRPO comparison
+
+*Table 4: Post-training optimizer comparison.*
+
+| Method | Reward signal | Critic or reward model | Data reuse | Main risk |
+|---|---|---|---|---|
+| RLHF-PPO | Learned Bradley-Terry reward model | Reward model plus value critic | Multiple PPO epochs per rollout | Reward hacking, critic misspecification, memory heavy |
+| DPO | Pairwise preference pairs | None; implicit reward from reference ratio | Single offline pass | Preference overfitting, weak pairs ignored, no online exploration |
+| GRPO / RLVR | Deterministic verifier or rule reward | None; group mean/std baseline | Multiple clipped epochs per group | Verifier gaming, noisy small-group baseline, length bias |
+| Rejection sampling / distillation | Verifier or reward model selects accepted traces | Optional verifier | Offline SFT on filtered outputs | Filter quality caps student; costly generation |
+
+### 2.7.3 Distillation and rejection sampling for reasoning models
+
+A strong reasoning teacher can transfer capability to smaller models without running RL on the student [8][9]. **Rejection sampling fine-tuning:** for each prompt, sample multiple candidate completions from the trained or post-trained model (or a stronger teacher), score them with the verifier or reward model, keep the correct ones (optionally filtering for readability and format), and fine-tune a student on those accepted traces. **Distillation in DeepSeek-R1:** reasoning data generated by the R1 teacher was used to fine-tune dense Qwen and Llama models directly with supervised fine-tuning, yielding strong distilled reasoners at small sizes [8]. **On-policy distillation** alternates student sampling with teacher scoring or verifier filtering to reduce train/inference mismatch. Key pitfalls: training only on accepted traces hides failure modes, copying an overly long teacher style inflates inference cost, and a student fine-tuned on teacher traces may lack the teacher's calibration on out-of-distribution prompts.
+
+> [!question]- Think first: Why does GRPO need `G >= 8` completions per prompt, and why does DeepSeek-R1 still need SFT data after RLVR-only training showed reasoning gains?
+> **Solution:** With small $G$, the sample mean and standard deviation of rewards are noisy, so the normalized advantage poorly estimates whether a completion is better than average; zero-variance groups (all correct or all wrong) produce zero gradient. R1-Zero showed RLVR alone can induce long reasoning, but its outputs suffered from mixed-language and readability issues and failures on some tasks; adding cold-start SFT and a rejection-sampling/distillation stage produced a more usable, coherent model.
+>
+> **Why:** Group-relative baselines trade a learned critic for statistical estimation error, and pure outcome rewards shape behavior without directly supervising style or consistency.
+
 ### 2.8 Sampling and test-time compute
 
 At each decoding step, a language model outputs raw unnormalized **logits** (one per token in the vocabulary). A **softmax** converts them to probabilities `p_i = exp(x_i) / sum_j exp(x_j)`. Because multiplying tiny probabilities across long sequences causes floating-point underflow, APIs and evaluators work with **logprobs** (`log p_i`), which turn products into sums.
+
+*Table 5: Sampling controls and their effects.*
 
 | Parameter | Mechanism | Effect |
 |---|---|---|
@@ -265,7 +342,7 @@ At each decoding step, a language model outputs raw unnormalized **logits** (one
 - At `T = 0.5`: logits become `[2, 4]`, probabilities sharpen to `[0.12, 0.88]` (picks B 88% of the time).
 - As `T → 0`: the probability of B approaches 100%.
 
-**Test-time compute.** Instead of sampling once, generate `N` candidate outputs (often varying temperature for diversity) and select the best using either **average logprob** (dividing total logprob sum by sequence length so shorter answers are not unfairly penalized, since logprobs are negative and raw sums always favor shorter replies) or a **reward model / verifier**. OpenAI found math verifiers matched roughly a **30× parameter increase**, turning a 100M model with a verifier into the equivalent of a 3B model without one. Scaling test-time compute improves quality dramatically, though cost multiplies with `N` and over-optimizing against a verifier can eventually degrade quality (one OpenAI experiment saw gains peak around 400 samples). Teams like Stitch Fix and Grab use **best-of-N**: generate `N` candidate outputs from the SFT model and let the reward model pick the highest-scoring one, gaining reward-model benefits without running PPO at all.
+**Test-time compute.** Instead of sampling once, generate `N` candidate outputs (often varying temperature for diversity) and select the best using either **average logprob** (dividing total logprob sum by sequence length so shorter answers are not unfairly penalized, since logprobs are negative and raw sums always favor shorter replies) or a **reward model / verifier** [11]. OpenAI found math verifiers matched roughly a **30× parameter increase**, turning a 100M model with a verifier into the equivalent of a 3B model without one. Scaling test-time compute improves quality dramatically, though cost multiplies with `N` and over-optimizing against a verifier can eventually degrade quality (one OpenAI experiment saw gains peak around 400 samples). Teams like Stitch Fix and Grab use **best-of-N**: generate `N` candidate outputs from the SFT model and let the reward model pick the highest-scoring one, gaining reward-model benefits without running PPO at all.
 
 **Inconsistency and hallucination.** Sampling makes AI probabilistic, not deterministic. That randomness powers creativity but creates two production failures:
 
@@ -300,6 +377,8 @@ The cooperative 5×5 two-agent GridWorld gives `+10.0` when both reach the goal 
 
 **RL for games and GRPO for reasoning.** Games provide clean win/loss rewards, perfect simulators, and self-play. **AlphaZero** pairs a policy-value network with Monte Carlo Tree Search (MCTS): the network supplies move priors `p` and state values `v`, PUCT selection balances `Q` and prior exploration, and the search visit distribution becomes the policy training target combined with the game outcome. **MuZero** learns a latent dynamics model and runs MCTS in latent space, removing the known-rules requirement. **GRPO** applies the same self-play-like improvement loop to language-model reasoning using a group baseline and a verifier, as described in Section 2.7.
 
+*Table 6: Setting-to-algorithm mapping.*
+
 | Setting | Recommended approach | Key risk |
 |---|---|---|
 | Cooperative team with shared reward | MAPPO or QMIX (CTDE) | Credit assignment |
@@ -315,6 +394,8 @@ The cooperative 5×5 two-agent GridWorld gives `+10.0` when both reach the goal 
 
 ## 3. Cross-domain connections
 
+*Table 7: Cross-domain links inside Learning.*
+
 | Related domain | Verified note | How it connects |
 |---|---|---|
 | DevOps / GitHub Actions | [[DevOps/GitHub_Actions/01_Workflows_Runners_And_Reusable_Pipelines\|GitHub Actions: Workflows, Runners, and Reusable Pipelines]] | Post-training pipelines need automated eval gates that block a checkpoint when regression metrics fall below thresholds, the same pattern as CI quality gates |
@@ -324,6 +405,8 @@ The cooperative 5×5 two-agent GridWorld gives `+10.0` when both reach the goal 
 
 ## 4. Common traps and troubleshooting
 
+*Table 8: Post-training and RL troubleshooting.*
+
 | Symptom | Likely root cause | Diagnostic signal | Fix |
 |---|---|---|---|
 | SFT model ignores instructions or copies prompts | Loss not masked on prompt tokens | High loss on prompt regions; outputs echo input | Set loss mask 0 on prompt tokens, 1 on response; mask special tokens |
@@ -331,6 +414,9 @@ The cooperative 5×5 two-agent GridWorld gives `+10.0` when both reach the goal 
 | Reward climbs while human quality collapses | Reward hacking with weak KL penalty or flawed RM | Mean KL climbing; length or formatting exploits | Increase adaptive `beta`, early stop, add human eval set, regression checks for length bias |
 | PPO return unstable or KL explodes | Too many epochs per rollout, high learning rate, unnormalized advantages | Mean KL above ~0.02, clip fraction >0.4 | Cap epochs, normalize advantages, compute ratios via `exp(log_new - log_old)` |
 | GRPO produces no learning signal | Group size too small (`G = 1`) or verifier constant | Zero variance in group rewards; advantages all zero | Use `G = 8–64`, fix verifier bugs, check length normalization |
+| RLVR reward high but reasoning shallow | Verifier accepts malformed answers or format reward dominates | Correct outputs without valid reasoning; format-reward saturation | Harden answer extraction, audit verifier edge cases, rebalance accuracy vs format weights |
+| Reasoning outputs mix languages or are unreadable | RLVR-only shaping without consistency or cold-start data | Language-mixing rate rises during RL | Add cold-start SFT, language-consistency reward, rejection-sampling SFT stage |
+| Distilled student overfits teacher style | Training only on long accepted traces | Student mimics length without accuracy gain | Filter/truncate traces, mix student-generated attempts, evaluate accuracy and length separately |
 | DPO model overfits or forgets reference behavior | Weak preference data or poorly tuned `beta` | Preference accuracy high but held-out quality drops | Curate preference pairs, sweep `beta`, keep reference anchor and held-out evals |
 | Sampling gives different answers on every call | Non-zero temperature, no seed, provider-side variance | Output diversity across identical requests | Set `temperature = 0`, fix `top_p` and seed, cache outputs when determinism matters |
 | Fixed-slip/narrow-sim policy fails on real hardware | Simulator reality gap and under-randomized training | Evaluation slip sweep shows steep return drop outside training range | Widen domain randomization, system identification, teacher-student distillation, safety shield |
@@ -343,13 +429,16 @@ The cooperative 5×5 two-agent GridWorld gives `+10.0` when both reach the goal 
 
 ## 5. Expert judgment (when to use and when not to)
 
+*Table 9: Method selection for post-training.*
+
 | Method | Cost | Latency of pipeline | Complexity | Best fit |
 |---|---|---|---|---|
 | SFT (behavior cloning) | Low to medium | Days to hours for small models | Low | Teaching format, instruction following, domain behavior from demonstrations |
 | RLHF (RM + PPO) | High | Days to weeks | High | Explicit inspectable reward model, online optimization, complex preference criteria |
 | DPO / KTO / ORPO / SimPO | Medium | Days | Medium | Preference alignment without a reward model or PPO loop; strong preference pairs available |
 | RLAIF / Constitutional AI | Medium | Days | Medium | Scaling preference labels with model critique and a written constitution |
-| GRPO | Medium to high generation cost | Days to weeks | Medium | Reasoning tasks with deterministic verifiable rewards; removes the critic network |
+| RLVR + GRPO | Medium to high generation cost | Days to weeks | Medium | Reasoning tasks with deterministic verifiable rewards; removes the critic network |
+| Rejection-sampling distillation | Medium (generation heavy) | Days | Low to medium | Transferring reasoning behavior from a strong teacher to a smaller student |
 | Best-of-N with verifier/RM | Medium (scales with N) | Inference-time | Low | Quality boost without retraining; latency and cost budget allow multiple samples |
 | Greedy / low-temperature sampling | Very low | Inference-time | Low | Deterministic extraction, classification, and consistency-critical tasks |
 
@@ -362,37 +451,80 @@ The cooperative 5×5 two-agent GridWorld gives `+10.0` when both reach the goal 
 ## 6. Sources and evolution
 
 - **Chip Huyen, *AI Engineering*, Chapters 1–2:** base model to assistant framing, InstructGPT 98%/2% compute split, SFT behavior-cloning costs and labeler statistics (90% college degree, 30 minutes and $10–$25 per pair, 13,000 pairs ≈ $130k), pairwise preference rationale and 73% agreement, Llama 2 comparison pricing, Bradley-Terry loss, DPO/RLAIF, best-of-N (Stitch Fix, Grab), sampling parameters and the `[1, 2]` temperature worked example, logprobs and average logprob, test-time compute and 30× verifier result, inconsistency and hallucination hypotheses, and necessity of post-training.
+- **Prince, *Understanding Deep Learning* (2023/2026), Chapter 19:** RL as MDPs, temporal-difference learning, Q-learning, and policy-gradient foundations [1][2].
+- **Raschka, *Build a Reasoning Model (From Scratch)* (2026), Chapters 6–8:** RLVR with rule-based accuracy and format rewards, GRPO token-level clipped objective and KL estimators, rejection sampling, and distillation of reasoning traces [9][6][8].
 - **AI Engineering from Scratch, Phase 9:** MDPs and GridWorld, policy/value iteration and contraction, Monte Carlo evaluation and control, TD/Q-learning/SARSA/Expected SARSA/Double Q, DQN replay and target networks, REINFORCE, baselines, actor-critic and GAE, A2C/A3C, PPO clipped surrogate and diagnostics, reward modeling and RLHF loop, multi-agent RL (CTDE/MAPPO/QMIX/COMA, self-play/league), sim-to-real (DR, system ID, teacher-student), AlphaZero/MuZero, and GRPO group-relative advantage.
 - **AI Engineering from Scratch, Phase 10, Lessons 06–09:** SFT masked loss and data mixing to reduce forgetting, Alpaca and 7B fine-tuning benchmarks, RLHF InstructGPT hyperparameters (`beta = 0.02`, `lr = 1.5e-5`, 256K episodes, 4 PPO epochs), DPO derivation and training loop, KTO/ORPO/SimPO family, Constitutional AI critique-revise loop, GRPO without a value network, and the evaluation harness with Goodhart's law warning.
-- **Ouyang et al. (2022), Rafailov et al. (2023), Shao et al. (2024):** InstructGPT RLHF recipe, DPO closed-form preference objective, and GRPO group-relative policy optimization.
-- **Evolution:** post-training moved from SFT plus RLHF-PPO toward SFT plus DPO/RLAIF for preference alignment, and toward verifier-driven RL (GRPO and successors) for reasoning models, removing the critic or reward model where possible. Hyperparameter values, pricing, compute-share figures, and verifier-scaling observations are recipe- and era-specific snapshots; re-verify before reusing them in new pipelines.
+- **Ouyang et al. (2022), Rafailov et al. (2023), Shao et al. (2024), DeepSeek-AI (2025):** InstructGPT RLHF recipe, DPO closed-form preference objective, GRPO group-relative policy optimization, and DeepSeek-R1 RLVR cold-start/rejection-sampling/distillation recipe [3][5][6][8].
+- **Evolution:** post-training moved from SFT plus RLHF-PPO toward SFT plus DPO/RLAIF for preference alignment, and toward verifier-driven RL (GRPO/RLVR) plus distilled reasoners for reasoning models, removing the critic or reward model where possible. Hyperparameter values, pricing, compute-share figures, and verifier-scaling observations are recipe- and era-specific snapshots; re-verify before reusing them in new pipelines.
 
 ## Active recall
 
-**1. A team trains an RLHF reward model with 95% pairwise accuracy, then runs PPO with `beta = 0` and sees reward climb smoothly while human raters say quality drops. Diagnose the failure and name the fixes.**
+### Question 1
 
-> [!info]- Solution
+A team trains an RLHF reward model with 95% pairwise accuracy, then runs PPO with `beta = 0` and sees reward climb smoothly while human raters say quality drops. Diagnose the failure and name the fixes.
+
+> [!success]- Show solution
 > **Answer:** This is reward hacking caused by unconstrained optimization against an imperfect reward model; the policy finds out-of-distribution completions that score high under the RM. Fix with a nonzero KL penalty to the frozen SFT reference (`beta > 0`, adaptive KL control), early stopping, held-out human evaluation, and regression checks for length and formatting exploits.
 >
 > **Why:** The RM is only trustworthy near its training distribution; the KL term anchors the policy there, and human evaluation catches over-optimization the RM itself cannot.
 
-**2. Explain the difference between Q-learning and SARSA targets, and why SARSA tends to avoid the cliff in cliff-walking.**
+### Question 2
 
-> [!info]- Solution
+Explain the difference between Q-learning and SARSA targets, and why SARSA tends to avoid the cliff in cliff-walking.
+
+> [!success]- Show solution
 > **Answer:** Q-learning uses `r + gamma * max_a' Q(s', a')`, assuming the greedy best action next regardless of the behavior policy, so it is off-policy and learns the optimal path even while exploring. SARSA uses `r + gamma * Q(s', a')` for the action actually taken by the epsilon-greedy policy, so it is on-policy and its values reflect the cost of exploratory slips near the cliff; its greedy extraction therefore stays farther from the edge.
 >
 > **Why:** The target defines which policy is being evaluated — an optimistic greedy assumption versus the actual exploratory behavior — which changes risk-sensitive values near harmful transitions.
 
-**3. What diagnostic signals tell you a PPO update is too aggressive, and what adjustments restore stability?**
+### Question 3
 
-> [!info]- Solution
+What diagnostic signals tell you a PPO update is too aggressive, and what adjustments restore stability?
+
+> [!success]- Show solution
 > **Answer:** Watch mean KL between new and old policies (expected roughly 0–0.02), clip fraction (roughly 0.1–0.3; sustained above ~0.4 is too aggressive), and critic explained variance (should climb toward 1). Restore stability by reducing epochs per rollout, lowering the learning rate, using larger batches or more environments, normalizing advantages, and computing probability ratios with `exp(log_new - log_old)`.
 >
 > **Why:** PPO's soft trust region only holds if each update stays close to the rollout distribution; KL and clip fraction are the direct observable proxies of that distance.
 
-**4. Why does DPO still need preference data, and when would you choose RLHF-PPO over DPO or GRPO instead?**
+### Question 4
 
-> [!info]- Solution
+Why does DPO still need preference data, and when would you choose RLHF-PPO over DPO or GRPO instead?
+
+> [!success]- Show solution
 > **Answer:** DPO is derived by reparameterizing an implicit reward relative to a reference model, so its gradient depends entirely on `(prompt, preferred, rejected)` preference pairs; it removes the separate reward model and PPO loop, not the preference supervision. Choose RLHF-PPO when you need an explicit, independently inspectable reward model that can score arbitrary new outputs or an online optimization loop; choose GRPO when a deterministic verifier can score groups of reasoning outputs and you want to drop the critic network.
 >
 > **Why:** Each method trades off the supervision source (pairwise preferences, model judgments, or verifiable rewards), the availability of an inspectable scalar reward, and operational complexity.
+
+### Question 5
+
+A GRPO run on math problems produces zero gradient after 200 steps even though `G = 16` and the policy loss is normal. What two data-level causes should you check first?
+
+> [!success]- Show solution
+> **Answer:** Check reward variance within each group: if every sampled completion gets the same reward (all correct on easy prompts or all wrong on too-hard prompts), then `r_i - mean(r) = 0` and advantages vanish. Also check verifier correctness and whether answer extraction fails for all responses, which makes the reward constant zero. Mix prompt difficulty so groups contain both correct and incorrect samples, or filter zero-variance groups.
+>
+> **Why:** Group-relative advantages are computed from within-group comparisons; without reward spread inside a group there is no learning signal regardless of the optimizer.
+
+### Question 6
+
+How does rejection-sampling distillation differ from on-policy RLVR, and what failure can it hide?
+
+> [!success]- Show solution
+> **Answer:** Rejection-sampling distillation samples many candidate traces from a teacher or current model, keeps only verifier-accepted ones, and fine-tunes a student by supervised learning on them; RLVR instead optimizes the model directly on its own samples using policy gradients with reward advantage. Distillation is simpler and cheaper per update but only sees accepted trajectories and cannot correct the student's own characteristic errors on prompts where no teacher sample succeeded; it can also copy teacher verbosity or stylistic artifacts.
+>
+> **Why:** Supervised imitation on filtered outputs transfers behavior without exploration, while RLVR shapes the sampling distribution on the student's own outputs including failures.
+
+## References
+
+1. **Richard S. Sutton, Andrew G. Barto (2018).** *Reinforcement Learning: An Introduction* (2nd ed.). MIT Press — MDPs, dynamic programming, TD learning, and policy-gradient foundations [1].
+2. **Simon J. D. Prince (2023/2026).** *Understanding Deep Learning.* MIT Press. ISBN 978-0-262-04864-4 — Chapter 19 reinforcement learning foundations [2].
+3. **Long Ouyang, Jeff Wu, Xu Jiang et al. (2022).** *Training language models to follow instructions with human feedback.* arXiv:2203.02155. https://arxiv.org/abs/2203.02155 — InstructGPT RLHF recipe and KL-controlled PPO [3].
+4. **John Schulman, Filip Wolski, Prafulla Dhariwal et al. (2017).** *Proximal Policy Optimization Algorithms.* arXiv:1707.06347. https://arxiv.org/abs/1707.06347 — clipped surrogate objective [4].
+5. **Rafael Rafailov, Archit Sharma, Eric Mitchell et al. (2023).** *Direct Preference Optimization: Your Language Model is Secretly a Reward Model.* arXiv:2305.18290. https://arxiv.org/abs/2305.18290 — closed-form preference objective without a reward model [5].
+6. **Zhihong Shao, Peiyi Wang, Qihao Zhu et al. (2024).** *DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models.* arXiv:2402.03300. https://arxiv.org/abs/2402.03300 — Group Relative Policy Optimization [6].
+7. **Volodymyr Mnih, Koray Kavukcuoglu, David Silver et al. (2013).** *Playing Atari with Deep Reinforcement Learning.* arXiv:1312.5602. https://arxiv.org/abs/1312.5602 — deep Q-learning with experience replay [7].
+8. **DeepSeek-AI, Daya Guo, Dejian Yang et al. (2025).** *DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning.* arXiv:2501.12948. https://arxiv.org/abs/2501.12948 — RLVR with rule-based rewards, R1-Zero, cold-start SFT, and distillation [8].
+9. **Sebastian Raschka (2026).** *Build a Reasoning Model (From Scratch).* Manning Publications. ISBN 978-1-63343-467-7 — RLVR, GRPO objective details, rejection sampling, and distillation [9].
+10. **Hunter Lightman, Vineet Kosaraju, Yura Burda et al. (2023).** *Let's Verify Step by Step.* arXiv:2305.20050. https://arxiv.org/abs/2305.20050 — verifier-guided reasoning and process supervision context [10].
+11. **Charlie Snell, Jaehoon Lee, Kelvin Xu et al. (2024).** *Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters.* arXiv:2408.03314. https://arxiv.org/abs/2408.03314 — test-time compute scaling versus parameter scaling [11].
+12. **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4 — post-training, sampling, and test-time compute framing [12].

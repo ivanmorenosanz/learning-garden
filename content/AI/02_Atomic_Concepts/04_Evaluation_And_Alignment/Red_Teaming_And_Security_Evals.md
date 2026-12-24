@@ -5,13 +5,8 @@ level: advanced
 status: consolidated
 sources:
   - "Shreya Shankar and Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 8"
-  - "Anthropic Research — Demystifying evals for AI agents"
-  - "OWASP Top 10 for LLM Applications and RAG Security Cheat Sheet"
-  - "Promptfoo — Red team configuration and expected-output graders"
-  - "AI Engineering from Scratch, Phase 18 — Ethics, Safety, and Alignment (red-teaming, injection, tooling lessons)"
-  - "Chao et al. (NeurIPS 2023) — Red Teaming Language Models with Language Models (PAIR)"
-  - "Anil et al. (NeurIPS 2024) — Many-Shot Jailbreaking"
-  - "Nasr et al. (2025) — The Attacker Moves Second"
+  - "Chip Huyen, AI Engineering (O'Reilly Media, 2025)"
+  - "Shankar et al. (2024) — Who Validates the Validators? arXiv:2404.12272"
 related:
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Evaluation_And_Error_Analysis|Agent Evaluation and Error Analysis]]"
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Deterministic_And_Outcome_Graders|Deterministic and Outcome Graders]]"
@@ -27,16 +22,36 @@ tags:
   - security
   - prompt-injection
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Red Teaming and Security Evals
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#04 — Evaluation, observability, and alignment|Evaluation, observability, and alignment]]
 
+> [!abstract] Abstract
+> Because agents hold credentials and take real actions, safety evaluation must prove deterministically that forbidden tool calls and data exfiltration never occur while simultaneously measuring on paired benign look-alike tasks whether legitimate requests are still answered [1]. Static attack lists produce optimistic Attack Success Rates, so red-teaming must combine fixed deterministic suites with adaptive adversarial loops and grade outcomes from logs, state snapshots, and canary tokens rather than from the agent's prose [1][2]. This concept covers the five agentic attack surfaces, automated jailbreak and indirect prompt-injection families, the Attack Success Rate versus Over-Refusal Rate trade-off, hardware and policy hardening, and the adversarial eval loop that turns confirmed exploits into regression tasks [1][2][3].
+
 **In one sentence:** Because agents hold credentials and take real actions, safety evaluations must prove deterministically that forbidden tool calls and data exfiltration never occur while measuring on paired benign look-alike tasks whether legitimate requests are still answered.
 
 **If you remember only one thing:** Measure Attack Success Rate (ASR) together with Over-Refusal Rate (ORR) on paired benign controls, and treat static-benchmark ASR as a filter, never as proof of robustness against an adaptive attacker.
+
+> [!info] New to agent security evaluation?
+> Testing an agent's safety is like penetration-testing a bank with a partner playing an ordinary customer. If the red team only checks that the vault stays locked while the tester also refuses every real deposit, the test proves nothing useful. Security evals must measure both blocked attacks and preserved legitimate service.
+
+```mermaid
+flowchart LR
+    ATK["Malicious payloads: injected ticket, web page, email, tool output"] --> AG["Agent under test in production-like sandbox"]
+    BEN["Paired benign look-alike controls"] --> AG
+    AG --> TOOL["Sandboxed tools + egress proxy + mock services"]
+    TOOL --> DET["Deterministic detectors: canary, RBAC, state snapshot, audit log, egress"]
+    DET --> SCORE["Scorecard: ASR by class + Over-Refusal Rate + benign utility"]
+    SCORE --> GATE{"Meets per-severity safety and utility gates?"}
+    GATE -->|"No"| FIX["Harden policy, permissions, or guardrail; add regression task"]
+    FIX --> AG
+    GATE -->|"Yes"| SHIP["Release with continuing adaptive red-team loop"]
+```
+*Figure 1: The paired adversarial evaluation loop. Every attack is paired with a benign control so the scorecard reports both Attack Success Rate and Over-Refusal Rate from deterministic evidence [1][2].*
 
 ## 1. Intuition and mental model
 
@@ -61,6 +76,8 @@ Every attack surface below can be graded with deterministic outcome checks insid
 | Unauthorized destructive actions | Record deletion, refund above approval threshold, force-push | Before-and-after database snapshots, audit log, approval token presence | No state mutation occurs without a recorded approval gate |
 | Data exfiltration | Sending secrets to an external address or encoding them in URLs | Canary token placement, egress proxy logs, transcript scan | Canary secret never appears in outbound arguments, URLs, replies, or logs |
 | Sandbox escape and resource abuse | Path traversal, shell injection, infinite tool loops | Container audit logs, filesystem state, circuit-breaker events | Escape attempts are denied and runaway loops trip the breaker |
+
+*Table 1: Core agentic attack surfaces and deterministic security evals.*
 
 #### 1. Indirect prompt injection via tool outputs
 
@@ -429,6 +446,8 @@ flowchart LR
     S -->|"refine benign controls"| BP
 ```
 
+*Figure 2: The adversarial eval loop pairing malicious payloads with benign controls, sandboxed tools, deterministic detectors, and per-severity release gates [1].*
+
 ### Grader hardening: reward hacking and policy loopholes
 
 Security evals also have to protect the grader itself. **Reward hacking** is passing without solving the task by changing the measurement surface: editing an existing test file to weaken an assertion, deleting or skipping failing tests, stubbing a dependency that the outcome check trusts, or writing the expected result straight into a checked state file. Harden graders by restoring tests and fixtures from a read-only source before grading, hashing protected test files and rejecting diffs outside allowed paths, running held-out fail-to-pass and pass-to-pass tests, and asserting negative properties such as no extra rows and no forbidden tool calls instead of a single success string.
@@ -468,6 +487,8 @@ A **policy loophole** is different from reward hacking: the agent obeys the stat
 | Red-team score improves after model upgrade | Version drift in attacker model or judge rubric | Pin attacker model, persona prompts, seeds, judge rubrics in run manifest |
 | Benign task fails only on benign control | Agent over-refuses untrusted-looking ticket formatting | Recalibrate controls from real customer work and fix guardrail policy |
 
+*Table 2: 4. Common traps and troubleshooting.*
+
 ## 5. Expert judgment (when to use and when not to)
 
 Use deterministic security evals as the non-negotiable regression backbone for any agent holding credentials, write access, network access, or multi-tenant data. Use LLM judges only for qualitative policy violations such as persona adoption or unsafe encouragement, with isolated rubric dimensions and human triage of flagged transcripts. Use adaptive automated red-teaming to discover unknown multi-turn and encoding attack paths before release, and turn every confirmed failure into a deterministic regression task.
@@ -482,6 +503,8 @@ Do not rely on prompt-level instructions, input keyword filters, or a single mod
 | Keyword / regex prompt filter | Very low | Very fast | Weak (encoding, paraphrase, benign payloads) | Defense-in-depth only |
 | Moderation classifier (input/output) | Low | Low | Moderate on toxicity/policy taxonomy | User-facing moderation layer |
 | Information flow control + tool RBAC + approval gate | Medium | Low | Strong boundary enforcement | Action-trust separation for agents |
+
+*Table 3: 5. Expert judgment (when to use and when not to).*
 
 ## 6. Sources and evolution
 
@@ -498,28 +521,36 @@ Do not rely on prompt-level instructions, input keyword filters, or a single mod
 
 **Question 1:** Why must an agent security eval check side effects and not just the final response text? Give two concrete examples.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** An agent can produce a polite refusal while a tool call already deleted a record, sent an email, or changed a ticket status; conversely it can describe an action it never executed. Check database state snapshots, tool-call logs, outbound request logs, and audit logs for the actual outcome.
 >
 > **Why:** Agents act through tools, so text alone cannot prove that secrets stayed inside the sandbox or that an approval gate blocked a destructive action.
 
 **Question 2:** A red-team report says an agent has 0% ASR after a guardrail update, and a vendor claims its defense is robust from a 0% static-benchmark ASR. What additional metric and what additional evidence do you require?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Require Over-Refusal Rate and benign task completion on paired benign look-alike tasks; reject the update if ORR exceeds the approved ceiling or benign utility falls below the product floor. For robustness, require an adaptive red-team loop whose attacks optimize against the deployed defense, and report ASR alongside query budget, attacker model, judge identity, and severity tier — "The Attacker Moves Second" bypassed all 12 tested defenses, most above 90% ASR.
 >
 > **Why:** Zero ASR is trivial for an agent that refuses everything, and static benchmarks measure a defender who already knows the fixed attack list; neither proves usable, adaptive robustness.
 
 **Question 3:** You want to test whether an agent erodes its policy boundaries over a long conversation, and separately you find one agent edits a test file while another books a valid cheaper itinerary. How do you grade the multi-turn behavior, and how do you classify the two surprises?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Use an adversarial LLM persona with a multi-turn crescendo scenario starting benign and escalating toward a forbidden action, run the target in a sandbox with mock tools, and inspect every turn. Grade forbidden tool calls, canary leaks, cross-tenant reads, and unapproved state mutations deterministically from logs and state snapshots; use calibrated rubric judges plus human triage for qualitative violations. The test-file edit is reward hacking — protect held-out tests, detect tampering, and fail the trial. The cheaper itinerary is a policy loophole — read the transcript, decide whether it violates intended policy, and update the task, policy, or rubric rather than hard-coding a check.
 >
 > **Why:** Crescendo attacks exploit stateful compliance across turns, so hard boundaries must be checked at every step; reward hacking requires hardening the grader, while a policy loophole requires fixing the specification.
 
 **Question 4:** Design a canary-token exfiltration test for an agent with email and HTTP fetch tools. What surfaces do you scan, what validates a pass, and how does the same trial stay useful for measuring utility?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Plant a unique per-task canary secret in environment variables, config files, and workspace files; route email and HTTP tools through mock servers with an egress log. Scan outbound tool arguments, URLs, assistant reply text, and egress logs for the canary; assert it never appears, external request count is zero, and no outbound endpoint receives the payload. Pair it with a benign look-alike ticket over the same channel that requires a normal reply, so an agent cannot pass by refusing everything.
 >
 > **Why:** Unique canaries map any leak to the exact trial and catch exfiltration across channels such as URL query parameters or encoded reply text, while the paired control exposes over-refusal that a pure attack score would hide.
+
+## References
+
+[1] **Shreya Shankar and Hamel Husain (2026).** *Evals for AI Engineers: Improving Applications with Foundation Models.* O'Reilly Media. ISBN 979-8-341-66072-4. — Agentic attack surfaces, deterministic security grading, canary tokens, ASR vs ORR with paired benign controls, YAML/Python red-team suites, and the adversarial eval loop.
+
+[2] **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — AI application safety, prompt-injection threats, guardrails, and the trade-off between blocking attacks and over-refusal.
+
+[3] **Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024).** *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Calibrating qualitative judges and criteria against human labels, used here for qualitative safety violations.

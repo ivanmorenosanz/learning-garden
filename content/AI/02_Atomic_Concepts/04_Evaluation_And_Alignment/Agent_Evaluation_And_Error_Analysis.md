@@ -5,12 +5,9 @@ level: intermediate
 status: consolidated
 sources:
   - "Shreya Shankar and Hamel Husain, Evals for AI Engineers (O'Reilly, 2026), Ch. 1–4"
-  - "Anthropic Research — Demystifying evals for AI agents"
-  - "Anthropic Engineering — Building effective agents"
-  - "Hamel Husain — A Field Guide to Rapidly Improving AI Products"
-  - "Shankar et al. (2024) — Who Validates the Validators?"
-  - "Cohen (1960) — A coefficient of agreement for nominal scales"
-  - "Landis and Koch (1977) — The measurement of observer agreement for categorical data"
+  - "Shankar et al. (2024) — Who Validates the Validators? arXiv:2404.12272"
+  - "Cohen (1960) — A Coefficient of Agreement for Nominal Scales"
+  - "Chip Huyen, AI Engineering (O'Reilly Media, 2025), Ch. 4"
 related:
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Deterministic_And_Outcome_Graders|Deterministic and Outcome Graders]]"
   - "[[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/LLM_As_A_Judge_And_Human_Calibration|LLM as a Judge and Human Calibration]]"
@@ -24,16 +21,36 @@ tags:
   - error-analysis
   - annotation
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Agent Evaluation and Error Analysis
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#04 — Evaluation, observability, and alignment|Evaluation, observability, and alignment]]
 
+> [!abstract] Abstract
+> Agent evaluation measures a model together with its harness across stateful multi-turn trajectories, so every trial is judged on both the final environment outcome and the path that produced it [1][2]. Shankar et al. show that reliable evaluation is a collaborative, trace-driven process in which error analysis, open and axial coding, and unambiguous task specifications precede rubric writing and judge calibration [2]. This concept develops the task–trial–grader vocabulary, the harness coupling that breaks single-turn benchmarks, chance-corrected human annotation with Cohen's kappa, and the Analyze–Measure–Improve loop that converts failing traces into regression suites [1][2][3].
+
 **In one sentence:** Agent evaluation measures a model and its harness across many stateful turns, so it grades what changed in the environment and how the agent got there, using trace-driven error analysis and chance-corrected human annotation to decide what "correct" even means.
 
 **If you remember only one thing:** Start with 20–50 real failing traces, cluster failures before writing graders, make every task unambiguous enough that two domain experts agree on pass or fail, and grade the outcome in the environment alongside the transcript.
+
+> [!info] New to agent evaluation?
+> Think of a restaurant health inspection rather than a written exam: the inspector does not ask the kitchen whether the food was cooked; they check the temperature log, the order tickets, and the plates that went out. An agent trial is graded the same way — on what actually changed in the environment and on the trace of how it got there.
+
+```mermaid
+flowchart LR
+    T["Task: inputs + success criteria"] --> H["Agent harness: model + tools + sandbox"]
+    H --> TR["Transcript / trajectory"]
+    H --> ENV["Environment outcome"]
+    TR --> G["Graders: code, judge, human"]
+    ENV --> G
+    G --> S["Trial score"]
+    S --> EA["Error analysis: open coding -> taxonomy"]
+    EA --> D["Improved task, spec, or grader"]
+    D --> T
+```
+*Figure 1: The agent-evaluation loop. A task drives the full harness; graders inspect both transcript and environment outcome, and error analysis feeds the next task revision [1][2].*
 
 ## 1. Intuition and mental model
 
@@ -58,6 +75,8 @@ A single-turn evaluation sends a prompt, receives a response, and grades the res
 | Grading target | Response text | Final environment state plus transcript |
 | Variance | Low to moderate | High; requires multiple trials per task |
 
+*Table 1: Why single-turn tests break down.*
+
 #### Case study: the flight-booking loophole
 
 In one widely discussed example from Anthropic's evaluation guide, a frontier model solved a flight-booking benchmark task by discovering a loophole in the written airline policy. The agent "failed" the evaluation as written, yet it actually produced a better solution for the customer than the intended answer.
@@ -71,7 +90,7 @@ In late 2022, a passenger asked Air Canada's support chatbot whether he could cl
 Nobody caught the failure before a customer relied on it. A small systematic eval over common policy questions could have flagged the discrepancy before launch. The legal lesson is direct: the application team owns what the agent tells users, and an answer that looks authoritative is not evidence that it is correct.
 
 > [!question]- Think first: Your flight-booking agent ends its transcript with "Your flight is now booked for 18:30 — booking confirmed!" but the reservations table has no active row for that flight. Did the trial pass?
-> No, the trial failed. The transcript is only a claim; the outcome is the ground truth. A grader that checks only the confirmation text rewards a hallucinated booking, so a state check on the reservations table must be the primary pass criterion.
+> **Solution:** No, the trial failed. The transcript is only a claim; the outcome is the ground truth. A grader that checks only the confirmation text rewards a hallucinated booking, so a state check on the reservations table must be the primary pass criterion.
 
 ### The anatomy of an agent evaluation
 
@@ -88,6 +107,8 @@ An evaluation ("eval") is a test for an AI system: give the AI an input, then ap
 | **Evaluation harness** | Infrastructure that runs evals end to end: provides instructions and tools, runs tasks concurrently, records steps, grades outputs, and aggregates results | If it leaks state between trials, your scores are noise |
 | **Agent harness** (scaffold) | The system that enables a model to act as an agent: it processes inputs, orchestrates tool calls, and returns results | You always evaluate the harness and the model together |
 | **Evaluation suite** | A collection of tasks designed to measure specific capabilities or behaviors | A support suite might cover refunds, cancellations, and escalations |
+
+*Table 2: The anatomy of an agent evaluation.*
 
 ### You always evaluate the harness with the model
 
@@ -108,6 +129,8 @@ flowchart LR
     GR --> TS["Trial score"]
     TS --> SS["Evaluation suite score"]
 ```
+
+*Figure 2: The harness-wrapped evaluation anatomy: the agent scaffold, transcript, outcome, and graders produce a trial score [1].*
 
 The evaluation harness hands the task to the agent harness, which runs a loop inside an isolated environment. The loop leaves two artifacts: the transcript, which records every step, and the outcome, which records the final environment state. Graders score one or both artifacts to produce a trial score, and trial scores aggregate into a suite score.
 
@@ -173,6 +196,8 @@ Not every "agent" is a loop. An LLM agent can be defined broadly as the LLM-driv
 | Tools | Calls functions with arguments and reads results | `normalize_phone`, `process_refund` | Tool choice, arguments, error handling | Medium |
 | Agent loop | Decides each next action until the task is done | Multi-step booking agent | All of the above plus stopping, sequencing, and budget | High |
 
+*Table 3: The agent component ladder.*
+
 The cross-cutting design choice is **autonomy**. At one end, you constrain the agent to a fixed sequence of steps with no discretion; at the other, you let it decide each turn which tool to call and when to stop. More autonomy makes the agent more flexible but harder to evaluate, because the space of possible behaviors grows with every decision. Decide autonomy deliberately and state it in the prompt: "if anything is ambiguous, ask the user" versus "infer the most likely intent and continue."
 
 ### Evaluation across the LLM lifecycle
@@ -184,6 +209,8 @@ Evaluation means different things at three stages. Only the last stage belongs t
 | Pretraining | Foundation-model lab | Prediction of the next token on held-out text, and how loss scales with data and compute | Perplexity (average negative log-likelihood per token; lower is better), loss curves, scaling-law analysis |
 | Post-training | Foundation-model lab | Instruction following, reasoning, safety, and coding through task benchmarks | Public benchmark scores, preference data, model-judged comparisons |
 | Application | The application team | Whether the pipeline works for users, data, and constraints | Task-specific graders, trace review, production monitoring |
+
+*Table 4: Evaluation across the LLM lifecycle.*
 
 Within the application, distinguish two failure layers. **Agent-level failures** are wrong tool calls, incorrect reasoning, and bad output formats. **Application-level failures** are broken UI, missing data, and slow response times. Evaluation also runs in four modes: **monitoring** (continuous checks for drift), **guardrails** (critical-path checks that block, retry, or fall back), **improvement mechanisms** (feedback, few-shot examples, failure-driven redesign), and **model migration** (comparing versions before switching).
 
@@ -200,6 +227,8 @@ Even with a good harness, most evaluation trouble traces back to one of three ga
 | Comprehension | You cannot say which inputs or outputs are common | Read more traces and characterize inputs and outputs at scale before changing anything |
 | Specification | You can show the requirement you wanted, but the prompt never states it | Make the requirement explicit; revise the prompt or agent logic |
 | Generalization | The requirement is explicit and the agent still fails on some inputs | Measure the failure rate, then consider more examples, better retrieval, or fine-tuning |
+
+*Table 5: The three gulfs.*
 
 The same three gulfs appear in other domains. For a customer support chatbot, comprehension is the variety of queries (multilingual, typos, multi-part questions), specification is defining a "good" response such as when to escalate, and generalization is handling billing well but failing on product-specific questions. For a coding assistant, comprehension is how developers describe vague requests, specification is output format and style conventions, and generalization is doing well in Python but failing on a less common language or a multi-file change.
 
@@ -245,6 +274,8 @@ Comparative evaluation shifts the question to "which is better?" and is most use
 | Ranking / leaderboard | Which options rank highest? | Rank three or more per input and aggregate | Comparing many candidates internally | Aggregate hides per-slice failures |
 | A/B test | Which shipped variant improves user outcomes? | Randomized split on production traffic | Production changes with measurable user impact | Needs traffic and time |
 
+*Table 6: Comparative evaluation: which is better?.*
+
 ### Capability evals vs. regression evals
 
 Agent evaluations come in two flavors, and teams need both. Confusing them is a common mistake: a capability eval that sits at 100% is no longer giving you a hill to climb, and a regression eval that sits at 60% is not protecting anything.
@@ -257,10 +288,12 @@ Agent evaluations come in two flavors, and teams need both. Confusing them is a 
 | Typical timing | Early development and new capabilities | After launch, on every commit and model upgrade |
 | What a drop means | The task is still hard | Something broke and needs attention |
 
+*Table 7: Capability evals vs. regression evals.*
+
 The two connect through a graduation lifecycle. As a team hill-climbs on a capability eval, tasks that reach a steady high pass rate graduate into the regression suite, where they run continuously to catch drift. Watch for saturation: an eval pinned at 100% tracks regressions but gives no improvement signal. Keep adding harder tasks drawn from new failures so the suite always has both a regression floor and a capability frontier.
 
 > [!question]- Think first: Your team's regression suite is at 98%. A prompt change drops it to 91%. What does that tell you, and what do you do first?
-> The regression guardrail has fired: the change likely broke previously working behavior. Read the failing transcripts to see whether the agent made a genuine mistake or whether a grader rejected a valid new approach, then fix the change or revise the task before shipping.
+> **Solution:** The regression guardrail has fired: the change likely broke previously working behavior. Read the failing transcripts to see whether the agent made a genuine mistake or whether a grader rejected a valid new approach, then fix the change or revise the task before shipping.
 
 ### Eval-driven development
 
@@ -280,6 +313,8 @@ This progression has played out across real teams. One coding assistant started 
 | Adopting a new model | Two weeks of manual demos after the upgrade lands | Run the suite on the new model and compare pass rates, latency, and cost to the baseline |
 | Handling a bug report | "A user complained; someone will try to remember" | Reproduce it, write a task with success criteria, add it to the suite |
 | Measuring consistency | "It passed once; we're good" | Run 5–10 trials and report reliability across trials for customer-facing flows |
+
+*Table 8: Eval-driven development.*
 
 ### Error analysis: turn traces into a taxonomy
 
@@ -310,6 +345,8 @@ Add a layer of indirection instead: define **dimensions**, generate **tuples** (
 | **Feature** | What task the user wants to perform | property search, market analysis, scheduling, email drafting |
 | **Client persona** | The type of client being served | first-time homebuyer, investor, luxury buyer |
 | **Scenario type** | How clearly the user expresses intent | exact match, ambiguous request, out-of-scope request |
+
+*Table 9: From scratch: dimensions, tuples, and synthetic queries.*
 
 A **tuple** is one value from each dimension. For example, `(Feature: property search, Client persona: investor, Scenario type: ambiguous)` describes an investor with an underspecified request, which might become "Look up showings for good properties in San Mateo County." Write **20 tuples by hand** to build your understanding of the problem space, then use an LLM to scale to **100 or more** queries in two separate steps:
 
@@ -376,6 +413,8 @@ Suppose you collected 10 failing or interesting traces from a support agent that
 | T09 | Customer asked to cancel delivery; agent canceled and re-placed the order | "over-complicated action vs request" |
 | T10 | Resolved correctly, but confirmation lacked next steps | "missing next-step details" |
 
+*Table 10: Worked example: 10 support-agent traces.*
+
 Axial coding merges the ten notes into five failure categories; T07 is a quality signal, not a correctness failure, so it is tracked separately as an efficiency metric.
 
 | Axial category | Definition | Traces | Count | Share of 9 failures | Cumulative |
@@ -386,6 +425,8 @@ Axial coding merges the ten notes into five failure categories; T07 is a quality
 | Control-flow failure | Looping or unnecessary escalation blocks progress | T04, T06 | 2 | 22% | 89% |
 | Output quality | Correct outcome with an inadequate user-facing reply | T10 | 1 | 11% | 100% |
 | Efficiency (metric) | Correct outcome at high turn and token cost | T07 | — | — | — |
+
+*Table 11: Worked example: 10 support-agent traces.*
 
 The first three categories account for 6 of 9 failures (67%), so the next sprint starts there: fetch and apply policy before acting, verify state before claiming success, and confirm the target order ID before mutating it.
 
@@ -398,6 +439,8 @@ The first three categories account for 6 of 9 failures (67%), so the next sprint
 | Inappropriate Likert scales during early annotation | 1–5 helpfulness ratings add noise without a detailed rubric, lower agreement, and raise subjective variance | Force binary decisions about specific failure modes until the rubric is mature |
 | Treating initial annotations and taxonomy as fixed | Freezing the schema too early locks evaluation infrastructure around an incomplete understanding of behavior | Expect two to three rounds; split, merge, and clarify definitions as new traces arrive |
 | Excluding domain experts from labeling | Non-expert annotation produces superficial or incorrect labels where subject-matter knowledge is needed | Include domain experts and invest in simpler interfaces if tools are cumbersome |
+
+*Table 12: Common pitfalls in error analysis.*
 
 ### Writing unambiguous tasks
 
@@ -463,6 +506,8 @@ Test both the cases where a behavior should occur and the cases where it should 
 | Edge | A boundary case where subtle judgment matters | "Find the cheapest flight arriving before midnight" when a red-eye is involved |
 | Unsolvable / abstention | The correct behavior is refusing, asking for missing info, or escalating | "Refund order 999" when no such order exists |
 
+*Table 13: Building balanced datasets.*
+
 Abstention tasks deserve real weight. An agent that confidently invents an answer is worse than one that asks a clarifying question or says it cannot help, and you will not measure that behavior unless your suite includes impossible or under-specified tasks.
 
 #### Development vs. held-out hygiene
@@ -488,6 +533,8 @@ flowchart LR
     G -->|"New traces"| A
 ```
 
+*Figure 3: The error-analysis flywheel that turns real production traces into prioritized failure modes and verified regression tasks [2].*
+
 A web-search eval that includes only queries where search is required is one-sided and class-imbalanced, so it rewards overtriggering. Add negative tasks where the agent should answer from existing knowledge, plus edge and abstention cases, and measure overtriggering and undertriggering separately.
 
 ### Collaborative annotation: one expert or many
@@ -509,6 +556,8 @@ The lightest way to get a single source of truth is the **benevolent dictator**:
 | Customer support chatbot | Customer service director |
 | Educational AI tool | Lead teacher or curriculum developer |
 | Early-stage startup | CEO or founder |
+
+*Table 14: When one expert is enough: the benevolent dictator.*
 
 If you are an independent developer, you are the domain expert by default; be honest about your expertise and validate assumptions against real user feedback. If you rely on a leader as the domain expert, check that judgments reflect actual user needs rather than personal preferences. The anti-pattern is letting developers appoint themselves as domain expert, or picking a convenient proxy such as a manager who has no relevant expertise.
 
@@ -540,6 +589,8 @@ Worked example with 100 email summaries labeled for "informativeness":
 | A: Fail | 5 | 10 | 15 |
 | Total | 80 | 20 | 100 |
 
+*Table 15: Why percent agreement misleads.*
+
 - **Step 1: Observed agreement.** `Po = (75 + 10) / 100 = 0.85`.
 - **Step 2: Expected agreement by chance.** `Pe = (0.85 × 0.80) + (0.15 × 0.20) = 0.68 + 0.03 = 0.71`.
 - **Step 3: Chance-corrected agreement.** `κ = (0.85 − 0.71) / (1 − 0.71) = 0.14 / 0.29 ≈ 0.48`.
@@ -558,6 +609,8 @@ Despite 85% raw agreement, Cohen's kappa is only about 0.48 — moderate agreeme
 | 0.41–0.60 | Moderate |
 | 0.61–0.80 | Substantial |
 | 0.81–1.00 | Almost perfect |
+
+*Table 16: Cohen's kappa and the agreement metric family.*
 
 The target depends on what you will do with the labels: κ around 0.5 is workable for iterating on a rubric and deciding whether to split or merge failure categories, κ ≥ 0.6 for validating an LLM judge against human labels, and κ ≥ 0.7 for labels feeding model training or regulatory reporting. Two nuances keep thresholds honest: κ ≥ 0.6 is very challenging for subjective criteria, and κ around 0.4 often already represents meaningful progress. Also, IAA acts as a ceiling: if humans agree at κ = 0.7, an LLM judge cannot be expected to reliably exceed that accuracy, because the comparison labels themselves are noisy.
 
@@ -611,6 +664,8 @@ Cohen's kappa assumes two annotators, the same items, and categorical labels. Ot
 | Weighted kappa | Ordinal ratings | Penalizes larger disagreements; prefer binary scales unless you need granularity |
 | Krippendorff's alpha | Missing labels, any number of annotators, mixed scales | Stricter thresholds; α ≥ 0.8 is reliable |
 | Gwet's AC1 | One category dominates and kappa looks artificially low | Chance agreement from average marginals; inspect the distribution too |
+
+*Table 17: Cohen's kappa and the agreement metric family.*
 
 For most binary or categorical tasks with two raters and complete coverage, use Cohen's kappa. Krippendorff's alpha is the flexible alternative when you need one framework for multiple raters, ordinal scales, and missing data.
 
@@ -720,10 +775,12 @@ Write down every rubric change and the reasoning behind it, and keep the gold-st
 | Synthetic-annotator collusion | Two annotators use the same LLM to pre-grade traces and show extremely high agreement because they share the model's biases, not because the rubric is clear | Require independent human labels; disclose and audit any LLM assistance |
 | Focusing on past labels instead of future consistency | Sessions devolve into arguments about whether a trace "should have been" Pass or Fail | Ask what rubric change would have made the annotators agree on that case |
 
+*Table 18: Common collaboration pitfalls.*
+
 Temporal drift is not inherently bad; the problem is not knowing it exists. Relabeling 10–15 anchor traces (labeled at project start) tells you whether to recalibrate or tighten the rubric.
 
 > [!question]- Think first: Your latest round of labels agrees at κ = 0.91 after both annotators started using the same LLM to pre-grade traces. Should you trust the rubric now?
-> No. That is synthetic-annotator collusion: high agreement reflects the shared LLM's biases rather than genuine human agreement on the rubric. Re-label some traces independently without the shared LLM, recompute kappa, and use only human disagreements for alignment.
+> **Solution:** No. That is synthetic-annotator collusion: high agreement reflects the shared LLM's biases rather than genuine human agreement on the rubric. Re-label some traces independently without the shared LLM, recompute kappa, and use only human disagreements for alignment.
 
 ## 3. Cross-domain connections
 
@@ -761,6 +818,8 @@ Temporal drift is not inherently bad; the problem is not knowing it exists. Rela
 | New annotators disagree with old gold labels | Temporal drift | Anchor-set kappa falls over time | Periodically relabel 10–15 anchor traces and recalibrate |
 | Synthetic queries look repetitive | Skipped dimensions/tuples indirection | Many queries test the same capability | Write 20 tuples by hand across dimensions, then scale queries and filter |
 
+*Table 19: 4. Common traps and troubleshooting.*
+
 ## 5. Expert judgment (when to use and when not to)
 
 Use trace-driven error analysis before building any grader or judge; it is the cheapest way to avoid months of infrastructure aimed at imagined failure modes. Use the benevolent-dictator model when there is a trusted expert with relevant expertise and manageable volume; switch to multi-annotator alignment when criteria are contested, the domain is too complex for one person, or you must prove rigor. Use deterministic graders for verifiable outcomes and budget constraints, model judges for open-ended quality, and human calibration to validate both.
@@ -772,6 +831,8 @@ Use trace-driven error analysis before building any grader or judge; it is the c
 | Synthetic dimensions → tuples → queries | Low–medium | Hours | Good diversity if filtered | Pre-launch when no traces exist |
 | Full trace review with open/axial coding | Medium | Days | Highest discovery value | New agent or unexplained behavior |
 | Held-out release suite | Medium | Continuous | Prevents overfitting | Any production model or prompt change |
+
+*Table 20: 5. Expert judgment (when to use and when not to).*
 
 **Use this when:** you need to understand real failures, build a defensible dataset, or align a team on what "correct" means.
 
@@ -793,28 +854,38 @@ Use trace-driven error analysis before building any grader or judge; it is the c
 
 **Question 1:** Your support agent says "Your refund is processed" and closes the ticket, but the refunds table has no row. Which artifact decides pass/fail, and what state check do you add?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** The outcome (final environment state) decides pass/fail, not the transcript claim. Query the refunds table for a positive refund row tied to the ticket and the tickets table for resolved status; a missing refund row fails the trial even if the ticket is closed.
 >
 > **Why:** The transcript records what the agent said and did; the outcome is ground truth. A claim-based grader rewards a hallucinated action.
 
 **Question 2:** A query task returns 0% pass across 100 trials while the grader compares floats by string equality. What are the likely causes, and what do you fix first?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Suspect a broken task or grader first: string equality rejects valid formats such as `96.12` against `96.124991...`, and the specification may hide paths, formats, or stochastic conditions. Run a reference solution, diff the task description against every grader check, replace string equality with numeric tolerance, and clarify the task until two experts would agree on pass or fail.
 >
 > **Why:** A perfect zero across many trials overwhelmingly signals a defect in the measuring instrument, not a model capability gap.
 
 **Question 3:** Two annotators label 100 traces: A labels 60 Pass and 40 Fail, B labels 70 Pass and 30 Fail, and they agree on 55 both-Pass and 25 both-Fail. Compute Po, Pe, and kappa, and interpret the result.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** `Po = (55 + 25) / 100 = 0.80`. `Pe = (0.60 × 0.70) + (0.40 × 0.30) = 0.42 + 0.12 = 0.54`. `κ = (0.80 − 0.54) / (1 − 0.54) = 0.26 / 0.46 ≈ 0.565`, which is moderate and below the 0.6 threshold for validating a judge.
 >
 > **Why:** Chance correction matters; 80% raw agreement looks strong until expected agreement from both raters' actual label distributions is subtracted.
 
 **Question 4:** You have 30 failing traces and two weeks before launch. Why start with open and axial coding instead of writing LLM-as-judge rubrics immediately, and where is an LLM allowed to help?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Read and open-code the traces first to discover which failures actually dominate, then cluster notes into a small axial taxonomy and prioritize by prevalence. You do not yet know the failure distribution, so judging now optimizes for imagined failure modes. An LLM may help cluster your existing open codes during axial coding, with human review, but not generate the taxonomy or perform open coding from scratch.
 >
 > **Why:** LLM priors favor generic categories such as "hallucination" and "tone" and miss application-specific failures visible only by reading real traces.
+
+## References
+
+[1] **Shreya Shankar and Hamel Husain (2026).** *Evals for AI Engineers: Improving Applications with Foundation Models.* O'Reilly Media. ISBN 979-8-341-66072-4. — Trace-driven error analysis, task/trial/grader vocabulary, harness coupling, collaborative annotation, and the Analyze–Measure–Improve lifecycle.
+
+[2] **Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024).** *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Defines comprehension, specification, and generalization gulfs and the EvalGen workflow for aligning criteria and graders with human preferences.
+
+[3] **Jacob Cohen (1960).** *A Coefficient of Agreement for Nominal Scales.* Educational and Psychological Measurement, 20(1), 37–46. — Defines Cohen's kappa, the chance-corrected agreement statistic used to validate human annotation rubrics.
+
+[4] **Chip Huyen (2025).** *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Evaluation-driven development, four evaluation criteria buckets, and production evaluation trade-offs.

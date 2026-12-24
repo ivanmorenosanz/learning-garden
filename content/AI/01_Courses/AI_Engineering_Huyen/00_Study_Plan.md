@@ -18,7 +18,7 @@ tags:
   - study-plan
   - course
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # 00 — AI engineering study plan (12 daily skills)
@@ -155,22 +155,22 @@ You are a Principal Architect reviewing my plan to ship a multi-agent system on 
 
 | [ ] | Daily skill | Cold drill | Solo pass | D+1 | D+3 | D+7 | D+16 | Confidence 1–5 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ☐ | Day 1 — AI use-case scoping and three-layer stack | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 2 — Foundation-model sampling and structured outputs | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 3 — Evaluation metrics and unbiased AI judges | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 4 — Build-vs-buy selection and evaluation pipeline | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 5 — Prompt engineering, versioning, and attack defense | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 6 — RAG architecture, agents, and memory | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 7 — Finetuning GPU memory math and PEFT | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 8 — Dataset curation, synthesis, and distillation | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 9 — Inference metrics, bottlenecks, and optimizations | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 10 — 5-step progressive stack and user feedback loop | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 11 — Hands-on labs 1–6 and decision matrix | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
-| ☐ | Day 12 — Practice exam 24/30 and glossary recall | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
+| [ ] | Day 1 — AI use-case scoping and three-layer stack | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 2 — Foundation-model sampling and structured outputs | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 3 — Evaluation metrics and unbiased AI judges | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 4 — Build-vs-buy selection and evaluation pipeline | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 5 — Prompt engineering, versioning, and attack defense | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 6 — RAG architecture, agents, and memory | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 7 — Finetuning GPU memory math and PEFT | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 8 — Dataset curation, synthesis, and distillation | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 9 — Inference metrics, bottlenecks, and optimizations | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 10 — 5-step progressive stack and user feedback loop | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 11 — Hands-on labs 1–6 and decision matrix | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
+| [ ] | Day 12 — Practice exam 24/30 and glossary recall | [ ] | [ ] | [ ] | [ ] | [ ] | [ ] | |
 
 Confidence is a self-report; the Solo pass column is the one that counts.
 
-Keep tracker entries to skills, dates, and results — never employer, client, or internal project details.
+**Public-safety reminder:** keep tracker entries and learner notes public-safe — record only skills, dates, and results; never employer, client, internal project, hostname, ticket, or local filesystem path details.
 
 ## Next step
 

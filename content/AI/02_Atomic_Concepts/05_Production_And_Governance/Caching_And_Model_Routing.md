@@ -7,6 +7,9 @@ sources:
   - "AI Platform Engineering — Caching and Routing (Cost and Latency Control)"
   - "AI Platform Engineering — Identity, Roles, and OAuth for AI Applications (scope boundaries)"
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 10"
+  - "Ong et al., RouteLLM: Learning to Route LLMs with Preference Data (arXiv:2406.18665, 2024)"
+  - "Zheng et al., SGLang: Efficient Execution of Structured Language Model Programs (arXiv:2312.07104, 2023)"
+  - "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention (arXiv:2309.06180, 2023)"
   - "AI Engineering from Scratch, phases/17-infrastructure-and-production (gateways, routing, prompt/semantic caching, batch APIs, FinOps)"
   - "LiteLLM Router and fallback documentation; Azure API Management AI gateway capabilities; OpenAI and Anthropic prompt caching guides; Redis LangCache"
 related:
@@ -24,18 +27,24 @@ tags:
   - gateway
   - finops
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Caching and Model Routing
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#05 — Production infrastructure and governance|Production Infrastructure and Governance]]
 
+> [!abstract] Abstract
+> Caching and routing turn a working prototype into an affordable service by reducing how often a model is called—across four cache layers scoped to the caller's authorization—and by sending each query to the cheapest model that can answer it, with fallbacks, budgets, and a central gateway in front. Prefix/KV caching reuses byte-identical static context at the serving layer [2][3], exact-match and semantic response caches eliminate repeated generations, and retrieval/tool caches amortize read-only calls, while **RouteLLM**-style learned routers and cheap-first cascades cut spend by 20–60% at iso-quality [1][4]. Every cache key must include tenant and ACL scope plus the model, prompt, and index versions that can change the answer, and every route must be guarded by quality telemetry to catch silent cheap-model drift. This note derives the cost decomposition, cache-key contract, routing policies, and AI-gateway controls.
+
 **In one sentence:** Caching and routing turn a working prototype into an affordable service by reducing how often you call a model—across four cache layers scoped to the caller's authorization—and by sending each query to the cheapest model that can answer it, with fallbacks, budgets, and a central gateway in front.
 
 **If you remember only one thing:** Every cache key must be scoped by authorization (`tenant_id`, `acl_groups`) and by everything that can change the answer (`model_version`, `prompt_version`, `normalized_query`), and routing policy belongs in a gateway—not scattered through application code.
 
-## 1. Intuition and mental model
+> [!info] New to caching and routing?
+> Think of the four caches like a pharmacy counter. A **prompt cache** is the pharmacist pre-reading the same standing order; an **exact cache** is a shelf labeled with the exact prescription; a **semantic cache** is a clerk willing to hand over a similar prescription because the wording matches closely; a **tool/retrieval cache** is reusing yesterday's supplier catalog. Only the first is safe unconditionally; the others need boundaries, because a similar-looking label can still be the wrong medicine. Routing is triage: a nurse (cheap classifier) decides whether the patient needs a general practitioner (small model) or a specialist (frontier model), and escalates when the first opinion fails.
+
+## 1. Intuition and formal definitions
 
 In a typical internal RAG assistant, **70–90% of tokens sent to the model are input tokens resent on every turn**: the same system prompt, the same tool schemas, the same retrieved chunks, and often repeated questions. Two levers attack that waste:
 
@@ -50,9 +59,14 @@ Cost per query ≈ (system prompt + tool schemas + retrieved chunks) × P_in
                + (tool/API calls) + (vector search) + (observability)
 ```
 
-Think of the four caches like a pharmacy counter. A **prompt cache** is the pharmacist pre-reading the same standing order; an **exact cache** is a shelf labeled with the exact prescription; a **semantic cache** is a clerk willing to hand over a similar prescription because the wording matches closely; a **tool/retrieval cache** is reusing yesterday's supplier catalog. Only the first is safe unconditionally; the others need boundaries, because a similar-looking label can still be the wrong medicine. Routing is triage: a nurse (cheap classifier) decides whether the patient needs a general practitioner (small model) or a specialist (frontier model), and escalates when the first opinion fails.
+**Symbol legend:** system prompt, tool schemas, retrieved chunks, answer tokens = token counts in each component; $P_{\text{in}}$ = per-input-token price; $P_{\text{out}}$ = per-output-token price; tool/API, vector-search, and observability = non-token infrastructure cost per query.
 
-## 2. Internal mechanics (deep dive)
+> [!note] Formal definition — cache hit and semantic-cache decision rule
+> A cache returns a stored artifact without calling the model when its **key** matches. For exact caching the predicate is key equality. For semantic caching with embedding $e(q)$ and stored embeddings $\{e_i\}$ scoped to the same authorization boundary, a hit occurs when $\max_i \cos(e(q), e_i) \ge \tau$ for a calibrated threshold $\tau \in (0,1)$.
+>
+> **Symbol legend:** $q$ = incoming normalized query; $e(\cdot)$ = embedding vector function; $\cos$ = cosine similarity; $\tau$ = calibrated threshold (start 0.95–0.96 for low-risk domains); the search MUST be filtered to the caller's scope hash.
+
+## 2. Deep-dive mechanics
 
 ### 2.1 The four cache layers
 
@@ -69,6 +83,10 @@ flowchart LR
     OUT --> STORE[("Store in L2/L3 with TTL + scope")]
 ```
 
+*Figure 1: Four-layer cache hierarchy—an authorized request checks exact and semantic response caches, then relies on provider-side prompt/KV prefix caching and a retrieval/tool cache for read-only external calls.*
+
+*Table 1: Four cache layers—what is cached, TTL, savings, and principal risk.*
+
 | Layer | What is cached | Typical TTL | Savings | Main risk |
 | --- | --- | --- | --- | --- |
 | **1. Prompt cache (KV prefix)** | Identical static prefix: system prompt, tool schemas, static docs | Provider-managed (5–60 min, refreshed on use) | 50–90% of cached input price | Zero correctness risk when prefix is truly static |
@@ -76,7 +94,7 @@ flowchart LR
 | **3. Semantic response cache** | Answer for a semantically similar question above an embedding-similarity threshold | Hours–days, low-risk topics only | 100% of model cost on hit | Wrong answer if threshold is low or scope mismatches |
 | **4. Retrieval/tool cache** | Embeddings, hybrid search results, read-only MCP responses | Seconds–minutes | Latency and tool/API quota | Stale live data |
 
-**Prompt cache (do this first).** Keep the static prefix byte-identical: immutable system instructions and tool schemas first, retrieval context next, user question last. Verify `usage.prompt_tokens_details.cached_tokens > 0` and target **≥ 60–80%** of the prefix. Anthropic uses explicit `cache_control` breakpoints with a 5-minute or 1-hour TTL write premium; OpenAI and Azure cache automatically above roughly **1,024 tokens**. Historical pricing snapshots (verify current tariffs): Anthropic cache write ≈ 1.25× input and read ≈ 0.1×; OpenAI cached input was roughly a 50% discount.
+**Prompt cache (do this first).** Keep the static prefix byte-identical: immutable system instructions and tool schemas first, retrieval context next, user question last. Verify `usage.prompt_tokens_details.cached_tokens > 0` and target **≥ 60–80%** of the prefix. Anthropic uses explicit `cache_control` breakpoints with a 5-minute or 1-hour TTL write premium; OpenAI and Azure cache automatically above roughly **1,024 tokens**. Historical pricing snapshots (verify current tariffs): Anthropic cache write ≈ 1.25× input and read ≈ 0.1×; OpenAI cached input was roughly a 50% discount. Serving-layer prefix reuse—vLLM's chained block hashes and SGLang's radix tree—is the engine-side counterpart of provider prompt caching [2][3].
 
 Two failure modes compound against prompt caching: **parallelization** (N parallel calls all miss the first cache write and each pays a write premium) and **dynamic content inside the prefix** (one team moved dynamic text out of the prefix and saw hit rate jump from **7% to 74%**). Deeper prefix ordering and KV economics live in [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering|Prompt Caching and Context Engineering]].
 
@@ -133,6 +151,8 @@ Rules and failure modes:
 
 ### 2.4 Retrieval and tool cache
 
+*Table 2: Retrieval and tool cache TTLs and safety rules.*
+
 | Item | TTL | Notes |
 | --- | --- | --- |
 | Query embedding | 24 h | Same text maps to the same vector; cheap win |
@@ -170,9 +190,13 @@ flowchart LR
     M2 -.->|"429 / 5xx"| FB
 ```
 
-**Cascade economics:** if 60% of traffic is simple and the cheap model costs roughly 1/20th of the frontier model, total spend drops by **~55–60%** while the hard 40% still gets frontier quality. Case studies report **20–60% cost reduction at iso-quality** from classify/embed/length-check/cheap-first routing. The real risk is **silent cheap-model drift**: gate routes with online quality metrics (user feedback, sampled LLM-judge, escalation rate, refusal rate). FrugalGPT-style threshold calibration and RouteLLM statistics live in [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Optimization_Cascades_And_Routing|Agent Optimization, Cascades, and Routing]].
+*Figure 2: Cascade routing and fallback—simple traffic hits a cheap model and escalates to a frontier model only when a verifier fails or confidence is low, while provider errors trigger fallback.*
+
+**Cascade economics:** if 60% of traffic is simple and the cheap model costs roughly 1/20th of the frontier model, total spend drops by **~55–60%** while the hard 40% still gets frontier quality. Case studies report **20–60% cost reduction at iso-quality** from classify/embed/length-check/cheap-first routing. **RouteLLM** trains routers from preference data to send strong or weak model pairs to the appropriate tier, reporting large cost reductions while preserving response quality [1]. The real risk is **silent cheap-model drift**: gate routes with online quality metrics (user feedback, sampled LLM-judge, escalation rate, refusal rate). FrugalGPT-style threshold calibration and further routing statistics live in [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Optimization_Cascades_And_Routing|Agent Optimization, Cascades, and Routing]].
 
 ### 2.6 Fallback, failover, budgets, and FinOps controls
+
+*Table 3: Reliability and cost-governance controls for model traffic.*
 
 | Control | Why | Example |
 | --- | --- | --- |
@@ -191,7 +215,7 @@ Fallback arithmetic: a 3% primary error rate becomes **~99.91%** success with a 
 
 ### 2.7 AI gateways: LiteLLM, Azure APIM, and centralized policy
 
-A **model gateway** is a unified API layer between applications and all models (commercial or self-hosted). It centralizes authentication and secret isolation, fine-grained access control, rate limiting and cost tracking, automatic fallbacks, and logging/analytics. **Routing policy belongs in the gateway configuration, not in application code**, so models can change safely.
+A **model gateway** is a unified API layer between applications and all models (commercial or self-hosted). It centralizes authentication and secret isolation, fine-grained access control, rate limiting and cost tracking, automatic fallbacks, and logging/analytics. **Routing policy belongs in the gateway configuration, not in application code**, so models can change safely [4].
 
 **LiteLLM Proxy** (OpenAI-compatible router in front of many providers), with modern placeholders:
 
@@ -218,9 +242,11 @@ router_settings:
   cooldown_time: 30
 ```
 
-**Azure API Management AI gateway** provides the same ideas natively: backend pools with priority/weight, token-limit policies, retry, and semantic caching (`azure-openai-semantic-cache-lookup` / `-store`). Pick one gateway and keep routing policy out of application code. The 2026 gateway landscape maps tools by scale: LiteLLM (MIT, 100+ providers, breaks around ~2,000 RPS in one benchmark), Portkey (guardrails/control plane, 20–40 ms overhead), Kong AI Gateway (high-scale, ~5 ms overhead class), and narrower options such as Bifrost, Cloudflare, and Vercel. Gateway choice interacts with multi-region cache locality: round-robin load balancing destroys prefix caches (a prefix miss can raise TTFT roughly 10x, about 800 ms vs 80 ms on a 2K prompt), so use cache-aware routing where prefix reuse dominates.
+**Azure API Management AI gateway** provides the same ideas natively: backend pools with priority/weight, token-limit policies, retry, and semantic caching (`azure-openai-semantic-cache-lookup` / `-store`). Pick one gateway and keep routing policy out of application code. The 2026 gateway landscape maps tools by scale: LiteLLM (MIT, 100+ providers, breaks around ~2,000 RPS in one benchmark), Portkey (guardrails/control plane, 20–40 ms overhead), Kong AI Gateway (high-scale, ~5 ms overhead class), and narrower options such as Bifrost, Cloudflare, and Vercel. Gateway choice interacts with multi-region cache locality: round-robin load balancing destroys prefix caches (a prefix miss can raise TTFT roughly 10x, about 800 ms vs 80 ms on a 2K prompt), so use cache-aware routing where prefix reuse dominates [2][4].
 
 ### 2.8 Measuring whether caching and routing work
+
+*Table 4: Caching and routing metrics, definitions, and targets.*
 
 | Metric | Definition | Target |
 | --- | --- | --- |
@@ -233,6 +259,8 @@ router_settings:
 | p95 latency | End-to-end | < 6 s (RAG), < 8 s (multi-tool) |
 | Error rate | 429/5xx surfaced to users | < 0.5% |
 
+Quality gate for routed traffic: pair user feedback with sampled LLM-as-a-judge scoring (e.g., pairwise/pointwise rubrics validated against human labels) rather than trusting the router's own confidence [1][6].
+
 > [!question]- Think first: A team adds semantic caching with threshold 0.80 and sees hit rate jump to 40%, but users report wrong answers about product limits and account tiers. Which two design rules did they violate?
 > **Solution:** The threshold was far too low (uncalibrated cosine similarity), and they cached personalized/high-risk content instead of restricting semantic caching to stable, low-risk FAQ/definition answers. They also likely omitted the ACL scope from the filter, which risks cross-user leakage.
 >
@@ -240,7 +268,7 @@ router_settings:
 
 ### 2.9 Routing before retrieval and cache placement
 
-Routing typically runs **before retrieval** so an FAQ or smalltalk query avoids vector search entirely, while expensive RAG only runs for document questions. Place exact caching **before** retrieval and semantic caching **before** generation; both must key on retrieval parameters when answers depend on fresh indexes. Use exact caching by default for repeatable queries, summaries, and retrieval calls where false hits are unacceptable; only add semantic caching after verifying paraphrase hit rates, vector-search overhead, and accuracy at a calibrated threshold.
+Routing typically runs **before retrieval** so an FAQ or smalltalk query avoids vector search entirely, while expensive RAG only runs for document questions. Place exact caching **before** retrieval and semantic caching **before** generation; both must key on retrieval parameters when answers depend on fresh indexes. Use exact caching by default for repeatable queries, summaries, and retrieval calls where false hits are unacceptable; only add semantic caching after verifying paraphrase hit rates, vector-search overhead, and accuracy at a calibrated threshold [4].
 
 > [!question]- Think first: Users see hourly KPI dashboards show stale numbers after a cache layer was added, even though the exact-cache key includes the prompt version and ACL scope. Where should you look first?
 > **Solution:** The read-only KPI tool/response cache TTL was aligned to the wrong refresh cadence (or semantic caching was enabled for live KPI queries). Tool-cache TTLs must match data refresh cadence (5–30 min), and live numbers must never enter semantic caching.
@@ -255,8 +283,11 @@ Routing typically runs **before retrieval** so an FAQ or smalltalk query avoids 
 - **HTTP caching mechanics:** ETag/Last-Modified conditional fetches in the retrieval cache connect to [[Networking/HTTP/01_HTTP_Downloads_Ranges_and_Integrity|HTTP Downloads, Ranges, and Integrity]].
 - **Observability and alerting:** cache hit rates, semantic precision sampling, and spend z-scores are monitored alongside traces in [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Observability_OTel_And_Continual_Improvement|Observability, OTel, and Continual Improvement]] and [[Self-Hosting/06_Observability_Monitoring_and_Alerting|Observability, Monitoring, and Alerting]].
 - **Serving-layer caches:** KV/prefix caching and cache-aware cluster routing live in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference Serving and Batching]]; progressive architecture placement is in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Progressive_AI_Architecture_And_User_Feedback|Progressive AI Architecture and User Feedback]].
+- **Cascade evaluation:** threshold calibration, escalation quality, and FrugalGPT-style cascade design live in [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Optimization_Cascades_And_Routing|Agent Optimization, Cascades, and Routing]].
 
 ## 4. Common traps and troubleshooting
+
+*Table 5: Caching and routing pitfalls—consequence, diagnostic, and fix.*
 
 | Pitfall / symptom | Consequence | Diagnostic signal | Fix |
 | --- | --- | --- | --- |
@@ -275,6 +306,8 @@ Routing typically runs **before retrieval** so an FAQ or smalltalk query avoids 
 
 ## 5. Expert judgment (when to use and when not to)
 
+*Table 6: Caching and routing decisions—defaults, upgrades, and when to avoid.*
+
 | Decision | Default | Upgrade when | Avoid when |
 | --- | --- | --- | --- |
 | Exact cache | On for repeatable queries, summaries, retrieval calls | Per-scope namespacing with versioned prompt/model/index | Personalized or side-effecting requests |
@@ -287,41 +320,53 @@ Routing typically runs **before retrieval** so an FAQ or smalltalk query avoids 
 
 Start with the cheapest safe wins—byte-identical prompt prefixes and ACL-scoped exact caching—before adding semantic similarity or multi-model cascades. Add complexity only when measured cost, latency, or hit-rate data shows the lever pays, and keep a verification loop on semantic precision and route quality.
 
-## 6. Sources and evolution
-
-- **AI Platform Engineering — Caching and Routing (Cost and Latency Control):** cost decomposition and 70–90% input-token share; four cache layers with TTLs and risks; prompt-cache verification targets and pricing snapshot; exact-cache ACL-scoped key construction and invalidation triggers; semantic-cache Python sketch, rules, and negative-cache caveats; retrieval/tool TTL table; intent/complexity/cascade routing diagrams and economics; fallback/failover/budget table; LiteLLM and Azure APIM examples; metrics targets; pitfalls table.
-- **AI Platform Engineering — Identity, Roles, and OAuth:** why cache keys need effective ACL/variant scope and the requirement to never share entries across tenants; authorization context is defined upstream in the identity layer.
-- **Chip Huyen, *AI Engineering* (2025), Chapter 10:** progressive architecture placement of exact and semantic caching; LRU/LFU/FIFO eviction backing stores; semantic-cache paraphrase example and failure modes; cross-user cache-leak warning; router-before-retrieval pattern and context-limit escalation; gateway responsibilities (auth, secrets, rate limits, cost tracking, fallbacks, logging).
-- **AI Engineering from Scratch, `phases/17-infrastructure-and-production`:** gateway landscape and fallback reliability math; model-routing cost-reduction ranges and drift risk; prompt/semantic caching failure modes (parallelization, dynamic prefix) and 7%→74% hit-rate case; batch API discount stacking; cache-aware multi-region routing and prefix-miss TTFT; FinOps per-user/per-task/per-tenant dimensions and spend ladder.
-- **Vendor documentation:** LiteLLM router/fallback docs; Azure API Management AI gateway capabilities; OpenAI and Anthropic prompt-caching guides; Redis LangCache semantic-caching docs.
-- **Cross-source reconciliation added here:** normalized the semantic-cache cosine threshold into a **0.95–0.96 calibratable starting range** (resolving source drift), date-stamped and generalized stale gateway model names/API versions to placeholders, and cross-linked cascade evaluation detail to the agent-optimization atom.
-
 ## Active recall
 
 **Question 1:** Write the fields that must be hashed into an exact-cache key and explain why each one matters.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** At minimum: `tenant_id`, sorted `acl_groups` hash, `model_version`, `prompt_version`, `normalized_query`, and `retrieval_params` (top_k, reranker, filters, `index_version`). The tenant and ACL scope prevent cross-user leakage; model and prompt versions prevent serving stale behavior after changes; normalized query defines the exact match; retrieval parameters ensure answers match the current index and filters.
 >
 > **Why:** Any field that can change the correct answer must be part of the key, so invalidation becomes automatic instead of a manual purge ritual.
 
 **Question 2:** Why is semantic caching unsafe for personalized or live-number queries even when the similarity threshold is high?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Semantically similar phrasing can still differ in a critical token (negation, date, account tier, number), and personalized or live values change with the caller and time rather than with wording. Cosine similarity measures paraphrase closeness, not answer equivalence.
 >
 > **Why:** Semantic matching trades correctness for hit rate; restricting it to stable, low-risk corpus answers and calibrating on domain false-positive pairs keeps that trade safe.
 
 **Question 3:** A 3% provider error rate is handled by a two-provider fallback chain. What success rate should you expect, and what is the cost of the improvement?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Success is `1 − 0.03² = 0.9991`, about **99.91%** (three providers gives `1 − 0.03³ ≈ 99.997%`). The cost is extra latency on fallback requests and the operational burden of maintaining multiple provider configurations and compatible models.
 >
 > **Why:** Independent provider failures multiply; fallback chains convert correlated single-vendor risk into high availability at the price of tail latency.
 
 **Question 4:** Your team wants to switch models next week without touching application code and cap monthly spend per tenant. Which architectural change solves both, and which settings enforce it?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Put all model calls behind a central AI gateway (for example LiteLLM Proxy or Azure APIM) with logical model names (`chat-frontier`, `chat-fast`), configured fallbacks, retries with cooldown, and per-tenant/per-user budgets, rate limits, max steps/tokens, and spend alerts.
 >
 > **Why:** Routing policy and provider credentials live in one governed control plane, so model changes become configuration updates and cost controls apply uniformly across services.
+
+**Question 5:** A cache cluster holds answers for a multi-tenant RAG assistant. An engineer proposes keying by `sha256(normalized_query)` alone to "maximize hit rate." Explain the risk and the minimum correct key.
+
+> [!success]- Show solution
+> **Answer:** Keying only on the query leaks across tenants: user B can receive an answer generated from documents user A was authorized to see, and personalized answers leak tier/account details. The minimum correct key hashes `tenant_id`, sorted `acl_groups_hash`, `model_version`, `prompt_version`, `normalized_query`, and `retrieval_params` including `index_version`; semantic caches must also filter the vector search by the same scope.
+>
+> **Why:** Cache keys are a security boundary; any dependency that can change the correct answer—including authorization and data freshness—must be hashed into isolation.
+
+## References
+
+[1] Isaac Ong, Amjad Almahairi, Vincent Wu et al. (2024). *RouteLLM: Learning to Route LLMs with Preference Data.* arXiv:2406.18665. https://arxiv.org/abs/2406.18665 — Trains routers from preference data to route queries between strong and weak models, reducing cost while preserving quality.
+
+[2] Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie et al. (2023). *SGLang: Efficient Execution of Structured Language Model Programs.* arXiv:2312.07104. https://arxiv.org/abs/2312.07104 — RadixAttention prefix-tree KV reuse for shared prompts and structured multi-step programs.
+
+[3] Woosuk Kwon, Zhuohan Li, Siyuan Zhuang et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention.* arXiv:2309.06180. https://arxiv.org/abs/2309.06180 — Paged KV memory and chained block hashing enabling prefix sharing in vLLM.
+
+[4] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4 — Chapter 10: progressive architecture, exact and semantic caching, cross-user cache-leak warning, routing, and AI gateways.
+
+[5] Chris Fregly (2025). *AI Systems Performance Engineering: Optimizing Hardware, Software, and Algorithms for AI.* O'Reilly Media — Cache-aware serving, latency accounting, and production cost/latency optimization patterns.
+
+[6] Lianmin Zheng, Wei-Lin Chiang, Ying Sheng et al. (2023). *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena.* arXiv:2306.05685. https://arxiv.org/abs/2306.05685 — Evaluates LLM-as-a-judge agreement and biases, informing sampled quality gates for routed traffic.

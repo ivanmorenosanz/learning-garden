@@ -6,6 +6,8 @@ status: consolidated
 sources:
   - "AI Platform Engineering — Guardrails and Safety (Barriers)"
   - "Chip Huyen, AI Engineering: Building Applications with Foundation Models (O'Reilly Media, 2025), Chapter 10"
+  - "Ouyang et al., Training language models to follow instructions with human feedback (InstructGPT, arXiv:2203.02155, 2022)"
+  - "Shankar et al., Who Validates the Validators? (arXiv:2404.12272, 2024)"
   - "AI Engineering from Scratch, phases/17-infrastructure-and-production (security, secrets, audit)"
   - "OWASP Top 10 for LLM Applications 2025; OWASP RAG Security Cheat Sheet; Azure AI Content Safety; OpenAI Moderation guide"
   - "AI Agent Evaluation — Production CI/CD, Swiss Cheese, and Guardrails versus Evals"
@@ -25,26 +27,35 @@ tags:
   - hitl
   - moderation
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Guardrails, OWASP, and Human-in-the-Loop
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#05 — Production infrastructure and governance|Production Infrastructure and Governance]]
 
+> [!abstract] Abstract
+> Guardrails are independent, layered checks around the model—at input, retrieval, model/prompt, output, and action/tool boundaries—that stop bad input from becoming bad output and bad output from becoming a bad action, with the system prompt acting as only one probabilistic layer and never as the sole defense. The OWASP Top 10 for LLM Applications 2025 maps these failures from prompt injection and sensitive-information disclosure through excessive agency and unbounded consumption, while production latency budgets force a split between **millisecond-fast deterministic inline checks** (schema, citation membership, DLP, allowlists) and **expensive LLM-judge groundedness checks** run asynchronously on 1–5% sampled traffic or in non-streaming high-stakes paths [1][2][3]. Runtime guardrails complement, but do not replace, training-time alignment that shapes model tendencies [4], and every irreversible write action requires a human approval gate, idempotency, and an audit log. This note codifies the five checkpoints, the OWASP control map, the latency-path classification, and a minimum production guardrail set.
+
 **In one sentence:** Guardrails are independent, layered checks around the model—at input, retrieval, model/prompt, output, and action/tool boundaries—that stop bad input from becoming bad output and bad output from becoming a bad action, with the system prompt acting as only one layer and never as the sole defense.
 
 **If you remember only one thing:** Inline guardrails must be **millisecond-fast deterministic or lightweight checks** (target well under 1% false-positive rate); expensive LLM-judge groundedness checks belong on **sampled asynchronous traffic (1–5%)** or in **non-streaming high-stakes paths**, and every irreversible write action needs a human approval gate plus an audit log.
 
-## 1. Intuition and mental model
+> [!info] New to guardrails?
+> Think of an AI application as a building with security checkpoints. The **system prompt** is a sign on the wall asking visitors to behave—useful, but anyone can ignore it. **Guardrails** are the actual metal detectors, badge checks, and turnstiles placed at every transition: before the request enters (`input`), when external documents enter context (`retrieval`), when the model produces text (`model/prompt` and `output`), and before any action leaves the building (`action/tool`).
 
-Think of an AI application as a building with security checkpoints. The **system prompt** is a sign on the wall asking visitors to behave—useful, but anyone can ignore it. **Guardrails** are the actual metal detectors, badge checks, and turnstiles placed at every transition: before the request enters (`input`), when external documents enter context (`retrieval`), when the model produces text (`model/prompt` and `output`), and before any action leaves the building (`action/tool`).
+## 1. Intuition and formal definitions
 
 Guardrails address two distinct failure families on both sides of the model call. **Input guardrails** defend against **prompt attacks** (direct injections, jailbreaks, indirect injection inside retrieved documents) and **sensitive data leakage** to external API providers (PII, credentials, proprietary content). **Output guardrails** catch **quality failures** (empty responses, invalid JSON/schema, hallucinations, poor or off-topic answers) and **security failures** (toxic content, leaked secrets, unintended code or tool execution, brand-risk claims).
 
-A useful boundary to hold from the start: **guardrails are runtime controls**, not the model's personality or values. Model **alignment** (training-time shaping such as instruction tuning, RLHF/DPO, and safety training) makes the model less likely to *want* to produce harmful content; guardrails are the outer deterministic and classifier-based systems that catch what the model still does at runtime. Neither replaces the other.
+> [!note] Formal definition — runtime guardrail
+> A **guardrail** is a function $g_i: x \to \{\text{allow}, \text{block}, \text{mask}, \text{escalate}\}$ evaluated at boundary $i \in \{\text{input}, \text{retrieval}, \text{model}, \text{output}, \text{action}\}$ with an inline latency budget $t_i$ and a false-positive rate $p_{\text{FP},i}$. The composed system blocks a request if any boundary returns block/escalate; guards must be composed so that a failure at one boundary does not grant privilege to another (defense in depth).
+>
+> **Symbol legend:** $x$ = payload at that boundary (prompt, retrieved chunk, model output, tool call); decision set = allow/block/mask/escalate; $t_i$ = latency budget for inline guards (milliseconds for deterministic checks); $p_{\text{FP},i}$ = fraction of legitimate requests wrongly blocked.
 
-## 2. Internal mechanics (deep dive)
+A useful boundary to hold from the start: **guardrails are runtime controls**, not the model's personality or values. Model **alignment** (training-time shaping such as instruction tuning, RLHF/DPO, and safety training) makes the model less likely to *want* to produce harmful content [4]; guardrails are the outer deterministic and classifier-based systems that catch what the model still does at runtime. Neither replaces the other.
+
+## 2. Deep-dive mechanics
 
 ### 2.1 The five defense checkpoints
 
@@ -63,6 +74,10 @@ flowchart LR
     OUT --> MON["Monitoring (traces, alerts, sampled review, eval gates)"]
 ```
 
+*Figure 1: Five defense checkpoints—input, retrieval, model/prompt, output, and action/tool barriers along the request path, with cross-cutting monitoring.*
+
+*Table 1: Five defense checkpoints—what each blocks and typical implementation.*
+
 | Barrier | What it blocks | Typical implementation |
 | --- | --- | --- |
 | **1. Input** | Abuse, floods, oversized prompts, malformed payloads, jailbreak attempts, PII exposure to third-party APIs | AuthN/Z, rate limits, max input length, schema validation, prompt-shield/jailbreak classifier, PII redaction with a reverse map |
@@ -73,6 +88,8 @@ flowchart LR
 | **Cross-cutting monitoring** | Silent drift, abuse, cost explosions, undetected failures | Traces, alerts, sampled human review, eval gates, weekly failure review |
 
 ### 2.2 OWASP LLM Top 10 (2025 edition) control map
+
+*Table 2: OWASP LLM Top 10 (2025) risks, chatbot manifestations, primary controls, and related notes.*
 
 | Risk | What it looks like in a chatbot | Primary controls | Related note |
 | --- | --- | --- | --- |
@@ -102,6 +119,8 @@ flowchart LR
 
 ### 2.4 Output barriers in practice
 
+*Table 3: Output barrier checks, implementation, and failure action.*
+
 | Check | Implementation | On failure |
 | --- | --- | --- |
 | **Schema / format** | Pydantic/Zod validation of the JSON answer | Retry once with the validation error, then fall back to a safe message |
@@ -120,6 +139,8 @@ flowchart LR
 ### 2.5 Action barriers and Human-in-the-Loop (HITL)
 
 Any tool that **writes**, **sends**, **deletes**, **pays**, or **calls an external network** is an action tool and requires stricter controls than read tools.
+
+*Table 4: Action barrier rules for write-capable tools.*
 
 | Rule | Implementation |
 | --- | --- |
@@ -140,6 +161,8 @@ When an output check fails, the service applies a bounded recovery ladder rather
 
 The single biggest production decision in guardrail design is **which check runs where in the latency budget**:
 
+*Table 5: Guardrail checks classified by execution path and latency budget.*
+
 | Path | Checks | Latency budget | Examples |
 | --- | --- | --- | --- |
 | **Inline, deterministic / lightweight** | Regex, schema validation, allowlists, citation membership, secret scanners, lightweight classifiers | Milliseconds; target false-positive rate well under 1% | JSON schema, PII regex, DLP scan, HTML sanitizer, citation-ID set lookup |
@@ -148,11 +171,11 @@ The single biggest production decision in guardrail design is **which check runs
 | **Non-streaming high-stakes** | Full groundedness/faithfulness judgment before release | Acceptable when the user does not need token-stream immediacy | Regulated reports, irreversible decision memos, compliance summaries |
 
 > [!warning] Technical rigor note: reconciling inline guardrails, LLM judges, streaming, and alignment
-> The source notes disagreed on groundedness guardrails. One platform note listed an **LLM-judge or NLI groundedness check** as a standard output barrier with regenerate/abstain on failure, which reads as an inline default. Agent-evaluation guidance instead states that production guardrails must be **millisecond-fast deterministic checks targeting well under 1% false positives**, with an LLM judge running **asynchronously on 1–5% sampled traffic**. Chip Huyen's streaming warning adds a third constraint: streaming tokens to the user lowers TTFT but prevents output guardrails from evaluating the complete response before it appears on screen.
+> The source notes disagreed on groundedness guardrails. One platform note listed an **LLM-judge or NLI groundedness check** as a standard output barrier with regenerate/abstain on failure, which reads as an inline default. Agent-evaluation guidance instead states that production guardrails must be **millisecond-fast deterministic checks targeting well under 1% false positives**, with an LLM judge running **asynchronously on 1–5% sampled traffic**. Chip Huyen's streaming warning adds a third constraint: streaming tokens to the user lowers TTFT but prevents output guardrails from evaluating the complete response before it appears on screen [1].
 >
 > Reconcile them by classifying every check by path: **inline deterministic/lightweight checks** under the latency budget, **sampled or asynchronous LLM-as-judge** on 1–5% of traffic for quality monitoring, and **full pre-release groundedness checks only in non-streaming or high-stakes modes** (or after buffering the response). In streaming mode, run lightweight incremental checks and a retrospective takedown or flag path. NLI-based checkers can sometimes run inline if measured under budget, but verify their latency and domain false-positive rate first.
 >
-> Finally, keep the boundary explicit: **model alignment** shapes behavior during training (instruction tuning, preference optimization, safety training) and reduces the probability of harmful intent or action; **runtime guardrails** are outer deterministic and classifier controls that detect, block, redact, retry, or escalate regardless of model training. Guardrails do not reproduce alignment, and alignment does not make guardrails unnecessary. Neither is a hard security boundary—authorization and destructive-action limits must be enforced in code at the data and tool layers.
+> Finally, keep the boundary explicit: **model alignment** shapes behavior during training (instruction tuning, preference optimization, safety training) and reduces the probability of harmful intent or action [4]; **runtime guardrails** are outer deterministic and classifier controls that detect, block, redact, retry, or escalate regardless of model training. Guardrails do not reproduce alignment, and alignment does not make guardrails unnecessary. Neither is a hard security boundary—authorization and destructive-action limits must be enforced in code at the data and tool layers.
 
 A concrete streaming failure shows why that path classification matters in practice.
 
@@ -190,6 +213,8 @@ A concrete streaming failure shows why that path classification matters in pract
 
 ## 4. Common traps and troubleshooting
 
+*Table 6: Guardrail troubleshooting—symptom, cause, diagnostic, fix.*
+
 | Symptom / failure mode | Likely cause | Diagnostic signal | Fix |
 | --- | --- | --- | --- |
 | Hidden instructions in a retrieved ticket trigger a tool call | No untrusted-data wrapping and no action gate | Trace shows tool call right after retrieving a document containing "ignore previous instructions" | Wrap retrieved text as untrusted, add sandwich reminder, require HITL and allowlist for write tools |
@@ -207,6 +232,8 @@ A concrete streaming failure shows why that path classification matters in pract
 
 ## 5. Expert judgment (when to use and when not to)
 
+*Table 7: Guardrail design choices—default, upgrade, and when to avoid.*
+
 | Decision | Default | Upgrade when | Avoid when |
 | --- | --- | --- | --- |
 | Inline output checks | Deterministic schema, citation membership, DLP, HTML sanitize | Add lightweight classifier groundedness if measured under budget and low FPR | Putting a full LLM judge inline on every streamed answer |
@@ -216,43 +243,55 @@ A concrete streaming failure shows why that path classification matters in pract
 | Guardrail strictness | Calibrated thresholds with false-refusal tracking | Stricter policy for regulated/high-risk domains | Zero-tolerance blocking that destroys usability without measurable security gain |
 | Alignment vs guardrail investment | Both: safety training for behavior, runtime controls for enforcement | Adaptive red-team evals to validate both under attack | Assuming either one alone provides security |
 
-Guardrails are a portfolio, not a single filter. Invest first in hard code-level boundaries (ACL pre-filter, tool allowlists, schema validation, audit) because they are deterministic and auditable; layer probabilistic classifiers around them and measure false refusals as carefully as catches. Keep the evaluation loop running: guardrail failures and near misses should become eval cases and red-team probes.
-
-## 6. Sources and evolution
-
-- **AI Platform Engineering — Guardrails and Safety (Barriers):** five checkpoints and table; OWASP LLM Top 10 (2025) control map; input barriers (auth, rate limits, prompt-shield, PII redaction with re-insertion mapping, canary tokens); output barrier table and recovery actions; structured-output-is-not-correct-output warning; action barrier/HITL rules; minimum pilot guardrail checklist.
-- **Chip Huyen, *AI Engineering* (2025), Chapter 10:** progressive architecture placement of input and output guardrails; prompt attacks and sensitive data leakage threats; block-versus-mask with reverse PII map; quality versus security failure categories; recovery via retries, parallel hedging, human escalation; false refusal rate tracking; streaming-mode guardrail limitation.
-- **AI Engineering from Scratch, `phases/17-infrastructure-and-production`:** vault-backed secrets, rotation, commit scanning, consistent PII tokenization before prompts leave infrastructure, egress allowlists, immutable audit log fields and retention, compliance control mapping context; note that guardrails are probabilistic and bypassable.
-- **AI Agent Evaluation — Production CI/CD, Swiss Cheese, and Guardrails versus Evals:** inline guardrails are millisecond-fast deterministic checks with well under 1% false-positive target; LLM-judge runs asynchronously on 1–5% of sampled traffic; Swiss-cheese layering of guardrails and evals.
-- **OWASP and vendor docs:** OWASP Top 10 for LLM Applications 2025; OWASP RAG Security Cheat Sheet; Azure AI Content Safety (Prompt Shields, groundedness, moderation); OpenAI Moderation guide.
-- **Cross-source reconciliation added here:** resolved the inline-LLM-judge versus millisecond-guardrail conflict into explicit latency paths (inline deterministic, sampled async judge, non-streaming high-stakes), documented the streaming trade-off, and defined the runtime guardrail versus training-time alignment boundary; date-stamped the 2025 OWASP edition.
+Guardrails are a portfolio, not a single filter. Invest first in hard code-level boundaries (ACL pre-filter, tool allowlists, schema validation, audit) because they are deterministic and auditable; layer probabilistic classifiers around them and measure false refusals as carefully as catches. Keep the evaluation loop running: guardrail failures and near misses should become eval cases and red-team probes; when an LLM judge is used to label calibration data, validate the judge against human preferences before trusting its labels [2][3].
 
 ## Active recall
 
 **Question 1:** Name the five defense checkpoints and one concrete deterministic control at each.
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Input (auth, rate limit, max length, schema validation, PII redaction); Retrieval (ACL pre-filter, untrusted wrapping/sanitization); Model/Prompt (instruction hierarchy, no secrets in prompt, least privilege, canary tokens); Output (JSON schema validation, citation membership, DLP/secret scan, moderation, HTML sanitize); Action/Tool (tool allowlist, parameter bounds, HITL approval, idempotency, audit log). Monitoring/traces run across all of them.
 >
 > **Why:** Layering deterministic code controls at each boundary catches failures that probabilistic prompt instructions cannot guarantee.
 
 **Question 2:** Why does an inline LLM-judge groundedness check fail as a default output guardrail, and where should it run instead?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** It is too slow for the inline latency budget and cannot evaluate streamed tokens before they reach the user. Run it asynchronously on 1–5% sampled traffic for quality monitoring, or synchronously only in non-streaming high-stakes workflows; keep inline checks deterministic and lightweight with sub-1% false-positive rates.
 >
 > **Why:** Guardrail placement must respect both latency budgets and the streaming concurrency constraint; expensive semantic checks are monitoring/eval tools, not always-on inline filters.
 
 **Question 3:** How does the reverse PII map work, and where must it live?
 
-> [!info]- Solution
+> [!success]- Show solution
 > **Answer:** Before an external model call, sensitive values are replaced with consistent placeholders (same value to same placeholder); the mapping from placeholder back to original value is held in request-scoped memory, and the response has placeholders restored locally before returning to the user. The map is never logged, cached, or sent to the provider.
 >
 > **Why:** Consistent tokenization lets the model still reason about entity relationships while keeping raw PII out of third-party prompts; keeping the map request-scoped prevents it from becoming a leak store.
 
 **Question 4:** Explain the difference between model alignment and runtime guardrails, and give one control that only belongs to each.
 
-> [!info]- Solution
-> **Answer:** Model alignment is training-time behavioral shaping (instruction tuning, preference optimization, safety training) that reduces the likelihood the model intends harmful output; runtime guardrails are outer deterministic/classifier controls around the model. A training-only control example is alignment fine-tuning on safety examples; a runtime-only control example is ACL pre-filtering in the vector search or a human approval gate on write tools.
+> [!success]- Show solution
+> **Answer:** Model alignment is training-time behavioral shaping (instruction tuning, preference optimization, safety training) that reduces the likelihood the model intends harmful output [4]; runtime guardrails are outer deterministic/classifier controls around the model. A training-only control example is alignment fine-tuning on safety examples; a runtime-only control example is ACL pre-filtering in the vector search or a human approval gate on write tools.
 >
 > **Why:** Alignment changes model tendencies probabilistically, while guardrails enforce operational limits regardless of model behavior; defense in depth needs both, and hard security boundaries belong in code.
+
+**Question 5:** A team ships a JSON-schema validator that returns `{"citations": ["https://fake.example"], "total": "infinity"}` as valid. What failed and which additional checks are required?
+
+> [!success]- Show solution
+> **Answer:** Schema validation checked shape only, not content. Required checks: citation membership against this turn's retrieved set, numeric/date sanity and allowed enums in code, DLP/secret scan, moderation/HTML sanitization, and a groundedness check on sampled or high-stakes paths.
+>
+> **Why:** Structured output guarantees format, not truth; a malicious or hallucinating model can produce perfectly shaped but factually wrong JSON.
+
+## References
+
+[1] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4 — Chapter 10: input/output guardrails, prompt attacks, PII block-vs-mask with reverse map, recovery policies, false refusal tracking, and streaming mode limitations.
+
+[2] Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024). *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Studies how to align LLM-generated evaluators with human preferences, motivating validation of judge-based quality gates.
+
+[3] Lianmin Zheng, Wei-Lin Chiang, Ying Sheng et al. (2023). *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena.* arXiv:2306.05685. https://arxiv.org/abs/2306.05685 — Analyzes LLM-as-a-judge agreement and bias, relevant to sampled asynchronous groundedness evaluation.
+
+[4] Long Ouyang, Jeff Wu, Xu Jiang et al. (2022). *Training language models to follow instructions with human feedback.* arXiv:2203.02155. https://arxiv.org/abs/2203.02155 — Demonstrates training-time alignment through instruction tuning and preference optimization.
+
+[5] Patrick Lewis, Ethan Perez, Aleksandra Piktus et al. (2020). *Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks.* arXiv:2005.11401. https://arxiv.org/abs/2005.11401 — Foundation for retrieval-augmented generation pipelines whose untrusted retrieved context guardrails must wrap and filter.
+
+[6] Chris Fregly (2025). *AI Systems Performance Engineering: Optimizing Hardware, Software, and Algorithms for AI.* O'Reilly Media — Latency budgeting, serving-path performance, and operational instrumentation for production AI systems.

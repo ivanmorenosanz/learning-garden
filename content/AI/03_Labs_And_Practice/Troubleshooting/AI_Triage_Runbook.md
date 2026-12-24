@@ -21,12 +21,15 @@ tags:
   - runbook
   - triage
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # AI Triage Runbook
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Practice hub: [[AI/03_Labs_And_Practice/Cheat_Sheets/AI_From_Scratch_Reference|AI From Scratch Reference]]
+
+> [!abstract] Abstract
+> Production AI systems fail across a predictable set of mechanisms: retrieval misses, prompt injection, tool-call contract errors, trace bugs, evaluator bias, serving bottlenecks, and post-training instabilities [1][2][3]. This runbook deduplicates symptom tables from RAG, AI Engineering, AI From Scratch, and Agent Evaluation into stable `AI-TR` identifiers, each paired with a root cause, a verification step, a concrete fix, and the canonical atomic concept that explains the mechanism. The 2026-12-24 revision adds failure modes for GRPO/RLVR entropy collapse [4][5], KV-cache out-of-memory errors [6], roofline memory-bound decode [7], and CoALA agent memory drift [8]. Read the symptom first, verify the mechanism on traces or metrics, and then apply the minimal fix.
 
 **In one sentence:** A single deduplicated production troubleshooting runbook that maps symptoms across RAG, prompting, tools, agents, evaluation, serving, fine-tuning, and feedback to root causes, verification steps, fixes, and canonical atomic concepts.
 
@@ -45,6 +48,9 @@ Start from the observed symptom, record its stable `AI-TR` identifier in the inc
 | 3. Agents, traces, approvals, and durable execution | AI-TR-26 – AI-TR-42 |
 | 4. Evaluation, judges, statistics, and review | AI-TR-43 – AI-TR-67 |
 | 5. Serving, caching, fine-tuning, and user feedback | AI-TR-68 – AI-TR-78 |
+| 6. Post-training, GPU roofline, KV-cache, and agent memory | AI-TR-79 – AI-TR-82 |
+
+*Table 1: Symptom index mapping each failure group to its contiguous AI-TR identifier range.*
 
 ## 1. Retrieval, chunking, and RAG
 
@@ -67,6 +73,8 @@ Start from the observed symptom, record its stable `AI-TR` identifier in the inc
 | AI-TR-15 | The bot fails on corpus-wide theme questions or live transactional counts | Vector top-K retrieval is being used for global corpus aggregation or a live database query. | Classify the request as global aggregation or live state, then check whether a tool or graph path exists. | Route live counts and structured aggregations to MCP tools (SQL or API) or use GraphRAG community summaries. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle\|RAG Architecture and Lifecycle]] |
 | AI-TR-16 | HyDE drops the correct document | The hypothetical passage invents an identifier that displaces the real term. | Compare retrieval ranks from the original query versus the HyDE-expanded query. | Cap generated passage length, weight BM25 lower, or bypass HyDE for identifier-heavy queries. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Hybrid_Retrieval_BM25_RRF_And_Reranking\|Hybrid Retrieval, BM25, RRF, and Reranking]] |
 
+*Table 2: Retrieval, chunking, and RAG failure modes AI-TR-01 through AI-TR-16.*
+
 ## 2. Prompting, tools, and structured outputs
 
 | ID | Symptom | Root Cause | Verification | Fix | Canonical atom |
@@ -80,6 +88,8 @@ Start from the observed symptom, record its stable `AI-TR` identifier in the inc
 | AI-TR-23 | The model leaks internal instructions or secrets | Direct prompt injection or weak separation between trusted and untrusted text. | Run injection probes and inspect the system prompt for secrets and untrusted concatenation. | Never put secrets in prompts; isolate untrusted text, use output filters, and enforce secrets in code. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Engineering_And_Defense\|Prompt Engineering and Defense]] |
 | AI-TR-24 | The model obeys malicious text inside a retrieved PDF or tool result | Indirect prompt injection treats retrieved content as instructions. | Replay the malicious document in the red-team suite and inspect tool calls for unauthorized actions. | Treat retrieved content as untrusted data, apply instruction hierarchy, split prompt-validator-executor, and gate sensitive tools on policy or human approval. | [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Security_And_ACLs\|RAG Security and ACLs]] |
 | AI-TR-25 | A canary or prompt-injection leak reaches production | Retrieved documents are treated as instructions with no tool allowlist or output filter. | Replay adversarial documents and inspect tool calls and outputs for canary strings. | Add tool allowlists and output filters, keep retrieved text untrusted, and fail CI on any canary leak. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Red_Teaming_And_Security_Evals\|Red Teaming and Security Evals]] |
+
+*Table 3: Prompting, tool, and structured-output failure modes AI-TR-17 through AI-TR-25.*
 
 ## 3. Agents, traces, approvals, and durable execution
 
@@ -102,6 +112,8 @@ Start from the observed symptom, record its stable `AI-TR` identifier in the inc
 | AI-TR-40 | A span name injects markup into the HTML timeline | Span names are inserted without HTML escaping. | Render a span with angle brackets or quotes and inspect the generated HTML source. | Escape ampersand, less-than, greater-than, double quote, and single quote before inserting into HTML. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Observability_OTel_And_Continual_Improvement\|Observability, OTel, and Continual Improvement]] |
 | AI-TR-41 | Three agents agree on the same wrong answer | Monoculture collapse from identical base models and prompts. | Inspect model and prompt diversity across agents and compare their reasoning traces. | Diversify models and prompts and keep independent verification. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Multi_Agent_Systems_And_Autonomy\|Multi-Agent Systems and Autonomy]] |
 | AI-TR-42 | Agent A thinks the task is done while agent B is still running | State drift between cooperating agents. | Compare shared-state versions and checkpoints across agents. | Version shared state and add state-sync checkpoints. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Multi_Agent_Systems_And_Autonomy\|Multi-Agent Systems and Autonomy]] |
+
+*Table 4: Agent loop, trace, approval, sandbox, and durable-execution failure modes AI-TR-26 through AI-TR-42.*
 
 ## 4. Evaluation, judges, statistics, and review
 
@@ -133,6 +145,8 @@ Start from the observed symptom, record its stable `AI-TR` identifier in the inc
 | AI-TR-66 | Over-refusal rate creeping upward | Safety prompt, injection guard, or policy filter is too broad; the gate measures only attacks. | Run the benign control set and compute the over-refusal rate; inspect refusal transcripts for missed legitimate answers. | Split injection defense from benign answer handling, add benign controls to CI, and tune refusal thresholds. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Red_Teaming_And_Security_Evals\|Red Teaming and Security Evals]] |
 | AI-TR-67 | Cost explosion during evaluation or production | Long loops, repeated retries, large contexts, or pass@k hiding spend per success. | Track cost per resolved task, tokens and turns per trial, and retry counts across variants. | Cap turns and tokens, detect loops, add per-task budgets, and report cost beside pass rate. | [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Agent_Optimization_Cascades_And_Routing\|Agent Optimization, Cascades, and Routing]] |
 
+*Table 5: Evaluation, judge, statistics, and review failure modes AI-TR-43 through AI-TR-67.*
+
 ## 5. Serving, caching, fine-tuning, and user feedback
 
 | ID | Symptom | Root Cause | Verification | Fix | Canonical atom |
@@ -149,6 +163,19 @@ Start from the observed symptom, record its stable `AI-TR` identifier in the inc
 | AI-TR-77 | Cost spikes after launch | Every trivial query is routed to the frontier model. | Break down token cost by query class and model tier. | Add a model router that sends simple classification and FAQ queries to small fast models. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing\|Caching and Model Routing]] |
 | AI-TR-78 | Zero thumbs-up or thumbs-down ratings to learn from | Explicit feedback has low participation. | Measure explicit rating coverage against total traffic. | Track implicit signals: copy, accept, regenerate, heavy edit, and session abandonment. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Progressive_AI_Architecture_And_User_Feedback\|Progressive AI Architecture and User Feedback]] |
 
+*Table 6: Serving, caching, fine-tuning, and user-feedback failure modes AI-TR-68 through AI-TR-78.*
+
+## 6. Post-training, GPU roofline, KV-cache, and agent memory
+
+| ID | Symptom | Root Cause | Verification | Fix | Canonical atom |
+|---|---|---|---|---|---|
+| AI-TR-79 | GRPO/RLVR reward spikes then accuracy erodes while responses shorten or collapse into repeated text | Policy entropy collapses or explodes, advantage standard deviation vanishes (all rollouts in a group share the same reward), and unclipped policy ratios grow without bound. | Plot per-step policy entropy, advantage standard deviation, zero-advantage fraction, mean response length, and policy ratio; run periodic held-out MATH-500 evaluation. | Add PPO-style ratio clipping, inspect or correct the KL surrogate (or omit KL for math RLVR), filter prompts whose rollout groups have zero variance, and stop early when entropy or reward saturates. | [[AI/02_Atomic_Concepts/01_Foundations/Reasoning_Models_RLVR_GRPO_And_Test_Time_Compute\|Reasoning Models, RLVR, GRPO, and Test-Time Compute]] |
+| AI-TR-80 | Serving process runs out of GPU memory with long prompts or many concurrent requests | KV-cache capacity grows as $2 \cdot L \cdot n_{\text{kv}} \cdot d_{\text{head}} \cdot b$ per token times batch and sequence length; contiguous allocation fragments the pool and prefill plus decode contend for the same memory. | Compute KV-cache bytes per token from model config, multiply by max context and concurrency, compare with free GPU memory, and check preemption or swap metrics. | Use paged KV-cache allocation (PagedAttention), cap max context or batch size, enable KV-cache quantization or GQA/MQA, and consider disaggregated prefill-decode pools. | [[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache\|Transformers, Attention, and KV Cache]] |
+| AI-TR-81 | Decode throughput stays far below peak FLOPs even after batching | Decode is memory-bandwidth bound: arithmetic intensity for token generation falls left of the roofline ridge point $I^* = P_{\text{peak}}/B_{\text{peak}}$, so each generated token streams weights and KV cache from HBM. | Compute the workload's arithmetic intensity and compare it with the GPU ridge point; profile achieved HBM bandwidth versus peak bandwidth during decode. | Increase batch size to amortize weight reads, quantize weights and KV cache, use speculative decoding, and fuse pointwise kernels to reduce HBM traffic. | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU Architecture, CUDA Roofline, and Distributed Training]] |
+| AI-TR-82 | An agent forgets a constraint from earlier turns, cites a stale memory entry, or contradicts its own working memory across sessions | Memory drift between working, episodic, semantic, and procedural memory stores: unversioned writes overwrite newer facts, retrieval surfaces stale entries, and summaries drop key constraints without provenance. | Compare the agent's action against the stored memory record and its timestamp; diff working-context summaries against the raw transcript and inspect which memory store returned the stale fact. | Version memory records with timestamps and provenance, summarize with constraint preservation checks, scope memory by task/session, and reconcile retrieved memory against the current transcript before acting. | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Memory_And_Repo_Maps\|Agent Memory and Repo Maps]] |
+
+*Table 7: Post-training, GPU roofline, KV-cache, and agent-memory failure modes AI-TR-79 through AI-TR-82.*
+
 ## Related assets
 
 - **RAG cheat sheet:** [[AI/03_Labs_And_Practice/Cheat_Sheets/RAG_Cheat_Sheet|RAG Cheat Sheet]]
@@ -156,3 +183,16 @@ Start from the observed symptom, record its stable `AI-TR` identifier in the inc
 - **Agent Evaluation cheat sheet:** [[AI/03_Labs_And_Practice/Cheat_Sheets/Agent_Evaluation_Cheat_Sheet|Agent Evaluation Cheat Sheet]]
 - **AI From Scratch reference:** [[AI/03_Labs_And_Practice/Cheat_Sheets/AI_From_Scratch_Reference|AI From Scratch Reference]]
 - **Master map:** [[AI/00_MOCs/MOC_AI|AI Engineering MOC]]
+- **Comprehensive exam:** [[AI/03_Labs_And_Practice/Practice_Exams/GOAT_AI_Comprehensive_Exam_40Q|Comprehensive AI Mastery Exam — 40 Questions]]
+
+## References
+
+1. **Patrick Lewis, Ethan Perez, Aleksandra Piktus et al. (2020).** *Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks.* arXiv:2005.11401. https://arxiv.org/abs/2005.11401 — Defines retrieval-augmented generation and its retriever-generator coupling.
+2. **Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024).** *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Analyzes criteria drift and human alignment of LLM evaluators.
+3. **Nelson F. Liu, Kevin Lin, John Hewitt et al. (2023).** *Lost in the Middle: How Language Models Use Long Contexts.* arXiv:2307.03172. https://arxiv.org/abs/2307.03172 — Shows positional degradation of evidence recall in long contexts.
+4. **Zhihong Shao, Peiyi Wang, Qihao Zhu et al. (2024).** *DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models.* arXiv:2402.03300. https://arxiv.org/abs/2402.03300 — Introduces GRPO and group-normalized advantage RL for mathematical reasoning.
+5. **DeepSeek-AI, Daya Guo, Dejian Yang et al. (2025).** *DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning.* arXiv:2501.12948. https://arxiv.org/abs/2501.12948 — Demonstrates RLVR at scale with GRPO and reports training-stability practices.
+6. **Woosuk Kwon, Zhuohan Li, Siyuan Zhuang et al. (2023).** *Efficient Memory Management for Large Language Model Serving with PagedAttention.* arXiv:2309.06180. https://arxiv.org/abs/2309.06180 — Introduces paged KV-cache management to reduce memory fragmentation and OOM failures.
+7. **Samuel Williams, Andrew Waterman, David Patterson (2009).** *Roofline: An Insightful Visual Performance Model for Multicore Architectures.* Communications of the ACM, 52(4), 65–76. DOI: 10.1145/1498765.1498785 — Defines the roofline model and ridge point separating bandwidth-bound from compute-bound execution.
+8. **Theodore R. Sumers, Shunyu Yao, Karthik Narasimhan et al. (2023).** *Cognitive Architectures for Language Agents.* arXiv:2309.02427. https://arxiv.org/abs/2309.02427 — Introduces the CoALA framework separating working, episodic, semantic, and procedural memory.
+9. **Charles Packer, Sarah Wooders, Kevin Lin et al. (2023).** *MemGPT: Towards LLMs as Operating Systems.* arXiv:2310.08560. https://arxiv.org/abs/2310.08560 — Proposes tiered memory management and paging for long-term LLM memory.

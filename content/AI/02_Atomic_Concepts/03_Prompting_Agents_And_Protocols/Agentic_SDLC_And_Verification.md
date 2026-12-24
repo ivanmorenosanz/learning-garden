@@ -4,9 +4,11 @@ domain: AI
 level: advanced
 status: consolidated
 sources:
+  - "Maarten Grootendorst & Jay Alammar, An Illustrated Guide to AI Agents (O'Reilly, 2025/2026 Early Release), Ch. 4 Memory and Ch. 5 Tooling"
   - "Grok Build News — Reinventing the SDLC around superintelligence (14 Dec 2026)"
   - "Grok Pricing and Plans (Dec 2026)"
   - "Forrester Consulting / SpaceX Super Intelligence — The Total Economic Impact of Grok Build (7 Dec 2026)"
+  - "Jimenez et al. (2023), SWE-bench; Xia et al. (2024), Agentless; Lightman et al. (2023), Let's Verify Step by Step"
 related:
   - "[[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Loops_Planning_And_ACI|Agent Loops, Planning, and ACI]]"
   - "[[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Memory_And_Repo_Maps|Agent Memory and Repo Maps]]"
@@ -22,12 +24,15 @@ tags:
   - testing
   - engineering
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Agentic SDLC and Verification
 
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Group: [[AI/00_MOCs/MOC_AI#03 — Prompting, agents, and protocols|Prompting, agents, and protocols]]
+
+> [!abstract] Abstract
+> Reinventing the software development lifecycle around coding agents moves engineering judgment out of individual pull-request comments and into the environment: a clean codebase that acts as the agent's long-term memory [1], autonomous verification tools ("hands and eyes"), selective formal verification for state-heavy logic, a five-level inverted pyramid of enforceable constraints, and small closed feedback loops that scale trust. Empirical benchmarks show that coding agents still fail a large share of real-world issues when left without scaffolds or verification — SWE-bench measures resolve rates on real GitHub issues [2], and even non-agentic localization-plus-repair pipelines can match heavier autonomous scaffolding [3] — while process-supervision research shows verification quality is the bottleneck rather than proposal generation [4]. Because the codebase is read as in-context memory, legacy suppressions and outdated workarounds propagate virally unless promoted up the constraint hierarchy into APIs, lints, types, or formal checks. This concept preserves the five pillars, the formal-methods taxonomy and its rigor warning, the rollout roadmap, the concrete use-case matrix, and the dated vendor cost/ROI snapshot with its caveats, enriched with Grootendorst and Alammar's memory and tooling framing [1].
 
 **In one sentence:** Reinventing the software development lifecycle around coding agents means moving engineering judgment out of individual pull-request comments and into the environment — a clean codebase that serves as agent memory, autonomous verification tools ("hands and eyes"), selective formal verification for state-heavy logic, enforceable constraints, and small closed feedback loops that scale trust over time.
 
@@ -41,9 +46,23 @@ The sharper analogy for the target state is a **large commercial kitchen**, not 
 
 The same intuition explains why the codebase itself is the agent's memory. An LLM reads existing files to learn how a team handles errors, types, logging, retries, and tests. Legacy warts stay contained in a human team because senior engineers carry invisible context ("we only did that during a 2021 migration — don't copy it"); an agent has no tribal memory and copies the workaround. Worse, each copy makes the anti-pattern look more established to the next agent, turning one historical exception into a **codebase virus**. Think of an agent-maintained repository as a **bonsai tree growing at 10x speed**: agents sprout branches shaped by existing structure, and engineering leadership becomes continuous gardening — pruning bad patterns before they multiply and wiring mechanical constraints so good patterns are the path of least resistance.
 
+Grootendorst and Alammar describe the codebase as external long-term memory that the model reads like any other context [1]: the files an agent opens are literally the memory paged into its working window, and the tools it can call (linters, tests, verification CLIs) are the "hands and eyes" through which it observes ground truth rather than relying on its own self-report [1].
+
+> [!note] Formal definition — review-bounded throughput and verification rates
+> Let agents produce candidate changes at rate $\lambda_A$ per hour and humans review accepted artifacts at rate $\lambda_H$ per hour. With line-by-line review, sustained team throughput is bounded by
+> $$T_{\text{legacy}} \le \min(\lambda_A,\; \lambda_H)$$
+> Moving verification into the environment replaces the human review bottleneck with an artifact-review rate $\lambda_{\text{art}}$ and raises first-pass verification rate:
+> $$\text{FPVR} = \frac{\#\{\text{agent tasks passing verification without human nudge}\}}{\#\{\text{agent tasks attempted}\}}, \qquad \text{EDR} = \frac{\#\{\text{escaped defects in production}\}}{\#\{\text{changes shipped}\}}$$
+> Symbol legend: $\lambda_A$ candidate change generation rate; $\lambda_H$ human line-by-line review rate; $T_{\text{legacy}}$ sustained throughput under human-line review; $\lambda_{\text{art}}$ artifact (video/trace/proof) review rate; $\text{FPVR}$ first-pass verification rate; $\text{EDR}$ escaped defect rate. Throughput only compounds when verification is automated and human review consumes evidence artifacts, not raw diffs.
+
+The throughput bound above is why the rest of this concept treats verification and constraint design as the primary engineering levers.
+
+> [!info] New to the agentic SDLC?
+> Imagine a restaurant whose head chef tries to taste every single dish leaving the pass. The kitchen can never serve more plates than the chef can taste in an hour, no matter how many cooks are hired. The fix is not hiring more tasters; it is encoding the chef's standards into recipes, ingredient checks, station thermometers, and plated-dish audits, so every cook can verify their own work and the chef reviews evidence rather than re-cooking every plate.
+
 ## 2. Internal mechanics (deep dive)
 
-### Why retrofitting a human SDLC fails
+### 2.1 Why retrofitting a human SDLC fails
 
 ```mermaid
 flowchart TB
@@ -67,7 +86,9 @@ flowchart TB
     end
 ```
 
-### Pillar 1 — Shape the codebase agents inherit (codebase as memory)
+*Figure 1: Retrofitted human SDLC versus agent-native SDLC. In the legacy loop humans act as the agent's eyes and hands; in the agent-native loop automated verification produces artifacts and human review hardens the environment.*
+
+### 2.2 Pillar 1 — Shape the codebase agents inherit (codebase as memory)
 
 Because coding agents are LLMs, the quality of their input dictates the quality of their output. Every time an agent opens a repository it reads existing files to learn house patterns. A single legacy suppression becomes viral:
 
@@ -100,7 +121,7 @@ How to act on this pillar:
 
 **Immediate drill:** pick one recent agent change you had to fix by hand, read the context/files the agent opened, locate the outdated snippet it imitated, and remove or refactor that snippet *before* adding a new line to `AGENTS.md`.
 
-### Pillar 2 — Give agents hands and eyes (autonomous verification)
+### 2.3 Pillar 2 — Give agents hands and eyes (autonomous verification)
 
 An agent can read a stack trace and produce a confident root-cause analysis and still be completely wrong. If an agent cannot execute the software and observe real behavior, the human becomes the agent's eyes and hands — pulling the branch, launching the app, screenshotting the bug, and explaining it back in chat. Self-verification closes the loop: the agent runs its own check, sees it failed, diagnoses why, and iterates until evidence holds.
 
@@ -120,10 +141,12 @@ Verification sits on a spectrum; the right question is always "How would a human
 | **Distributed / production service** | Post-deployment canary observability, log/metric queries, anomaly checks | Post-release telemetry dashboard snapshot plus rollback criteria |
 | **Infrastructure / automation scripts** | Dry-run / `-WhatIf` / `terraform plan`, staging sandbox execution, idempotency check | Plan diff, dry-run transcript, post-apply state verification |
 
+*Table 1: Verification mechanisms and evidence artifacts by software type. The evidence artifact, specified before the fix, is the unit of human review.*
+
 > [!important] Specify the evidence *before* the fix
 > Before launching an agent task, decide what concrete artifact would convince a senior engineer that the work succeeded (a video of the repaired checkout flow, a flamegraph showing a 40% latency drop, a passing fixture output). Require the agent to attach that artifact with its PR. Reviewing a 15-second video or trace is faster and more trustworthy than reading a 600-line diff.
 
-### Pillar 3 — Formally verify complex flows and algorithms
+### 2.4 Pillar 3 — Formally verify complex flows and algorithms
 
 Formal verification checks software by mathematically modeling its rules and proving invariants over every reachable state of the *model* or logical step, rather than testing the handful of concrete examples a developer remembered to write. Formal methods and property-based testing existed for decades, yet most product teams ignored them because specifications and proofs were painfully slow to author and hard for non-specialists to maintain. Coding agents invert those economics: they can draft models, run model checkers, iterate on counterexamples, and maintain proofs alongside code.
 
@@ -138,12 +161,16 @@ Formal verification checks software by mathematically modeling its rules and pro
 | **Verus** | Deductive verifier (Rust) | Proves functional correctness and memory/safety invariants directly on Rust code | Systems code, storage engines, Rust runtime primitives |
 | **Kani / CBMC** | Bounded model checkers (Rust / C) | Exhaustively checks all inputs up to a bound for panics, UB, and assertion failures | Parsing, serialization, low-level Rust/C memory and arithmetic edge cases |
 
+*Table 2: Formal verification tools by category, what each establishes, and ideal use cases.*
+
 > [!warning] Technical rigor note: formal procedures are not one thing
 > Do not collapse four distinct assurance techniques into "the tool proves every reachable state of the production implementation." **Model checking** (TLA+, Alloy, P) explores a *formal model* — an abstraction of the system — and proves invariants/liveness on that model (Alloy is bounded by scope). **Bounded checking** (Kani, CBMC) checks *actual code* for all inputs up to an explicit bound (loops unrolled, fixed input sizes); it does not prove properties for unbounded inputs. **Deductive verification** (Lean, Rocq/Isabelle, Dafny, Verus) proves properties against a specification or verified implementation, but requires a **refinement argument** linking the specification, the model, and the production code; unless the production implementation itself is written in a verified language or mechanically linked, a proof about a model does not automatically transfer to the shipped code. Use formal methods **selectively** on state-heavy flows and intricate algorithms where subtle bugs slip past unit tests and cost days of debugging; for straightforward CRUD or simple UI code, lints, type systems, and runtime checks catch defects at a fraction of the cost. Formal verification is additive, not a replacement for static analysis or runtime tests.
 
+In assurance terms, if $S_{\text{model}}$ abstracts production code $P$ via simulation relation $\mathcal{R}$ and model checking establishes invariant $I$ on $S_{\text{model}}$, then $I$ holds on $P$ only when the refinement proof obligation $\mathcal{R}(\text{abs}(P)) \subseteq S_{\text{model}}$ is discharged; bounded checking establishes $I_{\le B}$ only for inputs up to bound $B$.
+
 An overlooked bonus of formal modeling is **reviewability**: writing a TLA+ model clarifies whether the agent truly understood product intent, and rendering that state machine as a **visual statechart** from the user's perspective lets an engineer inspect every allowed transition alongside runtime videos — far more effective than squinting at state flags scattered across a diff.
 
-### Pillar 4 — The Inverted Pyramid of Constraints
+### 2.5 Pillar 4 — The Inverted Pyramid of Constraints
 
 When dozens of agents run in parallel, relying on senior engineers to leave the same review comment repeatedly is unsustainable: each fresh agent hits the same trap as though nobody had seen it. **Every recurring correction must be pushed as high up the constraint hierarchy as possible** so future agents absorb it automatically, even if they never read a single doc.
 
@@ -164,6 +191,8 @@ flowchart TB
     style L5 fill:#9b2226,stroke:#e76f51,color:#ffffff
 ```
 
+*Figure 2: The Inverted Pyramid of Constraints, from strongest and broadest (codebase design) at the top to weakest and narrowest (one-off human review) at the bottom. Recurring corrections should be promoted upward until they are mechanically enforced.*
+
 The lower you sit, the more frequently you repeat yourself:
 
 1. **Codebase (architecture and APIs):** makes the right path natural and the wrong path difficult or impossible to express. Works even on agents that never read your docs.
@@ -178,7 +207,7 @@ The lower you sit, the more frequently you repeat yourself:
 2. Run a representative set of real tasks/evals **with** the rule enabled and **without** it.
 3. Compare results: **measurable improvement** → keep it maintained; **no difference** → delete it (stop wasting context window) or **promote it up the pyramid** into a lint rule, type constraint, or API refactor.
 
-### Pillar 5 — Build a closed loop you can trust
+### 2.6 Pillar 5 — Build a closed loop you can trust
 
 When agents can inherit good patterns from the codebase and verify their own output, the SDLC can respond directly to real-world signals. For example, if a team collects bug reports in Slack, a bot (such as Grok Bot) can monitor reports of broken behavior and dispatch them to a cloud coding agent (such as Grok Build). The cloud agent spins up the application, reproduces the bug, writes a fix, verifies it, attaches visual or trace evidence to a PR, and monitors post-release telemetry to confirm the fix holds.
 
@@ -200,7 +229,7 @@ Two safe starting points:
 > [!important] How trust compounds overnight
 > Imagine waking up to 20 agent-written PRs and spotting that one copied an outdated workaround. You trace it to the legacy file, delete that workaround, and add a CI check forbidding it. **Tomorrow's agents start in a better codebase.** None of them remembers your correction — *the codebase remembers it for them*. Repeat that cycle long enough, and a team scales from babysitting 2 agents to trusting hundreds.
 
-### Benefits and trade-offs
+### 2.7 Benefits and trade-offs
 
 | Dimension | Key benefit | Trade-off / risk to manage |
 | --- | --- | --- |
@@ -210,7 +239,9 @@ Two safe starting points:
 | **Correctness on hard logic** | Makes formal methods (TLA+, Kani, Lean) and deep property-based testing economically viable on product teams. | Applying formal proofs to simple CRUD wastes time and compute; requires discipline on *where* to apply rigor. |
 | **Review speed and confidence** | Reviewing videos, traces, and visual statecharts is faster and higher-signal than auditing long raw diffs. | Weak evidence artifacts create false confidence; teams must continuously audit whether evidence proves the right thing. |
 
-### A 4-phase rollout roadmap
+*Table 3: Benefits and trade-offs of the agent-native SDLC by dimension.*
+
+### 2.8 A 4-phase rollout roadmap
 
 Although the original article uses **Grok Bot** and **Grok Build** as concrete examples, every architectural principle is vendor-agnostic — it works with Claude Code, Codex, OpenCode, Cursor, or a mix of local and cloud agents.
 
@@ -242,7 +273,7 @@ Although the original article uses **Grok Bot** and **Grok Build** as concrete e
 3. Expand cloud agents across additional repositories using the proven verification-CLI template.
 4. Schedule recurring "bonsai pruning" sessions (monthly or per sprint) to refactor emerging debt before agents amplify it.
 
-### Concrete use cases
+### 2.9 Concrete use cases
 
 | Use case | How the agentic SDLC handles it | Verification artifact | Highest-leverage constraint |
 | --- | --- | --- | --- |
@@ -254,7 +285,9 @@ Although the original article uses **Grok Bot** and **Grok Build** as concrete e
 | **6. Security and crypto migrations (e.g., post-quantum / dependency upgrades)** | Agent upgrades libraries/APIs across many services, validates compatibility fixtures, and runs integration smoke tests. | Passing fixture/contract suite plus security scan output. | Static security rules plus typed API boundaries. |
 | **7. Internal ops tools and automation scripts** | Agents own end-to-end changes on internal dashboards/CLIs with dry-run harnesses, serving as a proving ground for full loops. | Dry-run diff plus staging execution log. | Strict parameter validation plus idempotent staging harness. |
 
-### Cost structure, pricing, and ROI economics
+*Table 4: Seven concrete agentic SDLC use cases with their verification artifacts and highest-leverage constraints.*
+
+### 2.10 Cost structure, pricing, and ROI economics
 
 Total cost splits into three buckets: (1) AI platform/model spend, (2) engineering and CI infrastructure investment, and (3) expected economic return.
 
@@ -271,6 +304,8 @@ Total cost splits into three buckets: (1) AI platform/model spend, (2) engineeri
 | **Grok Enterprise** | Custom (sales) | SSO/SCIM, audit logs, zero data retention, isolated data planes / customer-managed keys | Regulated enterprises |
 | **API (`grok-build-0.1`, 256K ctx)** | **\$1.00 / 1M input** · **\$0.20 / 1M cached input** · **\$2.00 / 1M output** | Pay-per-token programmatic integration into custom CI/CD, bots, or gateways (note: >200K prompts may incur higher tiers) | Custom pipelines, high-volume automated triage, multi-model routing |
 
+*Table 5: Dated vendor pricing snapshot for Grok Build plans and API (December 2026). Prices, quotas, and model names change; verify current pricing before budgeting.*
+
 > [!tip] Token-cost math for autonomous loops
 > Because coding agents re-read the same repository prefix and system prompt across many verify-and-retry turns, **prompt caching is the number-one cost lever** (\$0.20/M cached vs. \$1.00/M uncached = **80% input savings** on `grok-build-0.1`). Combine caching with **model routing** (cheap/fast models for lint cleanup, exploration, and triage; frontier models for architecture and formal proofs) — see [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing|Caching and Model Routing]].
 
@@ -286,6 +321,12 @@ Those cost levers only pay off against a real bill, so treat the vendor figures 
 3. **Higher CI and sandbox compute bills:** autonomous retry loops run builds, headless browsers, integration tests, and model checkers **3x–10x more often** than human-only workflows; fast incremental builds and test-impact selection directly cut CI spend.
 4. **Rule and eval maintenance:** periodic ablation evals on `AGENTS.md` / skills and maintenance of TLA+/Kani specs on critical modules.
 5. **Security and governance overhead:** sandboxing untrusted agent execution, secret isolation (never exposing production credentials to agent runners), and approval gates for production deploys.
+
+The cost identity for an autonomous loop of $R$ retries with cache-hit fraction $h$ and per-turn uncached token count $T$ is:
+
+$$C_{\text{loop}} = R \cdot \frac{T}{10^6}\Bigl((1-h)P_{\text{in}} + h P_{\text{cached}}\Bigr) + \frac{T_{\text{out}} R}{10^6}P_{\text{out}} + C_{\text{CI}}$$
+
+Symbol legend: $R$ verify-and-retry turns per task; $T$ reran input prefix tokens; $h$ fraction served from prefix cache; $P_{\text{in}}, P_{\text{cached}}, P_{\text{out}}$ per-million-token prices; $C_{\text{CI}}$ extra build/test/sandbox compute cost. Increasing $h$ via cache-friendly ordering and reducing $R$ via faster first-pass verification both directly shrink the dominant term.
 
 > [!question]- Think first: A team gives coding agents to every developer but keeps line-by-line human review and manual bug reproduction. Where does throughput cap, and what is the first environment investment that lifts it?
 > **Solution:** Throughput stays capped at how many lines a human can read and verify per hour, and every failed hypothesis requires an engineer to run the app and explain the bug back in chat. The first high-leverage investment is a deterministic verification CLI plus feature navigation map for the highest-churn feature, with an evidence-first rule that specifies the required proof artifact before the task starts.
@@ -325,6 +366,8 @@ Rule files also accumulate without pruning, which is why ablation testing belong
 | Rollout creates outages or low trust | Jumped straight to broad full autonomy | Start with triage-only across product or full loop on one low-blast-radius internal tool; expand after metrics prove out |
 | CI costs explode under autonomous retries | Retry loops run builds/browsers/checkers 3x–10x more | Incremental builds, test-impact selection, caching, model routing, and budget caps |
 
+*Table 6: Agentic SDLC failure modes, causes, and fixes.*
+
 Bad versus good:
 
 - **Bad:** "Add a prose rule telling agents not to use `any`." **Good:** "Turn on a custom lint rule in CI, let agents clean historical violations, and delete the `eslint-disable` example that taught them."
@@ -343,48 +386,87 @@ Bad versus good:
 | Full autonomous loop | One low-blast-radius internal tool with reliable harness | Core customer-facing repositories on day one |
 | Cost governance and caching | Every autonomous verify-and-retry loop above toy scale | Single request with no prefix reuse |
 
+*Table 7: When each agentic SDLC practice is worth it and when it is overkill or risky.*
+
 Anti-patterns: writing prose rules instead of fixing the misleading example; treating formal tools as a checkbox that "proves every reachable state" of arbitrary code; measuring rollout by PR count rather than first-pass verification rate and escaped defect rate; skipping the hidden harness and CI compute budget; copying vendor-commissioned ROI figures without independent verification.
 
-## 6. Sources and evolution
+## 6. Key takeaways
 
-- **Grok Build News — "Reinventing the SDLC around superintelligence" (14 Dec 2026):** commercial-kitchen analogy, legacy vs agent-native workflow diagram, the five pillars (codebase as memory with viral suppression examples, autonomous verification table and evidence-first rule, formal verification tool table and layer warning, inverted pyramid with rule ablation, closed feedback loop with graduated autonomy), benefits/trade-offs table, 4-phase rollout roadmap, concrete use-case table, cost buckets, hidden costs, key takeaways.
-- **Grok Pricing and Plans (Dec 2026):** consumer, Teams, Business, and Enterprise tiers, `grok-build-0.1` API pricing and caching discount — treated as a dated vendor snapshot with a rigor warning.
-- **Forrester Consulting / SpaceX Super Intelligence — "The Total Economic Impact of Grok Build" (7 Dec 2026):** commissioned ROI benchmarks (405% ROI, $9.6M NPV, <6-month payback, ~30% productivity lift) — flagged as vendor-commissioned modeling.
-- **See also:** [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Eval_Harnesses_CI_CD_And_Swiss_Cheese|Eval Harnesses, CI/CD, and Swiss Cheese]] for evaluation pipelines and gates; [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Memory_And_Repo_Maps|Agent Memory and Repo Maps]] for codebase-as-memory structures; [[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing|Caching and Model Routing]] for the cost levers.
+- Code writing is no longer the bottleneck; human line-by-line review caps throughput unless verification moves into the environment.
+- The codebase is the agent's long-term memory: one legacy suppression becomes a viral pattern, so fix the source example before writing prose rules [1].
+- Give agents "hands and eyes": deterministic verification CLIs, feature navigation maps, and evidence artifacts specified before the fix.
+- Distinguish model checking (abstract model), bounded checking (code up to bound), and deductive verification (specification plus refinement); never claim they all prove production code.
+- Promote recurring corrections up the Inverted Pyramid: codebase/API → static analysis/CI → runtime/formal verification → prose → human review.
+- Run rule bankruptcy and ablation tests on `AGENTS.md`; delete zero-lift rules or promote them to mechanical constraints.
+- Start graduated autonomy: triage-only across the product or full loop on one low-blast-radius tool, tracking first-pass verification rate and escaped defect rate.
+- Treat vendor pricing and commissioned ROI as a dated baseline; budget hidden cleanup, harness, CI compute, and governance costs, and use caching plus model routing for retry loops [2][3][4].
 
 ## Active recall
 
-**Question 1:** Why can leaving a single `eslint-disable` comment in a legacy file become far more dangerous in an agentic SDLC than in a human-only team?
+### Question 1
 
-> [!info]- Solution
+Why can leaving a single `eslint-disable` comment in a legacy file become far more dangerous in an agentic SDLC than in a human-only team?
+
+> [!success]- Show solution
 > **Answer:** Agents treat the codebase as in-context memory and lack tribal history. They copy the suppression whenever a rule blocks them, and each new copy makes the anti-pattern look even more established to subsequent agents (viral spread).
 >
 > **Why:** Experienced human engineers carry invisible context about why an exception existed; an agent sees only the existing pattern and treats it as house style.
 
-**Question 2:** An engineer notices agents repeatedly making the same mistake across PRs. According to the Inverted Pyramid of Constraints, what is the strongest fix versus the weakest fix?
+### Question 2
 
-> [!info]- Solution
+An engineer notices agents repeatedly making the same mistake across PRs. According to the Inverted Pyramid of Constraints, what is the strongest fix versus the weakest fix?
+
+> [!success]- Show solution
 > **Answer:** Strongest: refactor the codebase/API so the bad pattern is hard or impossible to express (followed by a CI lint or type check). Weakest: continuing to leave one-off human PR review comments or piling contradictory prose rules into `AGENTS.md`.
 >
 > **Why:** Constraints higher in the pyramid work even on agents that never read documentation, while prose is advisory and human review is not a durable memory mechanism for recurring rules.
 
-**Question 3:** What is "rule ablation" and why should teams run it on `AGENTS.md` / skills?
+### Question 3
 
-> [!info]- Solution
+What is "rule ablation" and why should teams run it on `AGENTS.md` / skills?
+
+> [!success]- Show solution
 > **Answer:** Turning off a rule and running representative tasks or evals with and without it. If removing the rule makes no measurable difference, it is wasting context window and should be deleted or converted into an enforceable lint or API constraint.
 >
 > **Why:** Bloated rule files grow stale and contradict each other; ablation provides evidence of lift instead of assuming every written instruction helps.
 
-**Question 4:** When is formal verification (TLA+, Kani, Lean) worth adding, and what does each tool family actually establish?
+### Question 4
 
-> [!info]- Solution
+When is formal verification (TLA+, Kani, Lean) worth adding, and what does each tool family actually establish?
+
+> [!success]- Show solution
 > **Answer:** Worth adding on state-heavy user flows (distributed notifications, billing/auth state machines) and intricate core algorithms where subtle bugs slip past ordinary unit tests; overkill on simple CRUD where types, lints, and runtime tests already catch errors cheaply. TLA+ model-checks an abstract state machine, Alloy finds relational counterexamples within bounded scope, Kani/CBMC bounded-check actual Rust/C code up to a bound, and Lean/Rocq/Dafny/Verus deductively verify a specification or verified implementation — which still needs a refinement link to arbitrary production code.
 >
 > **Why:** Model checking, bounded checking, and deductive verification give different guarantees; failing to distinguish them creates false confidence that the shipped implementation has been proven.
 
-**Question 5:** What is the most effective way to start building an autonomous feedback loop without risking production outages?
+### Question 5
 
-> [!info]- Solution
+What is the most effective way to start building an autonomous feedback loop without risking production outages?
+
+> [!success]- Show solution
 > **Answer:** Start small: either run agents in triage/reproduction-only mode across the product until diagnoses prove reliable, or run a full end-to-end loop on a single low-risk internal tool before expanding to core repositories.
 >
 > **Why:** Graduated autonomy lets teams harden the environment (fix misleading examples, build verification CLIs, add CI rules) on every recurring failure before granting broader write and release authority.
+
+### Question 6
+
+An autonomous coding loop has a 12% prefix cache hit rate and averages 9 verify-and-retry turns per task. Which two levers reduce cost most, and how do you verify the result?
+
+> [!success]- Show solution
+> **Answer:** Raise the cache hit fraction $h$ by placing stable system prompts, tool schemas, and repository prefix first in a cache-friendly order, and reduce retries $R$ by improving first-pass verification (better verification CLI, feature map, evidence-first prompts, fewer ambiguous APIs). Track `cached_tokens / prompt_tokens`, first-pass verification rate, and escaped defect rate before and after.
+>
+> **Why:** In $C_{\text{loop}} = R\frac{T}{10^6}((1-h)P_{\text{in}} + h P_{\text{cached}}) + \frac{T_{\text{out}}R}{10^6}P_{\text{out}} + C_{\text{CI}}$, both $h$ and $R$ multiply the dominant input term, and codebase cleanup reduces $R$ permanently across all future tasks.
+
+## References
+
+[1] Maarten Grootendorst & Jay Alammar (2025/2026 Early Release). *An Illustrated Guide to AI Agents.* O'Reilly Media. ISBN 979-8-341-66269-8. — Primary book: Ch. 4 Memory (codebase as external memory) and Ch. 5 Tooling (verification tools as hands and eyes).
+
+[2] Carlos E. Jimenez, John Yang, Alexander Wettig et al. (2023). *SWE-bench: Can Language Models Resolve Real-World GitHub Issues?* arXiv:2310.06770. https://arxiv.org/abs/2310.06770 — Benchmark measuring autonomous resolution of real software issues with execution-based tests.
+
+[3] Chunqiu Steven Xia, Yinlin Deng, Soren Dunn et al. (2024). *Agentless: Demystifying LLM-based Software Engineering Agents.* arXiv:2407.01489. https://arxiv.org/abs/2407.01489 — Simple localization-and-repair pipelines can rival heavier autonomous agent scaffolds.
+
+[4] Hunter Lightman, Vineet Kosaraju, Yura Burda et al. (2023). *Let's Verify Step by Step.* arXiv:2305.20050. https://arxiv.org/abs/2305.20050 — Process supervision and verification substantially improve reasoning correctness.
+
+[5] Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024). *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Validators and graders must themselves be validated against human judgment.
+
+[6] Grok Build News — *Reinventing the SDLC around superintelligence* (14 Dec 2026); Grok Pricing and Plans (Dec 2026); Forrester Consulting / SpaceX Super Intelligence — *The Total Economic Impact of Grok Build* (7 Dec 2026). — Commercial basis for the five pillars, rollout roadmap, and dated vendor pricing/ROI snapshot (flagged as vendor-sourced).

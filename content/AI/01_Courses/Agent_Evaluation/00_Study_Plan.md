@@ -5,15 +5,15 @@ level: advanced
 status: consolidated
 sources:
   - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly, 2026)"
-  - "Anthropic, Demystifying Evals for AI Agents"
-  - "Anthropic, A Statistical Approach to Model Evaluations"
-  - "Zheng et al., Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena (2023)"
-  - "Yao et al., τ-bench and τ²-bench (2024–2025)"
-  - "Chen et al., Evaluating Large Language Models Trained on Code (2021)"
-  - "Chen et al., CORE-Bench (2024)"
-  - "OpenAI, Introducing SWE-bench Verified"
-  - "Terminal-Bench and Inspect AI documentation"
-  - "Berkeley Function Calling Leaderboard (BFCL)"
+  - "Zheng et al., Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena (2023), arXiv:2306.05685"
+  - "Chen et al., Evaluating Large Language Models Trained on Code (2021), arXiv:2107.03374"
+  - "Yao et al., τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains (2024), arXiv:2406.12045"
+  - "Shankar et al., Who Validates the Validators? (2024), arXiv:2404.12272"
+  - "Jimenez et al., SWE-bench: Can Language Models Resolve Real-World GitHub Issues? (2023), arXiv:2310.06770"
+  - "Cohen, A Coefficient of Agreement for Nominal Scales (1960)"
+  - "Rogan & Gladen, Estimating Prevalence from the Results of a Screening Test (1978)"
+  - "Wilson, Probable Inference, the Law of Succession, and Statistical Inference (1927)"
+  - "McNemar, Note on the Sampling Error of the Difference Between Correlated Proportions (1947)"
 related:
   - "[[AI/01_Courses/Agent_Evaluation/Agent_Evaluation|Agent Evaluation]]"
   - "[[AI/03_Labs_And_Practice/Agent_Evaluation/01_Agent_Eval_7_Labs|01 — Hands-on agent eval labs]]"
@@ -27,7 +27,7 @@ tags:
   - study-plan
   - course
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # 00 — Agent evaluation study plan (16 daily skills)
@@ -189,7 +189,7 @@ You are an Incident Commander running the post-mortem after a model upgrade sile
 
 Confidence is a self-report; the Solo pass column is the one that counts.
 
-Keep tracker entries to skills, dates, and results — never employer, client, or internal project details.
+**Public-safety reminder:** keep tracker entries and learner notes public-safe — record only skills, dates, and results; never employer, client, internal project, hostname, ticket, or local filesystem path details.
 
 ## Next step
 

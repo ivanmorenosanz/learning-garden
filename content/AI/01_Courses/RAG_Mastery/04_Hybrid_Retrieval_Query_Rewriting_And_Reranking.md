@@ -4,12 +4,13 @@ domain: AI
 level: intermediate
 status: consolidated
 sources:
-  - "Qdrant — Hybrid and Multi-Stage Queries"
-  - "Qdrant — Hybrid Search with Reranking"
-  - "Microsoft Azure Architecture Center — RAG Information Retrieval Phase"
-  - "Anthropic — Contextual Retrieval and Reranking Benchmarks"
+  - "Robertson & Zaragoza (2009) — The Probabilistic Relevance Framework: BM25 and Beyond"
+  - "Cormack et al. (2009) — Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods"
+  - "Anthropic (2024) — Contextual Retrieval in AI Systems"
+  - "Chip Huyen (2025) — AI Engineering: Building Applications with Foundation Models"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
+  - "[[AI/01_Courses/RAG_Mastery/00_Study_Plan|00 — RAG Mastery study plan]]"
   - "[[AI/01_Courses/RAG_Mastery/RAG|RAG Mastery]]"
   - "[[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Hybrid_Retrieval_BM25_RRF_And_Reranking|Hybrid Retrieval, BM25, RRF, and Reranking]]"
   - "[[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Embeddings_And_Vector_Search|Embeddings and Vector Search]]"
@@ -23,73 +24,22 @@ tags:
   - rrf
   - reranking
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
-# 04 — Hybrid Retrieval, Query Rewriting, and Reranking
+# 04 — Hybrid retrieval, query rewriting, and reranking
 
-> Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Course: [[AI/01_Courses/RAG_Mastery/RAG|RAG Mastery]] · Prev: [[AI/01_Courses/RAG_Mastery/03_Vector_Embeddings_And_Similarity_Search|03 — Vector embeddings and similarity search]] · Next: [[AI/01_Courses/RAG_Mastery/05_RAG_Evaluation_And_Security|05 — RAG evaluation and security]]
+> Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Theme: [[AI/01_Courses/RAG_Mastery/RAG#Theme 2 — Vector search, hybrid retrieval, and ranking|Theme 2 — Vector search, hybrid retrieval, and ranking]] · Prev: [[AI/01_Courses/RAG_Mastery/03_Vector_Embeddings_And_Similarity_Search|03 — Vector embeddings and similarity search]] · Next: [[AI/01_Courses/RAG_Mastery/05_RAG_Evaluation_And_Security|05 — RAG evaluation and security]]
+
+> [!abstract] Abstract
+> Dense single-vector retrieval captures paraphrase meaning but loses exact identifiers, while lexical BM25 scores rare terms precisely through inverse document frequency, term-frequency saturation, and length normalization [1][4]. Production RAG therefore retrieves in parallel with dense and BM25 indexes and fuses the two ranked lists with Reciprocal Rank Fusion (RRF), a scale-free rank formula that outperforms fixed weighted score sums and several learned rank-aggregation baselines because cosine and BM25 scores are not calibrated to each other [2][4]. A cross-encoder then rescoring 50–150 merged candidates with full query–chunk attention raises precision before a 5–15-passage context is assembled [3]. This chapter derives BM25 and RRF step by step, applies query condensing, decomposition, step-back prompting, and HyDE, and maps when single-pass RAG should give way to agentic RAG, Corrective RAG, Self-RAG, or GraphRAG [1][2][3][4].
 
 **In one sentence:** Dense vectors miss exact identifiers and BM25 misses paraphrases, so production RAG fuses both rankings with RRF, reranks the merged candidates with a cross-encoder, and rewrites messy user queries before searching.
 
-## Chapter objective
+**If you remember only one thing:** Fuse ranked lists by rank (RRF, $k=60$), not by raw scores, then let a cross-encoder rerank a wide candidate set down to a small cited context.
 
-By the end of this chapter you will be able to:
-
-- Explain and apply BM25 term weighting, saturation, and length normalization.
-- Compute Reciprocal Rank Fusion by hand and compare it with distribution-based score fusion.
-- Add a cross-encoder reranking stage with candidate limits and a relevance floor.
-- Apply conversational condensing, query decomposition, step-back prompting, and HyDE.
-- Decide when single-pass RAG is insufficient and choose among agentic RAG, CRAG, Self-RAG, and GraphRAG.
-
-## Prerequisites
-
-- Completed [[AI/01_Courses/RAG_Mastery/03_Vector_Embeddings_And_Similarity_Search|Chapter 03 — Vector embeddings and similarity search]].
-- Read [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Hybrid_Retrieval_BM25_RRF_And_Reranking|Hybrid Retrieval, BM25, RRF, and Reranking]] for the complete formulas, worked examples, and architecture comparison.
-- Optional: review [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Embeddings_And_Vector_Search|Embeddings and Vector Search]] for the architecture table behind dense, sparse, and cross-encoder stages.
-
-## Guided walkthrough
-
-Single-vector embeddings compress a 500-token chunk into one vector, which works for paraphrases but loses exact identifiers such as error codes, hostnames, and ticket numbers. Hybrid retrieval combines lexical precision with semantic recall, then uses a reranker to restore accuracy.
-
-### Key idea 1 — Why dense-only fails on technical text
-
-| Query type | Example | Dense alone | BM25 alone | Hybrid |
-|---|---|---|---|---|
-| Exact error or case ID | "What causes error `0x80070005` in `INC-3908`?" | Averages hex digits into a generic error concept | Matches exact tokens | Exact ID plus surrounding context |
-| Acronym, hostname, SKU | "Which database runs on `APP-SRV-01` for Tenant A?" | Splits an unseen hostname into arbitrary subwords | High weight on the rare string | Exact server plus architectural role |
-| Conceptual paraphrase | "Why does the screen freeze when opening an app?" | Matches the timeout description | Zero shared words | Semantic match preserved |
-
-BM25 scores each query term using inverse document frequency, term frequency saturation, and document length normalization:
-
-$$\text{BM25}(D, Q) = \sum_{i=1}^{n} \text{IDF}(q_i) \cdot \frac{f(q_i, D) \cdot (k_1 + 1)}{f(q_i, D) + k_1 \cdot (1 - b + b \cdot \frac{|D|}{\text{avgdl}})}$$
-
-Rare identifiers receive a large IDF multiplier, repeated terms saturate around $k_1 + 1$ with $k_1$ around 1.2–1.5, and length normalization with $b$ around 0.75 penalizes long chunks that mention a term once by chance.
-
-### Key idea 2 — Reciprocal Rank Fusion
-
-Raw scores cannot be added directly: cosine similarity is bounded and clustered, while BM25 is unbounded and varies with query length. RRF discards magnitudes and uses only each chunk's rank in each retriever:
-
-$$\text{RRF}(d) = \sum_{m \in \{\text{dense}, \text{bm25}\}} \frac{w_m}{k + r_m(d)}$$
-
-Using $k = 60$ and equal weights, consider a query like *"Tenant A image-versioning rollback wait time"*:
-
-| Chunk | Description | Dense rank | BM25 rank | RRF calculation | Final rank |
-|---|---|---|---|---|---|
-| **B** | Exact Tenant A rollback runbook | #2 | #2 | $1/62 + 1/62 = 0.03226$ | **#1** |
-| C | Tenant A inventory listing mentioning "Tenant A" many times | #18 | #1 | $1/78 + 1/61 = 0.02921$ | #2 |
-| A | Generic image rollback guide without tenant scope | #1 | not in top 50 | $1/61 = 0.01639$ | #3 |
-
-Dense alone would promote the wrong-environment guide; BM25 alone would reward keyword stuffing. RRF promotes the chunk endorsed by both retrievers.
-
-Distribution-based score fusion normalizes scores per query using mean and standard deviation, which can help when one retriever has a large score lead. Start with RRF because it has no calibration to break, and benchmark DBSF once you have a labeled evaluation set. Full details are in [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Hybrid_Retrieval_BM25_RRF_And_Reranking|Hybrid Retrieval, BM25, RRF, and Reranking]].
-
-> [!question]- Think first: A query with two rare error codes makes BM25 scores huge and cosine scores stay near 0.8. What happens if you fuse with a fixed weighted sum?
-> The raw BM25 score dominates and dense retrieval effectively disappears. RRF removes scale dependence by using rank positions instead.
-
-### Key idea 3 — Cross-encoder reranking
-
-Hybrid search plus RRF casts a wide net for high recall, typically 50–150 candidates. A cross-encoder reranker then performs full token-by-token cross-attention between the query and each candidate, recognizing negation, causal direction, and scope conditions. It outputs a calibrated relevance score; keep the top 5–15 chunks and drop candidates below a minimum relevance floor so noise never reaches the prompt.
+> [!info] New to hybrid search and reranking?
+> Imagine two librarians answering your question. One is great at concepts: show her "freezing app" and she finds "application timeout." The other is a walking index: show her `0x80070005` and she finds the exact ticket where that code appears. Hybrid search asks both, merges their shortlists by mutual endorsement rather than by incompatible point systems, and then sends a careful editor to read the top stack of shortlisted pages side by side and pick the truly relevant ones.
 
 ```mermaid
 flowchart LR
@@ -103,7 +53,85 @@ flowchart LR
     TOP --> LLM["Grounded prompt + answer"]
 ```
 
-### Key idea 4 — Query transformation before retrieval
+*Figure 1: The hybrid retrieval and reranking pipeline. A rewritten query hits dense and BM25 retrievers in parallel, Reciprocal Rank Fusion merges their ranked lists, and a cross-encoder reranks the merged candidates before prompt assembly [1][2][4].*
+
+## 1. Why dense-only fails on technical text
+
+Single-vector embeddings compress a 500-token chunk into one vector, which works for paraphrases but loses exact identifiers such as error codes, hostnames, and ticket numbers. Hybrid retrieval combines lexical precision with semantic recall, then uses a reranker to restore accuracy.
+
+| Query type | Example | Dense alone | BM25 alone | Hybrid |
+|---|---|---|---|---|
+| Exact error or case ID | "What causes error `0x80070005` in `INC-3908`?" | Averages hex digits into a generic error concept | Matches exact tokens | Exact ID plus surrounding context |
+| Acronym, hostname, SKU | "Which database runs on `APP-SRV-01` for Tenant A?" | Splits an unseen hostname into arbitrary subwords | High weight on the rare string | Exact server plus architectural role |
+| Conceptual paraphrase | "Why does the screen freeze when opening an app?" | Matches the timeout description | Zero shared words | Semantic match preserved |
+
+*Table 1: Failure modes of dense-only and BM25-only retrieval across three query types. Hybrid retrieval preserves both exact-token precision and semantic paraphrase recall [1][4].*
+
+## 2. BM25 term weighting by hand
+
+BM25 scores each query term using inverse document frequency, term frequency saturation, and document length normalization [1]:
+
+$$\text{BM25}(D, Q) = \sum_{i=1}^{n} \text{IDF}(q_i) \cdot \frac{f(q_i, D) \cdot (k_1 + 1)}{f(q_i, D) + k_1 \cdot \left(1 - b + b \cdot \frac{|D|}{\text{avgdl}}\right)}$$
+
+where:
+
+- $D$ is a candidate document or chunk and $Q = (q_1, \ldots, q_n)$ is the tokenized query;
+- $f(q_i, D)$ is the term frequency of $q_i$ in $D$;
+- $|D|$ is the length of $D$ in tokens;
+- $\text{avgdl}$ is the average document length in the corpus;
+- $k_1$ controls term-frequency saturation (commonly 1.2–1.5);
+- $b \in [0,1]$ controls length normalization (commonly 0.75);
+- $\text{IDF}(q_i)$ is the inverse document frequency of term $q_i$, typically $\ln\left(1 + \frac{N - n(q_i) + 0.5}{n(q_i) + 0.5}\right)$ with collection size $N$ and document frequency $n(q_i)$.
+
+Rare identifiers receive a large IDF multiplier, repeated terms saturate around $k_1 + 1$ with $k_1$ around 1.2–1.5, and length normalization with $b$ around 0.75 penalizes long chunks that mention a term once by chance.
+
+> [!question]- Think first: A long chunk mentions error code `0x80070005` once, while a short chunk mentions it once too. Which BM25 factor penalizes the long chunk, and which factor stops a chunk that repeats "the" 50 times from dominating?
+> **Solution:** Length normalization through $b$ and $|D|/\text{avgdl}$ mildly penalizes the longer chunk for a single occurrence; term-frequency saturation through $k_1$ caps repeated-term gains so the 50th mention adds far less than the first, and IDF already gives common words like "the" near-zero weight.
+
+## 3. Reciprocal Rank Fusion
+
+Raw scores cannot be added directly: cosine similarity is bounded and clustered, while BM25 is unbounded and varies with query length. RRF discards magnitudes and uses only each chunk's rank in each retriever [2]:
+
+$$\text{RRF}(d) = \sum_{m \in \{\text{dense}, \text{bm25}\}} \frac{w_m}{k + r_m(d)}$$
+
+where:
+
+- $d$ is a candidate chunk;
+- $m$ indexes the retrievers (here dense and lexical BM25);
+- $r_m(d)$ is the 1-based rank of $d$ in retriever $m$'s list;
+- $w_m$ is an optional per-retriever weight (commonly $w_m = 1$);
+- $k$ is a smoothing constant (commonly $k = 60$) that dampens the gap between top ranks so one retriever cannot dominate.
+
+Using $k = 60$ and equal weights, consider a query like *"Tenant A image-versioning rollback wait time"*:
+
+| Chunk | Description | Dense rank | BM25 rank | RRF calculation | Final rank |
+|---|---|---|---|---|---|
+| **B** | Exact Tenant A rollback runbook | #2 | #2 | $1/62 + 1/62 = 0.03226$ | **#1** |
+| C | Tenant A inventory listing mentioning "Tenant A" many times | #18 | #1 | $1/78 + 1/61 = 0.02921$ | #2 |
+| A | Generic image rollback guide without tenant scope | #1 | not in top 50 | $1/61 = 0.01639$ | #3 |
+
+*Table 2: Worked Reciprocal Rank Fusion calculation with $k = 60$ and equal weights. Chunk B is endorsed near the top by both retrievers and therefore wins over single-retriever leaders [2].*
+
+Dense alone would promote the wrong-environment guide; BM25 alone would reward keyword stuffing. RRF promotes the chunk endorsed by both retrievers.
+
+Distribution-based score fusion (DBSF) normalizes scores per query using mean and standard deviation, which can help when one retriever has a large score lead. Start with RRF because it has no calibration to break, and benchmark DBSF once you have a labeled evaluation set. Full details are in [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Hybrid_Retrieval_BM25_RRF_And_Reranking|Hybrid Retrieval, BM25, RRF, and Reranking]].
+
+> [!question]- Think first: A query with two rare error codes makes BM25 scores huge and cosine scores stay near 0.8. What happens if you fuse with a fixed weighted sum?
+> **Solution:** The raw BM25 score dominates and dense retrieval effectively disappears. RRF removes scale dependence by using rank positions instead, so both retrievers contribute comparably regardless of score magnitude.
+
+Keep the following production caveat in mind before tuning BM25 or comparing reranker models.
+
+> [!warning] Technical rigor note
+> Reranker model names and benchmark values in the source material are time-sensitive; verify current models and measure recall and latency on your own corpus. BM25 defaults vary by library (`k1` between 1.2 and 1.5, `b` around 0.75) and toy tutorials often use very small chunks that are not production defaults. The RRF worked example was rewritten with a generic tenant release-runbook scenario.
+
+## 4. Cross-encoder reranking
+
+Hybrid search plus RRF casts a wide net for high recall, typically 50–150 candidates. A cross-encoder reranker then performs full token-by-token cross-attention between the query and each candidate, recognizing negation, causal direction, and scope conditions. It outputs a calibrated relevance score; keep the top 5–15 chunks and drop candidates below a minimum relevance floor so noise never reaches the prompt. Anthropic's evaluation reported Top-20 retrieval failure dropping from 2.9% after contextual embeddings plus contextual BM25 to 1.9% after adding a reranker [3].
+
+> [!question]- Think first: Why use a cross-encoder only on a candidate set rather than the full index?
+> **Solution:** It runs a full transformer pass per query–chunk pair, which is too slow for thousands or millions of chunks but precise on 50–150. Pairing fast high-recall retrieval with expensive high-precision reranking matches each model to its economics.
+
+## 5. Query transformation before retrieval
 
 | Pattern | When to use | How it works |
 |---|---|---|
@@ -112,9 +140,14 @@ flowchart LR
 | **Step-back prompting** | Deep troubleshooting edge cases | Retrieve both the specific symptom query and a broader architectural concept query |
 | **HyDE** | Zero-shot conceptual queries where question wording differs from documentation | Generate a hypothetical answer passage for dense retrieval while keeping the real query words for BM25 |
 
+*Table 3: Four query transformation patterns, their best-fit situations, and how each changes retrieval. Conversational condensing is the highest-value default for chat interfaces [3][4].*
+
 HyDE should not run without BM25 because the hypothetical passage may invent internal acronyms. Conversational condensing is the highest-value default for any chat interface.
 
-### Key idea 5 — When single-pass RAG is not enough
+> [!question]- Think first: When should conversational query condensing run?
+> **Solution:** On every multi-turn session after the first turn, before embedding or searching. Follow-up messages contain pronouns and omitted context that cause poor retrieval if sent raw.
+
+## 6. When single-pass RAG is not enough
 
 - **Agentic RAG** exposes search and read-section tools so the model can follow cross-references like "for firewall rules, see the network page".
 - **Corrective RAG (CRAG)** grades retrieved chunks as correct, ambiguous, or incorrect and rewrites or expands the query before generation when relevance is low.
@@ -124,60 +157,110 @@ HyDE should not run without BM25 because the hypothetical passage may invent int
 The full architecture table and trade-offs live in [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Hybrid_Retrieval_BM25_RRF_And_Reranking|Hybrid Retrieval, BM25, RRF, and Reranking]].
 
 > [!question]- Think first: Users ask "What are the main themes across all 300 incident reports?" Top-K retrieval returns ten unrelated chunks. Which architecture change addresses this?
-> A global sensemaking question needs GraphRAG community summaries or a structured aggregation tool, not a larger top-K vector query.
+> **Solution:** A global sensemaking question needs GraphRAG community summaries or a structured aggregation tool, not a larger top-K vector query, because the answer requires a corpus-level synthesis rather than one local passage.
 
-## Practical application
+## 7. Practical application
 
 Implement RRF for a two-retriever toy query and compare the merged ranking with each retriever's order. Then add a reranker threshold.
 
 ```python
-# Pseudocode:
-# dense_ranks = {"B": 2, "A": 1, "C": 18}
-# bm25_ranks  = {"B": 2, "C": 1}
-# rrf = {c: sum(1/(60 + r) for r in ranks if r) for c, ranks in ...}
-# sort and print; then drop candidates below 0.25 reranker score.
+from collections import defaultdict
+
+dense_ranks = {"B": 2, "A": 1, "C": 18}
+bm25_ranks = {"B": 2, "C": 1}
+k = 60
+
+rrf = defaultdict(float)
+for ranks in (dense_ranks, bm25_ranks):
+    for chunk, rank in ranks.items():
+        rrf[chunk] += 1.0 / (k + rank)
+
+for chunk, score in sorted(rrf.items(), key=lambda kv: -kv[1]):
+    print(f"{chunk}: {score:.5f}")
+
+# Simulated reranker scores; drop candidates below 0.25:
+rerank_scores = {"B": 0.91, "C": 0.62, "A": 0.18}
+kept = [c for c, s in sorted(rerank_scores.items(), key=lambda kv: -kv[1]) if s >= 0.25]
+print("kept after floor:", kept)
 ```
 
-A correct result ranks the chunk present near the top of both lists first, and after reranking removes off-topic tail chunks. A failing result adds raw cosine and BM25 scores together or reranks only five candidates from a single retriever.
+A correct result ranks chunk B first with 0.03226, chunk C second with 0.02921, and chunk A third with 0.01639, then removes chunk A below the 0.25 floor. A failing result adds raw cosine and BM25 scores together or reranks only five candidates from a single retriever. Practice defaults live in the [[AI/03_Labs_And_Practice/Cheat_Sheets/RAG_Cheat_Sheet|RAG Cheat Sheet]]. Cross-domain notes: [[Citrix/CitrixCloud/03_Adaptive_Transport_EDT|Adaptive Transport (EDT)]] for latency-path trade-offs, and [[Monitoring/Splunk/02_Architecture_Indexing_And_SPL_Essentials|Architecture, Indexing, and SPL Essentials]] for lexical search fundamentals.
 
-## Active recall
+## Key takeaways
 
-**Question 1:** Why can raw cosine and BM25 scores not be added linearly?
+- Dense embeddings average away exact identifiers; BM25 preserves rare error codes, hostnames, SKUs, and ticket IDs through high IDF.
+- BM25 combines IDF, saturating term frequency with $k_1 \approx 1.2$–$1.5$, and length normalization with $b \approx 0.75$ [1].
+- RRF fuses rankings by $\sum_m w_m/(k + r_m(d))$ with $k = 60$, avoiding incompatible score scales and rewarding chunks endorsed by multiple retrievers [2].
+- A cross-encoder reranks 50–150 hybrid candidates and keeps the top 5–15 above a relevance floor, adding full query–chunk interaction that fast retrievers cannot afford [3].
+- Rewrite queries before searching: condense multi-turn chat, decompose comparisons, step back for troubleshooting concepts, and pair HyDE with BM25.
+- Single-pass top-K RAG is insufficient for cross-reference traversal (agentic RAG), relevance correction (CRAG), self-checked retrieval (Self-RAG), and corpus-level synthesis (GraphRAG).
 
-> [!info]- Solution
-> **Answer:** Their scales are incomparable: cosine is bounded and tightly clustered while BM25 is unbounded and depends on query terms and lengths.
+## Chapter exam
+
+Pass bar: score at least 5 of 6 questions correctly with notes and AI closed, then log your results in [[AI/01_Courses/RAG_Mastery/00_Study_Plan|00 — RAG Mastery study plan]].
+
+### Question 1
+
+Why can raw cosine and BM25 scores not be added linearly?
+
+> [!success]- Show solution
+> **Answer:** Their scales are incomparable: cosine is bounded and tightly clustered while BM25 is unbounded and depends on query terms and document lengths.
 >
-> **Why:** Any fixed weight mix will be dominated by BM25 on long rare-term queries and by cosine on short queries.
+> **Why:** Any fixed weight mix will be dominated by BM25 on long rare-term queries and by cosine on short queries; rank-based fusion avoids this calibration problem.
 
-**Question 2:** What does RRF measure instead of raw scores?
+### Question 2
 
-> [!info]- Solution
-> **Answer:** Each document's 1-based rank position in each retriever, combined as the sum of inverse rank offsets.
+What does RRF measure instead of raw scores?
+
+> [!success]- Show solution
+> **Answer:** Each document's 1-based rank position in each retriever, combined as the sum of inverse rank offsets $\sum_m w_m/(k + r_m(d))$.
 >
 > **Why:** Rank-based fusion is scale-independent and rewards chunks endorsed by multiple retrievers.
 
-**Question 3:** Why use a cross-encoder only on a candidate set rather than the full index?
+### Question 3
 
-> [!info]- Solution
-> **Answer:** It runs a full transformer pass per query-chunk pair, which is too slow for thousands of chunks but precise on 50–150.
+Using $k = 60$ and equal weights, three chunks have dense ranks `X: 1`, `Y: 4`, `Z: 10` and BM25 ranks `X: 9`, `Y: 1`, `Z` absent from top 50. Compute the RRF scores and final order.
+
+> [!success]- Show solution
+> **Answer:** $X = 1/61 + 1/69 = 0.01639 + 0.01449 = 0.03088$; $Y = 1/64 + 1/61 = 0.01563 + 0.01639 = 0.03202$; $Z = 1/70 = 0.01429$. Final order: Y (#1), X (#2), Z (#3).
 >
-> **Why:** Pairing fast high-recall retrieval with expensive high-precision reranking matches each model to its economics.
+> **Why:** Y appears at the very top of BM25 and near the top of dense, while X's weak BM25 rank slightly outweighs its dense lead, and Z is penalized for appearing in only one retriever.
 
-**Question 4:** When should conversational query condensing run?
+### Question 4
 
-> [!info]- Solution
-> **Answer:** On every multi-turn session after the first turn, before embedding or searching.
+In BM25, what do $k_1$ and $b$ control, and what happens if $b = 0$?
+
+> [!success]- Show solution
+> **Answer:** $k_1$ controls term-frequency saturation, limiting the reward for repeating a term; $b$ controls length normalization. Setting $b = 0$ disables length normalization, so long chunks that mention a term once by chance are no longer penalized relative to short chunks.
 >
-> **Why:** Follow-up messages contain pronouns and omitted context that cause poor retrieval if sent raw.
+> **Why:** The denominator term $k_1(1 - b + b\,|D|/\text{avgdl})$ becomes constant $k_1$ when $b = 0$, removing the $|D|/\text{avgdl}$ factor.
 
-## Further investigation
+### Question 5
 
-- Canonical mechanics: [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/Hybrid_Retrieval_BM25_RRF_And_Reranking|Hybrid Retrieval, BM25, RRF, and Reranking]].
-- Practice defaults: [[AI/03_Labs_And_Practice/Cheat_Sheets/RAG_Cheat_Sheet|RAG Cheat Sheet]].
-- Retrieval evaluation: [[AI/01_Courses/RAG_Mastery/05_RAG_Evaluation_And_Security|05 — RAG evaluation and security]].
-- Cross-domain notes: [[Citrix/CitrixCloud/03_Adaptive_Transport_EDT|Adaptive Transport (EDT)]] for latency-path trade-offs, and [[Monitoring/Splunk/02_Architecture_Indexing_And_SPL_Essentials|Architecture, Indexing, and SPL Essentials]] for lexical search fundamentals.
+A team's chat assistant sends raw follow-up messages like "what about the second one?" directly to dense retrieval, and their reranker evaluates only five candidates from dense-only search. Name the two highest-value fixes and why each helps.
 
-## Technical rigor note
+> [!success]- Show solution
+> **Answer:** Add conversational query condensing to rewrite the follow-up into a standalone query using recent history, and widen the candidate pool through hybrid dense + BM25 retrieval fused with RRF before cross-encoder reranking 50–150 candidates.
+>
+> **Why:** Raw follow-ups contain unresolved pronouns that retrieve poorly, and reranking only five candidates from a single retriever cannot recover a relevant chunk that dense search missed or ranked below the cut-off.
 
-> [!warning] Technical rigor note
-> Reranker model names and benchmark values in the source material are time-sensitive; verify current models and measure recall and latency on your own corpus. BM25 defaults vary by library (`k1` between 1.2 and 1.5, `b` around 0.75) and toy tutorials often use very small chunks that are not production defaults. The RRF worked example was rewritten with a generic tenant release-runbook scenario.
+### Question 6
+
+For the query "contrast the root causes across 300 incident reports", explain why raising top-K from 10 to 100 is the wrong fix and name a better architecture.
+
+> [!success]- Show solution
+> **Answer:** The question asks for corpus-level themes across all reports, not one locally relevant passage, so top-K retrieval returns many overlapping local chunks and loses global structure. Use GraphRAG to extract an entity-relationship graph and precompute community summaries, or a structured aggregation tool over incident metadata.
+>
+> **Why:** Top-K vector search optimizes local similarity to the query, whereas global sensemaking requires summarized structure built across the whole corpus.
+
+## References
+
+[1] Stephen Robertson, Hugo Zaragoza (2009). *The Probabilistic Relevance Framework: BM25 and Beyond.* Foundations and Trends in Information Retrieval, 3(4), 333–389. — Defines the probabilistic relevance framework and BM25's IDF, term-frequency saturation, and length-normalization components.
+
+[2] Gordon V. Cormack, Charles L. A. Clarke, Stefan Buettcher (2009). *Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods.* SIGIR 2009, 758–759. — Introduces Reciprocal Rank Fusion and demonstrates its effectiveness for merging ranked result lists without score calibration.
+
+[3] Anthropic (2024). *Contextual Retrieval in AI Systems.* Anthropic Engineering. https://www.anthropic.com/news/contextual-retrieval — Evaluates contextual embeddings plus contextual BM25 and reranking, reporting Top-20 retrieval failure-rate reductions and practical hybrid-query guidance.
+
+[4] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Covers term-based vs. embedding retrieval, hybrid search, query rewriting, and reranking in production RAG systems.
+
+**Next chapter:** [[AI/01_Courses/RAG_Mastery/05_RAG_Evaluation_And_Security|05 — RAG evaluation and security]] — measure the retriever and generator separately with IR metrics and RAGAS, then enforce ACL pre-filtering and layered defenses against indirect prompt injection.

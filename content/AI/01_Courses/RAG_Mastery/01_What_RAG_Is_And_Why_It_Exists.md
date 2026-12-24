@@ -6,10 +6,10 @@ status: consolidated
 sources:
   - "Lewis et al. (2020) — Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"
   - "Liu et al. (2023) — Lost in the Middle: How Language Models Use Long Contexts"
-  - "Microsoft Azure Architecture Center — Design and Develop a RAG Solution"
-  - "Microsoft Azure AI Search — RAG and generative AI overview"
+  - "Chip Huyen (2025) — AI Engineering: Building Applications with Foundation Models"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
+  - "[[AI/01_Courses/RAG_Mastery/00_Study_Plan|00 — RAG Mastery study plan]]"
   - "[[AI/01_Courses/RAG_Mastery/RAG|RAG Mastery]]"
   - "[[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle|RAG Architecture and Lifecycle]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Tokenization_And_Embeddings|Tokenization and Embeddings]]"
@@ -20,72 +20,110 @@ tags:
   - rag
   - tokenization
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
-# 01 — What RAG Is and Why It Exists
+# 01 — What RAG is and why it exists
 
-> Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Course: [[AI/01_Courses/RAG_Mastery/RAG|RAG Mastery]] · Prev: none · Next: [[AI/01_Courses/RAG_Mastery/02_Document_Parsing_Chunking_And_Contextual_Retrieval|02 — Document parsing, chunking, and contextual retrieval]]
+> Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Theme: [[AI/01_Courses/RAG_Mastery/RAG#Theme 1 — Foundations and retrieval pipeline|Theme 1 — Foundations and retrieval pipeline]] · Prev: [[AI/01_Courses/RAG_Mastery/00_Study_Plan|00 — Study plan]] · Next: [[AI/01_Courses/RAG_Mastery/02_Document_Parsing_Chunking_And_Contextual_Retrieval|02 — Document parsing, chunking, and contextual retrieval]]
+
+> [!abstract] Abstract
+> Large language models store knowledge in frozen parametric weights that cannot cite sources, enforce per-user permissions, or reflect documents published after training [1]. Retrieval-Augmented Generation (RAG) pairs a pretrained generator with a non-parametric document index whose passages are fetched at inference time, letting a model answer from fresh, exact, and auditable evidence [1]. Long-context stuffing does not eliminate retrieval because recall degrades for evidence buried in the middle of long prompts [2], while prefill latency, per-token cost, and per-user access control all scale poorly with a static full-corpus prompt [3]. This chapter defines parametric versus non-parametric memory, token-based context budgeting, prompt-cache ordering, and the decision matrix among RAG, fine-tuning, and long-context caching.
 
 **In one sentence:** RAG exists because a language model's parametric memory is frozen, lossy, and permission-blind, while external non-parametric memory is fresh, exact, citable, and filterable per user.
 
-## Chapter objective
+**If you remember only one thing:** Retrieve a small set of authorized, cited passages per query instead of hoping frozen weights or a giant prompt contain the fact.
 
-By the end of this chapter you will be able to:
+> [!info] New to RAG?
+> Think of a brilliant engineer taking a closed-book exam. She knows general theory cold, but she has never read your company's runbooks, her memory stops at a past date, and when asked for an exact wait time she guesses confidently. RAG lets her bring a small stack of sticky notes — the few exact paragraphs from the live library — onto the desk for this one question, then answer with a page citation.
 
-- Contrast parametric and non-parametric memory and explain why RAG fills the gap.
-- Estimate token counts for prose, multilingual text, code, and identifiers, and explain why tokenizer-aware sizing matters.
-- Explain why stuffing a very large context window fails on attention, latency, cost, and access control.
-- Place prompt caching correctly so dynamic retrieved chunks do not invalidate the cached prefix.
-- Choose between RAG, fine-tuning, and long-context stuffing for a given requirement.
+```mermaid
+flowchart LR
+    Q["User question + identity"] --> R["Retrieve top-K authorized chunks"]
+    D["External document index<br/>(fresh, exact, ACL-tagged)"] --> R
+    R --> C["Context window<br/>(static system rules + dynamic chunks + question)"]
+    C --> LLM["Language model<br/>(parametric weights frozen)"]
+    LLM --> A["Grounded answer with citations"]
+```
 
-## Prerequisites
+*Figure 1: The core RAG exchange. A frozen parametric model is conditioned at inference time on a small set of non-parametric passages selected from an external index, so freshness, attribution, and authorization live in the retrieval layer rather than in the weights [1][3].*
 
-- Basic familiarity with how a transformer language model generates text.
-- Review [[AI/02_Atomic_Concepts/01_Foundations/Tokenization_And_Embeddings|Tokenization and Embeddings]] for BPE mechanics and embedding basics.
-- Review [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle|RAG Architecture and Lifecycle]] for the full indexing and retrieval architecture.
-
-## Guided walkthrough
+## 1. Parametric versus non-parametric memory
 
 Every LLM application depends on two different kinds of memory. Understanding the split explains virtually every RAG design decision that follows.
 
-### Key idea 1 — Parametric versus non-parametric memory
+> [!note] Formal definition — parametric and non-parametric memory
+> **Parametric memory** is the function $p_\theta(y \mid x)$ encoded in model parameters $\theta$ learned during pretraining or fine-tuning. **Non-parametric memory** is an external store $\mathcal{D}$ of documents retrieved by a query-dependent retriever $R(x, \mathcal{D}) \to Z$, after which the generator conditions on both the query and the retrieved set: $p_\theta(y \mid x, Z)$ [1].
 
 | Memory type | Where it lives | How it is updated | Strengths | Failure modes |
 |---|---|---|---|---|
 | **Parametric memory** | Inside the billions of floating-point weights of the network | Pretraining or fine-tuning over hours or days | Fluency, general world knowledge, reasoning patterns, coding syntax | Frozen at training cutoff; knows nothing about private documents; compresses facts lossily; cannot cite sources or enforce per-user permissions |
 | **Non-parametric memory** | External searchable stores such as vector indexes, full-text indexes, and SQL databases | Instant upsert or deletion in milliseconds to seconds | Exact quotes, fresh content, clickable citations, document-level ACL filtering | Needs a retrieval pipeline that finds the right passages within the context budget |
 
-RAG bridges the two: instead of asking the model to recall facts from lossy weights, the application fetches relevant passages from non-parametric memory at runtime and places them in the context window. The chapter summary and reference architecture live in [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle|RAG Architecture and Lifecycle]].
+*Table 1: Parametric versus non-parametric memory in an LLM application. RAG bridges the two by fetching relevant passages from non-parametric memory at runtime and placing them in the context window [1].*
 
-### Key idea 2 — Tokens, not words, set the budget
+RAG bridges the two memories. Instead of asking the model to recall facts from lossy weights, the application fetches relevant passages from non-parametric memory at runtime and places them in the context window. The chapter summary and reference architecture live in [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle|RAG Architecture and Lifecycle]].
 
-LLMs read tokens from a vocabulary of roughly 100,000–200,000 subword pieces. English prose averages about one token per 0.75 words (about four characters). Spanish or German prose uses roughly 15–30% more tokens per word, and code, JSON, tables, hex identifiers, and paths consume considerably more tokens per character. Always measure chunk sizes with the actual tokenizer used by the model or embedding model, never with word or character counts. The underlying BPE mechanics are in [[AI/02_Atomic_Concepts/01_Foundations/Tokenization_And_Embeddings|Tokenization and Embeddings]].
+> [!question]- Think first: A model answers a private-SLA question confidently but with the wrong number and no source. Which memory failed, and why can't fine-tuning bind a citation to the answer?
+> **Solution:** The failure came from parametric memory: the fact was never in a retrievable store, so the model sampled a plausible number from weights. Fine-tuning blends facts across many training examples into shared weights, so it cannot point to a specific source document or exclude content per user.
 
-### Key idea 3 — Why a huge context window does not replace RAG
+## 2. Tokens, not words, set the budget
+
+LLMs read tokens from a vocabulary of roughly 100,000–200,000 subword pieces. English prose averages about one token per 0.75 words (about four characters). Spanish or German prose uses roughly 15–30% more tokens per word, and code, JSON, tables, hex identifiers, and paths consume considerably more tokens per character.
+
+A practical first-order estimate of prompt token cost is:
+
+$$T \approx \frac{W}{0.75} \cdot m_{\text{lang}} \cdot m_{\text{format}}$$
+
+where:
+
+- $T$ is the estimated token count;
+- $W$ is the word count of the text;
+- $m_{\text{lang}}$ is a language multiplier (about $1.0$ for English, $1.15$–$1.30$ for morphologically rich languages);
+- $m_{\text{format}}$ is a format multiplier ($1.0$ for prose, $1.5$–$3.0$ or more for JSON, tables, code, and hex identifiers).
+
+Always measure chunk sizes with the actual tokenizer used by the model or embedding model, never with word or character counts. The underlying BPE mechanics are in [[AI/02_Atomic_Concepts/01_Foundations/Tokenization_And_Embeddings|Tokenization and Embeddings]].
+
+> [!warning] Technical rigor note
+> Token-per-word ratios, context window sizes, and per-token prices are moving targets. Treat every numeric example as illustrative and measure with your model's tokenizer and current price sheet. Early RAG comparisons used different context window sizes than current models, so re-evaluate the decision matrix whenever you upgrade the base model.
+
+## 3. Why a huge context window does not replace RAG
 
 Modern models accept 128K to over 1M tokens. Four forces still require retrieval:
 
-1. **Attention dilution and "Lost in the Middle":** accuracy is U-shaped, higher at the beginning and end of a long prompt and sharply lower when a fact is buried in the middle of many irrelevant tokens.
+1. **Attention dilution and "Lost in the Middle":** accuracy is U-shaped, higher at the beginning and end of a long prompt and sharply lower when a fact is buried in the middle of many irrelevant tokens [2].
 2. **Latency:** prefilling hundreds of thousands of tokens adds seconds to every turn compared with a few thousand tokens of focused context.
 3. **Cost:** sending 250,000 tokens per query at typical per-million rates can be tens of times more expensive than sending 5,000 tokens of top-K chunks.
 4. **Access control:** a single static large prompt cannot be cached across users with different document permissions.
 
-### Key idea 4 — Prompt caching rewards ordering
+For a rough latency–cost comparison between stuffing the corpus $N_{\text{full}}$ tokens and retrieving $N_{\text{ret}}$ tokens per query, the input-token saving factor is:
 
-Providers cache the key-value attention tensors of an exact prompt prefix, cutting input cost and prefill latency when the prefix matches byte for byte. Put static content first and dynamic per-request content last.
+$$S = \frac{N_{\text{full}}}{N_{\text{ret}}}$$
+
+where $N_{\text{full}}$ is the total prompt tokens for full-context stuffing and $N_{\text{ret}}$ is the prompt tokens with retrieved chunks. With $N_{\text{full}} = 250{,}000$ and $N_{\text{ret}} = 5{,}000$, $S = 50$: retrieval sends one-fiftieth of the input tokens on every query.
+
+> [!question]- Think first: Your corpus is 200,000 tokens, a 1M-token model is available, and every user has the same access. Does that automatically remove the need for RAG?
+> **Solution:** No. Cost scales with prompt tokens on every call, prefill latency grows with input length, and "Lost in the Middle" means evidence placed mid-prompt is recalled less reliably [2]. Retrieval still improves cost and precision even when the window technically fits the corpus.
+
+## 4. Prompt caching rewards ordering
+
+Providers cache the key-value attention tensors of an exact prompt prefix, cutting input cost and prefill latency when the prefix matches byte for byte [3]. Put static content first and dynamic per-request content last:
 
 ```text
 [Cached Prefix: system instructions + tool schemas + static reference glossary]  <-- cache hit
 [Dynamic Suffix: retrieved top-K chunks + conversation history + user question]  <-- computed fresh
 ```
 
-Injecting retrieved chunks at the top of the system prompt invalidates the cache on every turn. See [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle|RAG Architecture and Lifecycle]] for how this fits into the wider pipeline.
+If the cached prefix has length $L_{\text{cache}}$ and the full prompt has length $L_{\text{total}}$, and cached input costs a fraction $\alpha$ of the base input rate, the effective input cost per request is:
+
+$$C_{\text{eff}} = \alpha p L_{\text{cache}} + p (L_{\text{total}} - L_{\text{cache}})$$
+
+where $p$ is the base per-token input price and $0 < \alpha < 1$ is the cached-token discount factor. Injecting retrieved chunks at the top of the system prompt invalidates the cache on every turn, setting $L_{\text{cache}} = 0$. See [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering|Prompt Caching and Context Engineering]] for how this fits into the wider pipeline.
 
 > [!question]- Think first: A team puts retrieved documents inside the system message before the static instruction block. What happens to cost?
-> The cached prefix breaks on every request because the dynamic chunks come first, so every turn pays full input price for the entire prompt.
+> **Solution:** The cached prefix breaks on every request because the dynamic chunks come first, so every turn pays full input price for the entire prompt. Move static instructions and schemas ahead of the dynamic chunks.
 
-### Key idea 5 — RAG versus fine-tuning versus long context
+## 5. RAG versus fine-tuning versus long context
 
 | Dimension | RAG | Fine-tuning | Long-context stuffing with caching |
 |---|---|---|---|
@@ -96,7 +134,12 @@ Injecting retrieved chunks at the top of the system prompt invalidates the cache
 | **Per-user ACLs** | Native pre-filtering | Impossible in a single model | Inefficient; per-user subsets break prefix caching |
 | **Scale** | Millions of documents with millisecond search | Not a document store | Hard-capped by context window |
 
-### Key idea 6 — A generic release-runbook example
+*Table 2: Decision matrix for RAG, fine-tuning, and long-context stuffing. The three techniques are complementary; RAG carries facts and permissions, fine-tuning shapes behavior, and long-context caching fits small shared static corpora [1][2][3].*
+
+> [!question]- Think first: Your users need per-department confidentiality and exact citations of live runbooks. Should you choose fine-tuning, long-context stuffing, or RAG?
+> **Solution:** RAG, because only retrieval gives document-level permission filtering, instant updates, and verifiable citations from the actual source chunk.
+
+## 6. A generic release-runbook example
 
 Suppose an engineer asks an internal assistant: *"When rolling back a release image to the previous version, how long does the deployment script wait after cache warm-up, and why?"*
 
@@ -104,63 +147,95 @@ Suppose an engineer asks an internal assistant: *"When rolling back a release im
 - A fine-tuned model trained on old scripts blends versions together and cannot cite the exact file.
 - A grounded RAG assistant retrieves the current runbook chunk containing the precise step and answers: *"The script waits 15 minutes after cache warm-up, because the standby node must finish synchronizing the previous layer before traffic shifts — Source: `release-rollback.md`."*
 
-The six-stage lifecycle — parse, chunk and enrich, embed and index, retrieve and rerank, generate and cite, evaluate and secure — is mapped stage by stage in [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle|RAG Architecture and Lifecycle]].
+The six-stage lifecycle — parse, chunk and enrich, embed and index, retrieve and rerank, generate and cite, evaluate and secure — is mapped stage by stage in [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle|RAG Architecture and Lifecycle]]. Payload integrity checks during ingestion connect to [[Networking/HTTP/01_HTTP_Downloads_Ranges_and_Integrity|HTTP Downloads, Ranges, and Integrity]].
 
-> [!question]- Think first: Your users need per-department confidentiality and exact citations of live runbooks. Should you choose fine-tuning, long-context stuffing, or RAG?
-> RAG, because only retrieval gives document-level permission filtering, instant updates, and verifiable citations from the actual source chunk.
-
-## Practical application
+## 7. Practical application
 
 Take a short document, measure its size with a tokenizer, and compare a word count against the token count. Then rewrite a prompt so the static prefix comes first and the retrieved chunk comes last.
 
 ```python
-# Pseudocode:
+# Sketch (plug in your provider's tokenizer and client):
 # 1. Load a document excerpt.
 # 2. Compare len(text.split()) with tokenizer.encode(text).
-# 3. Build a prompt with static rules first and a dynamic chunk block last.
-# 4. Send the same prompt twice and inspect cached_tokens.
+# 3. Build messages = [static_system_rules, static_glossary, dynamic_chunks, user_question].
+# 4. Send the same prompt twice and inspect cached_tokens on the second call.
 ```
 
 A correct result shows noticeably different token counts for identifiers and tables versus prose, a stable cached prefix on the second call, and an answer that cites the retrieved chunk. A failing result estimates budget from word count or puts dynamic chunks before static instructions.
 
-## Active recall
+## Key takeaways
 
-**Question 1:** Why can fine-tuning not enforce per-user document permissions?
+- Parametric memory lives in weights and is frozen, lossy, and permission-blind; non-parametric memory is an external index that is fresh, exact, citable, and filterable.
+- RAG conditions the generator on retrieved passages: $p_\theta(y \mid x, Z)$ where $Z = R(x, \mathcal{D})$ [1].
+- Measure context budgets with the real tokenizer; identifiers, JSON, tables, and code cost far more tokens per word than English prose.
+- Huge context windows do not replace retrieval because of uneven attention ("Lost in the Middle") [2], prefill latency, per-token cost, and per-user ACLs.
+- Prompt caching requires a byte-identical static prefix first and dynamic retrieved chunks last.
+- RAG supplies facts and permissions, fine-tuning shapes behavior, and long-context caching suits only small shared static corpora.
 
-> [!info]- Solution
-> **Answer:** Because permissions live in external data, while fine-tuning blends information into shared model weights that cannot filter per caller.
+## Chapter exam
+
+Pass bar: score at least 5 of 6 questions correctly with notes and AI closed, then log any missed skill in [[AI/01_Courses/RAG_Mastery/00_Study_Plan|00 — RAG Mastery study plan]].
+
+### Question 1
+
+Why can fine-tuning not enforce per-user document permissions?
+
+> [!success]- Show solution
+> **Answer:** Permissions live in external data, while fine-tuning blends information into shared model weights that cannot filter per caller.
 >
 > **Why:** Access control must be applied before context assembly, which only a retrieval layer can do efficiently.
 
-**Question 2:** What does "Lost in the Middle" imply for prompt design?
+### Question 2
 
-> [!info]- Solution
-> **Answer:** Models recall facts at the start and end of long prompts better than in the middle, so the most important instructions and evidence should not be buried in the center.
+What does the "Lost in the Middle" result [2] imply for prompt design?
+
+> [!success]- Show solution
+> **Answer:** Models recall facts at the start and end of long prompts better than facts buried in the middle, so the most important instructions and evidence should not sit in the center of a giant prompt.
 >
 > **Why:** Attention over long contexts is uneven, and concise retrieved context outperforms huge stuffed prompts.
 
-**Question 3:** Why does prompt ordering affect RAG cost so strongly?
+### Question 3
 
-> [!info]- Solution
+Why does prompt ordering affect RAG cost so strongly?
+
+> [!success]- Show solution
 > **Answer:** Providers bill cached prefixes at a lower rate; dynamic chunks before static text destroy prefix matches on every call.
 >
 > **Why:** The cache depends on a byte-identical prefix, so static content must always precede per-request content.
 
-**Question 4:** When would long-context stuffing beat RAG?
+### Question 4
 
-> [!info]- Solution
-> **Answer:** When the corpus is small, static, and shared by every user, and the use case tolerates a large prompt with caching.
+A prompt has 20,000 total tokens, of which 12,000 are a cached static prefix billed at 10% of the base rate; the full base rate is $2 per million tokens. Estimate the effective input cost per request using $C_{\text{eff}} = \alpha p L_{\text{cache}} + p(L_{\text{total}} - L_{\text{cache}})$.
+
+> [!success]- Show solution
+> **Answer:** $C_{\text{eff}} = 0.10 \times \$2/10^6 \times 12{,}000 + \$2/10^6 \times 8{,}000 = \$0.0024 + \$0.016 = \$0.0184$ per request, versus $\$0.040$ without caching.
 >
-> **Why:** RAG's overhead is only justified when scale, freshness, citations, or per-user permissions matter.
+> **Why:** Only the cached prefix receives the discount; placing dynamic chunks first would zero $L_{\text{cache}}$ and cost $\$0.040$.
 
-## Further investigation
+### Question 5
 
-- Canonical architecture: [[AI/02_Atomic_Concepts/02_LLM_Apps_And_RAG/RAG_Architecture_And_Lifecycle|RAG Architecture and Lifecycle]].
-- Token and embedding mechanics: [[AI/02_Atomic_Concepts/01_Foundations/Tokenization_And_Embeddings|Tokenization and Embeddings]].
-- Context economics: [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering|Prompt Caching and Context Engineering]].
-- Cross-domain note: [[Networking/HTTP/01_HTTP_Downloads_Ranges_and_Integrity|HTTP Downloads, Ranges, and Integrity]] for payload integrity checks during ingestion.
+When would long-context stuffing beat RAG?
 
-## Technical rigor note
+> [!success]- Show solution
+> **Answer:** When the corpus is small, static, and shared by every user, and the use case tolerates a large prompt with prefix caching.
+>
+> **Why:** RAG's indexing and retrieval overhead is only justified when scale, freshness, citations, or per-user permissions matter.
 
-> [!warning] Technical rigor note
-> Token-per-word ratios, context window sizes, and per-token prices are moving targets; treat every numeric example as illustrative and measure with your model's tokenizer and current price sheet. Early RAG comparisons used different context window sizes than current models, so re-evaluate the decision matrix when upgrading the base model. This chapter replaces the original source's private environment examples with a generic release-runbook scenario.
+### Question 6
+
+A team estimates a 900-word JSON log excerpt at the prose rate of one token per 0.75 words and concludes it is roughly 1,200 tokens. With a format multiplier $m_{\text{format}} = 2.0$, what is the better estimate and what should they do?
+
+> [!success]- Show solution
+> **Answer:** With $T \approx (900 / 0.75) \times 1.0 \times 2.0 = 2{,}400$ tokens, the excerpt far exceeds the 1,000-token budget; they must measure with the real tokenizer and chunk more aggressively.
+>
+> **Why:** JSON and identifier-heavy text tokenize much less efficiently than prose, so word-count heuristics severely underestimate token usage.
+
+## References
+
+[1] Patrick Lewis, Ethan Perez, Aleksandra Piktus et al. (2020). *Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks.* arXiv:2005.11401. https://arxiv.org/abs/2005.11401 — Introduces RAG, combining a parametric seq2seq generator with a non-parametric dense-passage retriever for knowledge-intensive tasks.
+
+[2] Nelson F. Liu, Kevin Lin, John Hewitt et al. (2023). *Lost in the Middle: How Language Models Use Long Contexts.* arXiv:2307.03172. https://arxiv.org/abs/2307.03172 — Shows U-shaped positional accuracy in long-context language models, with evidence in the middle retrieved less reliably.
+
+[3] Chip Huyen (2025). *AI Engineering: Building Applications with Foundation Models.* O'Reilly Media. ISBN 978-1-098-16630-4. — Engineering treatment of prompting, context construction, retrieval, prompt caching, latency, and cost trade-offs for foundation-model applications.
+
+**Next chapter:** [[AI/01_Courses/RAG_Mastery/02_Document_Parsing_Chunking_And_Contextual_Retrieval|02 — Document parsing, chunking, and contextual retrieval]] — turn raw documents into self-contained, contextualized chunks that the index can actually match.
