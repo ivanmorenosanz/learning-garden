@@ -18,6 +18,7 @@ sources:
   - "Zhong, Y., Liu, S., Chen, J., et al. (2024). DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving. arXiv:2401.09670."
   - "Zhao, Y., Gu, A., Varma, R., et al. (2023). PyTorch FSDP: Experiences on Scaling Fully Sharded Data Parallel. arXiv:2304.11277."
   - "Liu, H., Zaharia, M., Abbeel, P. (2023). Ring Attention with Blockwise Transformers for Near-Infinite Context. arXiv:2310.01889."
+  - "DeepSeek-AI, Daya Guo, Dejian Yang, et al. (2025). DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning. arXiv:2501.12948."
 related:
   - "[[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan|00 — Study plan]]"
   - "[[AI/01_Courses/AI_Systems_Performance_Engineering/01_Hardware_Networking_And_Storage/01_AI_Superchips_OS_Kubernetes_And_Goodput|01 — AI superchips, OS, Kubernetes, and goodput]]"
@@ -131,3 +132,33 @@ Each chapter develops its own derivations and code, but the long-lived definitio
 - **Observability:** [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Observability_OTel_And_Continual_Improvement|Observability, OTel, and continual improvement]] complements the DCGM, Prometheus, and Nsight metrics covered in Theme 3.
 
 **Next step:** Open [[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan|00 — Study plan]] and complete its setup checklist before starting Chapter 01.
+
+## References
+
+[1] **Williams, S., Waterman, A., Patterson, D. (2009).** *Roofline: An Insightful Visual Performance Model for Multicore Architectures.* Communications of the ACM 52(4), 65–76. DOI: 10.1145/1498765.1498785 — Roofline model for classifying compute-bound versus memory-bound kernels.
+
+[2] **Dao, T., Fu, D. Y., Ermon, S., et al. (2022).** *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness.* arXiv:2205.14135. https://arxiv.org/abs/2205.14135 — IO-aware tiling and recomputation for exact attention.
+
+[3] **Dao, T. (2023).** *FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning.* arXiv:2307.08691. https://arxiv.org/abs/2307.08691 — improved work partitioning and parallelism for attention kernels.
+
+[4] **Rajbhandari, S., Rasley, J., Ruwase, O., et al. (2019).** *ZeRO: Memory Optimizations Toward Training Trillion Parameter Models.* arXiv:1910.02054. https://arxiv.org/abs/1910.02054 — optimizer-state, gradient, and parameter sharding.
+
+[5] **Shoeybi, M., Patwary, M., Puri, R., et al. (2019).** *Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism.* arXiv:1909.08053. https://arxiv.org/abs/1909.08053 — tensor parallelism for transformer layers.
+
+[6] **DeepSeek-AI, Liu, A., Feng, B., et al. (2024).** *DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model.* arXiv:2405.04434. https://arxiv.org/abs/2405.04434 — Multi-head Latent Attention and DeepSeekMoE.
+
+[7] **DeepSeek-AI, Liu, A., Feng, B., et al. (2024).** *DeepSeek-V3 Technical Report.* arXiv:2412.19437. https://arxiv.org/abs/2412.19437 — FP8 training, DualPipe pipeline scheduling, and auxiliary-loss-free load balancing.
+
+[8] **Kwon, W., Li, Z., Zhuang, S., et al. (2023).** *Efficient Memory Management for Large Language Model Serving with PagedAttention.* arXiv:2309.06180. https://arxiv.org/abs/2309.06180 — paged KV-cache management in vLLM.
+
+[9] **Zheng, L., Yin, L., Xie, Z., et al. (2023).** *SGLang: Efficient Execution of Structured Language Model Programs.* arXiv:2312.07104. https://arxiv.org/abs/2312.07104 — RadixAttention prefix reuse and structured LLM programs.
+
+[10] **Leviathan, Y., Kalman, M., Matias, Y. (2022).** *Fast Inference from Transformers via Speculative Decoding.* arXiv:2211.17192. https://arxiv.org/abs/2211.17192 — draft-model speculative decoding.
+
+[11] **Zhong, Y., Liu, S., Chen, J., et al. (2024).** *DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving.* arXiv:2401.09670. https://arxiv.org/abs/2401.09670 — phase-disaggregated serving under TTFT and TPOT SLOs.
+
+[12] **Zhao, Y., Gu, A., Varma, R., et al. (2023).** *PyTorch FSDP: Experiences on Scaling Fully Sharded Data Parallel.* arXiv:2304.11277. https://arxiv.org/abs/2304.11277 — fully sharded data parallel wrapping and sharding.
+
+[13] **Liu, H., Zaharia, M., Abbeel, P. (2023).** *Ring Attention with Blockwise Transformers for Near-Infinite Context.* arXiv:2310.01889. https://arxiv.org/abs/2310.01889 — ring communication for context parallelism.
+
+[14] **DeepSeek-AI, Daya Guo, Dejian Yang, et al. (2025).** *DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning.* arXiv:2501.12948. https://arxiv.org/abs/2501.12948 — RLVR at scale with rule-based verifiable rewards.

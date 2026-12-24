@@ -70,7 +70,7 @@ Which is worse: an AI application that has never been deployed, or one running i
 | **Domain-specific capability** | Does the model understand the subject? | Accurately interprets indemnity and termination clauses | Functional correctness (`pass@k`), efficiency/runtime (e.g., BIRD-SQL), close-ended MCQs (MMLU, AGIEval, ARC-C) |
 | **Generation capability** | Are outputs accurate, coherent, and safe? | Summary is faithful to the contract and contains no fabricated clauses | Factual consistency (NLI, SAFE, SelfCheckGPT, AI judge), safety classifiers, toxicity benchmarks |
 | **Instruction-following** | Does the output obey format and content rules? | Output is JSON with exactly 5 bullets under 200 words | Programmatic checks (IFEval), decomposed yes/no rubrics (INFOBench), persona/roleplay judges |
-| **Cost and latency** | Is it fast and affordable enough to serve? | Total response under 3s and cost under $0.005/contract | Token pricing, TTFT, TPOT/TBT, GPU memory footprint, Pareto frontier filtering |
+| **Cost and latency** | Is it fast and affordable enough to serve? | Total response under 3s and cost under \$0.005/contract | Token pricing, TTFT, TPOT/TBT, GPU memory footprint, Pareto frontier filtering |
 
 *Table 1: Four evaluation criteria buckets with concrete examples and standard measurement methods [1].*
 

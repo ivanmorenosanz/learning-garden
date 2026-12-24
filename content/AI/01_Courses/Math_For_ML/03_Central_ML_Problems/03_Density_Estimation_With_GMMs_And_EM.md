@@ -88,7 +88,7 @@ $$
 p_1(x) = \mathcal{N}(x \mid -4, 1), \qquad p_2(x) = \mathcal{N}(x \mid 0, 0.2), \qquad p_3(x) = \mathcal{N}(x \mid 8, 3),
 $$
 
-with equal weights $\pi_1 = \pi_2 = \pi_3 = 1/3$. The third component starts far to the right of every observation; after one EM cycle its weight rises to roughly $0.42$ while the first component moves left toward the negative cluster, showing how responsibilities redistribute mass toward data.
+with equal weights $\pi_1 = \pi_2 = \pi_3 = 1/3$. The third component starts far to the right of every observation; after one EM cycle its weight rises to roughly $0.42$ ($N_3/N \approx 2.934/7$) while the first component shifts right from $-4$ to about $-2.7$ toward the negative cluster, showing how responsibilities redistribute mass toward data.
 
 *Table 1: Single Gaussian versus Gaussian mixture model for density estimation [1].*
 

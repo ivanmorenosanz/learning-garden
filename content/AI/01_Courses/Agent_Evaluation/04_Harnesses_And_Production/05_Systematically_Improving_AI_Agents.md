@@ -228,12 +228,12 @@ print(f"baseline=${daily_baseline:.0f}/day, cascade=${cascade:.0f}/day, "
 
 | Quantity | Formula / value | Result |
 |---|---|---|
-| Baseline daily spend | 10,000 traces × $0.02 | $200/day |
+| Baseline daily spend | 10,000 traces × \$0.02 | \$200/day |
 | Proxy share finished | 75% | 7,500 traces |
 | Escalated share | 25% | 2,500 traces |
-| Cost per trace (cascade) | $0.002 + 0.25 × $0.02 | $0.007 |
-| Cascade daily spend | 10,000 × $0.007 | $70/day |
-| Saving | $1 − $70/$200 | 65% |
+| Cost per trace (cascade) | \$0.002 + 0.25 × \$0.02 | \$0.007 |
+| Cascade daily spend | 10,000 × \$0.007 | \$70/day |
+| Saving | \$1 − \$70/\$200 | 65% |
 | Latency condition | Roughly 70–80% finish at proxy | Acceptable trade-off |
 
 ## Key takeaways

@@ -54,7 +54,7 @@ $$
 | $p_{i,k}$ | Fraction of training instances of class $k$ reaching node $i$ |
 | $K$ | Number of classes |
 
-For Géron's depth-2 iris tree, the left node contains 49 *Iris setosa*, 5 *versicolor*, and 0 *virginica* out of 54, giving $G = 1 - (49/54)^2 - (5/54)^2 \approx 0.168$ and $H \approx 0.445$ [1]. Gini and entropy usually produce similar trees; Gini is slightly faster to compute and tends to isolate the most frequent class, while entropy tends to balance node shapes. Splitting minimizes the weighted sum $\frac{m_{\text{left}}}{m}G_{\text{left}} + \frac{m_{\text{right}}}{m}G_{\text{right}}$.
+For Géron's depth-2 iris tree, the root splits on petal width into a pure 50-sample *setosa* leaf and a 100-sample mixed node, which then splits into a 54-sample left child (49 *versicolor*, 5 *virginica*) and a 46-sample right child (1 *versicolor*, 45 *virginica*); the 54-sample child gives $G = 1 - (49/54)^2 - (5/54)^2 \approx 0.168$ and $H \approx 0.445$ [1]. Gini and entropy usually produce similar trees; Gini is slightly faster to compute and tends to isolate the most frequent class, while entropy tends to balance node shapes. Splitting minimizes the weighted sum $\frac{m_{\text{left}}}{m}G_{\text{left}} + \frac{m_{\text{right}}}{m}G_{\text{right}}$.
 
 Regression trees fit the same greedy structure by minimizing mean squared error inside each node: a leaf predicts the mean target of its training instances, and CART chooses splits that minimize the weighted sum of child MSEs. Without constraints, trees grow until leaves are pure or hit a stopping rule, which produces zero training error and severe overfitting.
 
@@ -91,12 +91,10 @@ print("gini 1/54:", round(gini([1]), 3))          # 0.0
 
 ```mermaid
 flowchart TD
-    R["Root node: 150 iris samples"] --> L["Left: 54 samples, gini 0.168, entropy 0.445"]
-    R --> RR["Right: 96 samples, mixed"]
-    L --> P1["Pure leaf: setosa (49) plus 5 versicolor"]
-    RR --> N1["Depth-2 node: 48 versicolor + 48 virginica"]
-    N1 --> L2["Leaf: 45 versicolor, 3 virginica"]
-    N1 --> R2["Leaf: 45 virginica, 3 versicolor"]
+    R["Root node: 150 samples (50 setosa, 50 versicolor, 50 virginica)"] --> P0["Left: 50 setosa samples, pure leaf (gini 0)"]
+    R --> N0["Right: 100 samples (50 versicolor, 50 virginica)"]
+    N0 --> L["Left: 54 samples (49 versicolor, 5 virginica), gini 0.168, entropy 0.445"]
+    N0 --> RR["Right: 46 samples (1 versicolor, 45 virginica), gini 0.043"]
 ```
 
 *Figure 1: A depth-2 CART classification tree on iris. Each split greedily minimizes the weighted child impurity; leaves output the majority class and its node probabilities [1].*
@@ -240,7 +238,7 @@ flowchart TD
 *Figure 2: Gradient boosting with second-order leaf weights. Each tree fits current gradients; split gain uses gradient and Hessian sums with $\lambda$ and $\gamma$ regularization, and early stopping selects the number of rounds [1][2].*
 
 > [!question]- Think first: For squared error loss $\ell = \frac{1}{2}(y_i - \hat{y}_i)^2$, what are $g_i$ and $h_i$, and what does the optimal leaf weight become?
-> **Solution:** $g_i = \partial_{\hat{y}} \ell = \hat{y}_i - y_i$ (negative residual) and $h_i = 1$ for every instance. Then $w_j^* = -G_j/(H_j + \lambda) = \sum_{i\in I_j}(y_i - \hat{y}_i)/(|I_j| + \lambda)$, a regularized mean residual in the leaf; for the logistic loss $h_i = \hat{p}_i(1-\hat{p}_i)$, so uncertain predictions get larger Newton steps.
+> **Solution:** $g_i = \partial_{\hat{y}} \ell = \hat{y}_i - y_i$ (negative residual) and $h_i = 1$ for every instance. Then $w_j^* = -G_j/(H_j + \lambda) = \sum_{i\in I_j}(y_i - \hat{y}_i)/(|I_j| + \lambda)$, a regularized mean residual in the leaf; for the logistic loss $h_i = \hat{p}_i(1-\hat{p}_i)$, so uncertain predictions near $\hat{p}_i = 0.5$ contribute a larger Hessian and smaller leaf updates, while confident errors produce larger Newton steps.
 
 ## 4. Explaining tree ensembles with SHAP
 
@@ -258,7 +256,7 @@ $$
 | $v(S)$ | Expected model output using features in $S$ |
 | $\phi_0 = \mathbb{E}[f(X)]$ | Base value (expected model output over background data) |
 
-SHAP values uniquely satisfy **local accuracy** ($f(x) = \phi_0 + \sum_i \phi_i$), **missingness** (zero feature value means zero attribution), and **consistency** (if a model changes so that a feature's marginal contribution increases, its SHAP value does not decrease) [3]. TreeSHAP computes exact tree SHAP values in polynomial time for tree ensembles, enabling both local waterfall explanations and global feature rankings from mean $|\phi_i|$.
+SHAP values uniquely satisfy **local accuracy** ($f(x) = \phi_0 + \sum_i \phi_i$), **missingness** (a feature absent from the input receives zero attribution), and **consistency** (if a model changes so that a feature's marginal contribution increases, its SHAP value does not decrease) [3]. TreeSHAP computes exact tree SHAP values in polynomial time for tree ensembles, enabling both local waterfall explanations and global feature rankings from mean $|\phi_i|$.
 
 ```python
 # pip install shap
@@ -390,7 +388,7 @@ A SHAP waterfall for one loan application shows $\phi_0 = -1.2$, $\phi_{\text{de
 A Gradient Boosted Tree with `learning_rate=1.0` and `n_estimators=500` achieves training error 0.0 and validation error rising after round 40. Diagnose and give three fixes.
 
 > [!success]- Show solution
-> **Answer:** Severe variance/overfitting from large step size and too many trees; validation rises because it memorizes training noise. Fixes: lower `learning_rate` (0.01–0.1) and use more rounds with early stopping; limit `max_depth` or use stumps; add `subsample`, `colsample_bytree`, and $\lambda$/ $\gamma$ regularization and monitor the validation loss curve.
+> **Answer:** Severe variance/overfitting from large step size and too many trees; validation rises because it memorizes training noise. Fixes: lower `learning_rate` (0.01–0.1) and use more rounds with early stopping; limit `max_depth` or use stumps; add `subsample`, `colsample_bytree`, and $\lambda$ and $\gamma$ regularization and monitor the validation loss curve.
 >
 > **Why:** Boosting has no built-in validation stopping; shrinkage and complexity limits prevent later trees from fitting noise.
 

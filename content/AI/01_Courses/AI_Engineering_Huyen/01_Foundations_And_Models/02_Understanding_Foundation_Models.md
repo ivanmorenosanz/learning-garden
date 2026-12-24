@@ -143,7 +143,7 @@ Three numbers summarize a model's scale:
 3. **FLOPs** (floating-point operations—proxy for total training compute).
 
 > [!important] FLOPs vs. FLOP/s
-> **FLOPs** (plural) measures total work required for a training run. **FLOP/s** (often written FLOPS) measures hardware speed. For example, GPT-3-175B required roughly `3.14 × 10^23` FLOPs. On 256 H100 NVL GPUs (60 TFLOP/s peak each, or `5.2 × 10^18` FLOPs/day), ideal 100%-utilized training would take ~236 days. At realistic **70% utilization** and **$2/H100/hour**, training costs roughly `$2 × 256 × 24 × 236 / 0.7 ≈ $4.14 million`.
+> **FLOPs** (plural) measures total work required for a training run. **FLOP/s** (often written FLOPS) measures hardware speed. For example, GPT-3-175B required roughly `3.14 × 10^23` FLOPs. On 256 H100 NVL GPUs (60 TFLOP/s peak each, or `5.2 × 10^18` FLOPs/day), ideal 100%-utilized training would take ~236 days. At realistic **70% utilization** and **\$2/H100/hour**, training costs roughly `$2 × 256 × 24 × 236 / 0.7 ≈ $4.14 million`.
 
 For a first-order estimate, the compute budget follows
 
@@ -195,7 +195,7 @@ Demonstration data teaches *how* to converse, not *which* response humans prefer
 
 **RLHF (Reinforcement Learning from Human Feedback)** works in two steps:
 
-1. **Train a reward model (RM):** Scoring a single response directly (**pointwise evaluation**) is noisy—one labeler gives 5/10, another 7/10. Instead, labelers compare pairs `(prompt, winning_response, losing_response)`. Even with pairwise ranking, InstructGPT's inter-labeler agreement was ~**73%** (and Llama 2 paid ~$3.50 per comparison vs. ~$25 per written response) [1][5]. The RM learns to assign a higher scalar score to the winning response than the losing response; the pairwise ranking loss and PPO loop are derived step by step in [[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training|RL and Post-Training]].
+1. **Train a reward model (RM):** Scoring a single response directly (**pointwise evaluation**) is noisy—one labeler gives 5/10, another 7/10. Instead, labelers compare pairs `(prompt, winning_response, losing_response)`. Even with pairwise ranking, InstructGPT's inter-labeler agreement was ~**73%** (and Llama 2 paid ~\$3.50 per comparison vs. ~\$25 per written response) [1][5]. The RM learns to assign a higher scalar score to the winning response than the losing response; the pairwise ranking loss and PPO loop are derived step by step in [[AI/02_Atomic_Concepts/01_Foundations/RL_And_Post_Training|RL and Post-Training]].
 2. **Optimize the SFT policy:** Using **PPO (Proximal Policy Optimization)**, the model generates responses to prompts and updates weights to maximize the reward model's score.
 
 To avoid the complexity of training a separate reward model and running PPO, newer pipelines often use **DPO (Direct Preference Optimization)** (used by Llama 3) [6] or **RLAIF (RL from AI Feedback)** where a strong model replaces human preference rankers.

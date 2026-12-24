@@ -173,3 +173,7 @@ Long-lived definitions live in the vault's atomic concept notes. Read the linked
 - **Runtime performance (bonus stage):** once the agent design is correct, move to [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering|AI Systems Performance Engineering (Bonus Stage 7)]] for hardware, serving, and latency optimization.
 
 **Next step:** Open [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/00_Study_Plan|00 — Study plan]] and complete its setup checklist before starting Chapter 01.
+
+## References
+
+[1] **Maarten Grootendorst, Jay Alammar (2025/2026 Early Release).** *An Illustrated Guide to AI Agents.* O'Reilly Media. ISBN 979-8-341-66269-8 — Chapters 4–5 of the Early Release PDF (Revision 2025-10-15) and the annotated thirteen-chapter table of contents blueprint.

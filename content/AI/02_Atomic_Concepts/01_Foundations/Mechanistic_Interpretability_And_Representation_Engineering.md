@@ -54,7 +54,7 @@ flowchart LR
 
 ### 1.1 The residual stream as a communication channel
 
-In a pre-LayerNorm Transformer, the residual stream after layer $\ell$ is $x_{\ell} = x_{\ell-1} + \text{Attn}_{\ell}(\text{LN}(x_{\ell-1})) + \text{MLP}_{\ell}(\text{LN}(x_{\ell-1}))$. Unrolling the recursion gives:
+In a pre-LayerNorm Transformer, layer $\ell$ updates the residual stream in two sub-steps: $x'_{\ell} = x_{\ell-1} + \text{Attn}_{\ell}(\text{LN}(x_{\ell-1}))$ and $x_{\ell} = x'_{\ell} + \text{MLP}_{\ell}(\text{LN}(x'_{\ell}))$. Unrolling the recursion gives:
 
 $$
 x_L = x_0 + \sum_{\ell=1}^{L}\left( a_{\ell} + m_{\ell} \right),
@@ -187,12 +187,13 @@ def train_sae(x, dict_width=64, steps=600, lr=0.05, lam=0.05):
         f = np.maximum(pre, 0)
         x_hat = f @ W_dec.T
         err = x_hat - x
-        grad_dec = err.T @ f / n
-        grad_pre = (err @ W_dec) * (pre > 0) / n + lam * (pre > 0) / n
+        # Gradients of mean_i(||x - x_hat||^2 + lam * ||f||_1).
+        grad_dec = 2 * err.T @ f / n
+        grad_pre = (2 * (err @ W_dec) + lam) * (pre > 0) / n
         grad_enc = grad_pre.T @ x
         W_dec -= lr * grad_dec
         W_enc -= lr * grad_enc
-        b_enc -= lr * grad_pre.mean(axis=0)
+        b_enc -= lr * grad_pre.sum(axis=0)
     return W_enc, W_dec, b_enc
 
 x, D_true, codes = make_sparse_data()

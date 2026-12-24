@@ -141,7 +141,7 @@ Paired tests quantify whether a difference is unlikely under equivalent performa
 
 ## 5. Cost, latency, and group-wise metrics
 
-Track efficiency alongside quality: turns per task, tool calls, tokens, time to first token, output tokens per second, p50/p95/p99 latency, tool/API error rate, and **cost per resolved task** = total spend across all trials ÷ number of successful tasks (include failed attempts and retries in the numerator) [1]. Plot quality against cost or latency and choose operating points from the Pareto frontier under explicit SLO ceilings. For example, Agent A resolving 80/100 tasks for $40 costs $0.50 per resolved task; Agent B resolving 50/100 for $20 costs $0.40 per resolved task—B is cheaper per success, but A resolves 30 more tasks.
+Track efficiency alongside quality: turns per task, tool calls, tokens, time to first token, output tokens per second, p50/p95/p99 latency, tool/API error rate, and **cost per resolved task** = total spend across all trials ÷ number of successful tasks (include failed attempts and retries in the numerator) [1]. Plot quality against cost or latency and choose operating points from the Pareto frontier under explicit SLO ceilings. For example, Agent A resolving 80/100 tasks for \$40 costs \$0.50 per resolved task; Agent B resolving 50/100 for \$20 costs \$0.40 per resolved task—B is cheaper per success, but A resolves 30 more tasks.
 
 When an agent returns $k$ candidate outputs or ranked results, add group-wise metrics: **Success@k** (same idea as `pass@k`), **Precision@k** = relevant in top $k$ ÷ $k$, **Recall@k** = relevant in top $k$ ÷ total relevant, and **AvgSimilarity** = mean pairwise cosine similarity of output embeddings (lower means more diverse; choose the pair set that matters, such as today versus last week).
 
@@ -328,7 +328,7 @@ Two versions have equal score variance across tasks, and their per-task scores c
 Agent A resolves 90 of 120 tasks with total spend of $54. Agent B resolves 60 of 120 tasks with total spend of $30. Compute each agent's cost per resolved task, and explain when B might still be the better operational choice.
 
 > [!success]- Show solution
-> **Answer:** Agent A costs $54 / 90 = $0.60 per resolved task. Agent B costs $30 / 60 = $0.50 per resolved task. B is cheaper per success and may be the better choice if capacity or fixed budget is tight, if resolved-task value is below the incremental cost of A's extra 30 resolutions, or if B also satisfies latency and reliability SLOs (for example, a higher `pass^3`). A may win when each resolved task carries enough value to justify the higher unit cost.
+> **Answer:** Agent A costs \$54 / 90 = \$0.60 per resolved task. Agent B costs \$30 / 60 = \$0.50 per resolved task. B is cheaper per success and may be the better choice if capacity or fixed budget is tight, if resolved-task value is below the incremental cost of A's extra 30 resolutions, or if B also satisfies latency and reliability SLOs (for example, a higher `pass^3`). A may win when each resolved task carries enough value to justify the higher unit cost.
 > **Why:** Cost per resolved task divides total spend, including failed attempts and retries, by successful outcomes. It exposes the efficiency-quality trade-off that a raw total spend or raw pass rate alone hides; the Pareto frontier and SLOs decide the final operating point.
 
 ## References

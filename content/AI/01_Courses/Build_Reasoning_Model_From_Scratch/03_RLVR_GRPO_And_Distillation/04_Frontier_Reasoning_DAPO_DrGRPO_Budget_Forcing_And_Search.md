@@ -140,7 +140,7 @@ rewards = torch.tensor([1.0, 0.0, 0.0, 0.0])
 lengths = torch.tensor([4, 10, 2, 8])
 # Suppose every token has ratio rho = 1.0 and per-token "raw loss" = -A_i for simplicity.
 mean_r = rewards.mean()
-std_r = rewards.std(unbiased=False) + 1e-6
+std_r = rewards.std(unbiased=True) + 1e-6   # sample std = 0.5, matching the worked example
 
 # Original GRPO: (r - mean)/std advantage, mean over tokens per response, mean over G.
 adv_grpo = (rewards - mean_r) / std_r
