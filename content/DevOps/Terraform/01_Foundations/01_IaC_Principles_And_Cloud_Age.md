@@ -89,12 +89,12 @@ It also means measuring delivery the way the DORA research program measures soft
 
 *Table 2: The DORA four key metrics and what each reveals in IaC work.*
 
-| Metric | What you measure | Healthy direction | What it reveals in IaC work |
-|---|---|---|---|
-| Lead time for changes | Time from code commit to successfully running in production | Shorter | Review, plan, and pipeline friction |
-| Deployment frequency | How often you release infrastructure and application changes | More frequent, in smaller batches | Whether teams fear deploying |
-| Change fail rate | Share of deployments that cause a failure needing immediate intervention, rollback, or hotfix | Lower | Whether testing and review actually work |
-| Time to restore service (MTTR) | Time to restore service after a failed change | Shorter | Whether rollback and replacement are routine |
+| Metric                         | What you measure                                                                              | Healthy direction                 | What it reveals in IaC work                  |
+| ------------------------------ | --------------------------------------------------------------------------------------------- | --------------------------------- | -------------------------------------------- |
+| Lead time for changes          | Time from code commit to successfully running in production                                   | Shorter                           | Review, plan, and pipeline friction          |
+| Deployment frequency           | How often you release infrastructure and application changes                                  | More frequent, in smaller batches | Whether teams fear deploying                 |
+| Change fail rate               | Share of deployments that cause a failure needing immediate intervention, rollback, or hotfix | Lower                             | Whether testing and review actually work     |
+| Time to restore service (MTTR) | Time to restore service after a failed change                                                 | Shorter                           | Whether rollback and replacement are routine |
 
 Read the four metrics together rather than separately, because a team can deploy daily and still fail constantly, or deploy rarely and recover quickly by luck. Healthy Cloud Age teams improve speed and reliability at the same time, because small batches are easier to test, review, and reverse. DORA now also tracks deployment rework rate as a fifth metric, but these four remain the classic throughput-and-stability pairing from the source books.
 
