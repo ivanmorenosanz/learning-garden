@@ -59,7 +59,7 @@ updated: 2026-12-24
 - Python 3.11 or newer (the repository README lists 3.10+, but `verify.py` enforces 3.11+); verify with `python3 --version`.
 - Node.js 22.18 or newer; verify with `node --version` and `npx --version` (required for the Agent Trace Debugger and TypeScript lessons).
 - Rust toolchain installed; verify with `rustc --version` (required for the Tool Call Firewall and Rust lessons).
-- Optional GPU or cloud account with a hard low spend cap (for example $5–$10) and an API key kept in environment variables; most lessons run offline with standard-library Python.
+- Optional GPU or cloud account with a hard low spend cap (for example USD 5–10) and an API key kept in environment variables; most lessons run offline with standard-library Python.
 - Clone the repository and enter it: `git clone https://github.com/rohitg00/ai-engineering-from-scratch.git && cd ai-engineering-from-scratch`.
 - Run the preflight and the first dependency-free lesson from the repo root: `python3 phases/00-setup-and-tooling/01-dev-environment/code/verify.py --route beginner` and `python3 phases/01-math-foundations/01-linear-algebra-intuition/code/vectors.py`.
 - Verify the project grader initializes a learner workspace: `python3 scripts/project_test.py retrieval-evaluation-lab --init learning-artifacts/retrieval-evaluation-lab` (a fresh starter fails until you implement the stages).

@@ -152,6 +152,74 @@ The initial rubric said only "Pass: tailored to the client's background and goal
 
 **Good:** define `"investor persona match = reply mentions at least one of: cap rate, rental comps, ROI, tenant demand; family-oriented amenities count only when explicitly linked to rental demand or property value"` and verify with a fresh independent labeling round.
 
+## 6. Runnable implementation: chance-corrected agreement statistics
+
+A single small script computes percent agreement, Cohen's kappa for two annotators, and Fleiss' kappa for three or more annotators, so every labeling round can report the same diagnostics.
+
+```mermaid
+flowchart LR
+    A["Annotator label matrix: items x raters"] --> B["Percent agreement: identical labels"]
+    A --> C{"Raters == 2?"}
+    C -->|"Yes"| D["2x2 confusion counts and marginals"]
+    D --> E["Cohen kappa: (Po - Pe) / (1 - Pe)"]
+    C -->|"No: >= 3, complete"| F["Per-item agreement Pi and category shares pj"]
+    F --> G["Fleiss kappa: (Pbar - sum pj^2) / (1 - sum pj^2)"]
+    E --> H["Compare to kappa >= 0.6 bar per criterion"]
+    G --> H
+```
+
+*Figure 2: Agreement computation paths for two versus many annotators on complete categorical labels. Percent agreement is reported for transparency, but the chance-corrected kappa drives the rubric decision [1][2].*
+
+```python
+from collections import Counter
+
+def percent_agreement(r1: list[str], r2: list[str]) -> float:
+    return sum(a == b for a, b in zip(r1, r2)) / len(r1)
+
+def cohen_kappa(r1: list[str], r2: list[str]) -> tuple[float, float, float]:
+    n = len(r1)
+    po = percent_agreement(r1, r2)
+    c1, c2 = Counter(r1), Counter(r2)
+    cats = set(c1) | set(c2)
+    pe = sum((c1[c] / n) * (c2[c] / n) for c in cats)
+    return (po - pe) / (1 - pe), po, pe
+
+def fleiss_kappa(ratings: list[list[str]]) -> tuple[float, float]:
+    # ratings: one list of labels per item, same number of raters per item
+    n_items = len(ratings)
+    n_raters = len(ratings[0])
+    cats = sorted({label for row in ratings for label in row})
+    p_i = []
+    totals = Counter()
+    for row in ratings:
+        counts = Counter(row)
+        totals.update(counts)
+        p_i.append((sum(v * v for v in counts.values()) - n_raters)
+                   / (n_raters * (n_raters - 1)))
+    p_bar = sum(p_i) / n_items
+    p_j = {c: totals[c] / (n_items * n_raters) for c in cats}
+    p_e = sum(v * v for v in p_j.values())
+    return (p_bar - p_e) / (1 - p_e), p_bar
+
+# Worked example: 75 both-pass, 10 A-pass/B-fail, 5 A-fail/B-pass, 10 both-fail
+a = ["P"] * 75 + ["P"] * 10 + ["F"] * 5 + ["F"] * 10
+b = ["P"] * 75 + ["F"] * 10 + ["P"] * 5 + ["F"] * 10
+k, po, pe = cohen_kappa(a, b)
+print(f"percent={percent_agreement(a, b):.2f} Po={po:.2f} Pe={pe:.2f} cohen_kappa={k:.3f}")
+
+# Fleiss example: 10 items, 3 raters, binary labels
+ratings = [
+    ["P", "P", "P"], ["P", "P", "F"], ["P", "P", "P"], ["P", "F", "P"],
+    ["F", "F", "F"], ["P", "P", "P"], ["F", "F", "P"], ["P", "P", "P"],
+    ["P", "F", "F"], ["F", "F", "F"],
+]
+fk, p_bar = fleiss_kappa(ratings)
+print(f"fleiss_p_bar={p_bar:.3f} fleiss_kappa={fk:.3f}")
+# percent=0.85 ... cohen_kappa=0.483
+```
+
+Read the output against the rubric bar: the worked example yields observed agreement 0.85, chance-expected agreement 0.71, and kappa 0.483, which fails the 0.6 bar and triggers another alignment session. For Fleiss' kappa, report the per-criterion value alongside the label marginals, because a high proportion of one category still depresses kappa even when raw agreement looks reassuring [1][2].
+
 ## Key takeaways
 
 - A single benevolent dictator works when there is a trusted authority with relevant expertise and manageable labeling volume; use multi-annotator alignment when the domain is complex, criteria are contested, or rigor must be demonstrated.

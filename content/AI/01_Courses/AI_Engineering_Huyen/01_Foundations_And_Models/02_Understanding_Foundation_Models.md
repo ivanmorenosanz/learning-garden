@@ -187,7 +187,7 @@ flowchart LR
 
 If you feed `"How to make pizza"` to a raw base model, it might append `"for a family of six?"` or another question. **SFT** fixes this via *behavior cloning*: training on high-quality `(prompt, response)` **demonstration data** across Q&A, summarization, extraction, and coding.
 
-Because good demonstrations require reasoning and fact-checking, ~90% of InstructGPT's labelers held at least a college degree [5]. Creating a single long `(prompt, response)` pair can take 30 minutes and cost ~$10–$25—so **13,000** InstructGPT pairs cost ~$130,000 before recruiting and quality control.
+Because good demonstrations require reasoning and fact-checking, ~90% of InstructGPT's labelers held at least a college degree [5]. Creating a single long `(prompt, response)` pair can take 30 minutes and cost ~USD 10–25—so **13,000** InstructGPT pairs cost ~USD 130,000 before recruiting and quality control.
 
 ### Preference finetuning: RLHF, DPO, and RLAIF
 

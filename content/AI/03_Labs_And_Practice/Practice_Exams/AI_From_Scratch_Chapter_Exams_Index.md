@@ -79,7 +79,7 @@ The book-based courses below follow the same chapter-exam contract: each concept
 
 ### Mathematics for Machine Learning (Deisenroth et al.)
 
-- **Course index:** [[AI/01_Courses/Math_For_ML/Math_For_ML|Math_For_ML]] · **Study plan:** [[AI/01_Courses/Math_For_ML/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 8
+- **Course index:** [[AI/01_Courses/Math_For_ML/Math_For_ML|Math_For_ML]] · **Study plan:** [[AI/01_Courses/Math_For_ML/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 11
 - **Chapter exams:**
   - [[AI/01_Courses/Math_For_ML/01_Linear_Algebra_And_Geometry/01_Linear_Algebra_Vectors_And_Mappings#Chapter exam|01 — Linear algebra: vectors, spaces, and mappings]]
   - [[AI/01_Courses/Math_For_ML/01_Linear_Algebra_And_Geometry/02_Analytic_Geometry_Inner_Products_And_Projections#Chapter exam|02 — Analytic geometry: inner products and projections]]
@@ -90,9 +90,24 @@ The book-based courses below follow the same chapter-exam contract: each concept
   - [[AI/01_Courses/Math_For_ML/02_Calculus_Probability_And_Optimization/02_Probability_Distributions_And_Change_Of_Variables#Chapter exam|02 — Probability distributions and change of variables]]
   - [[AI/01_Courses/Math_For_ML/02_Calculus_Probability_And_Optimization/03_Continuous_Optimization_Lagrange_And_Convexity#Chapter exam|03 — Continuous optimization, Lagrange multipliers, and convexity]]
 
+  - [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/03_Density_Estimation_With_GMMs_And_EM#Chapter exam|03 — Density estimation, Gaussian mixture models, and EM]]
+  - [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/04_Support_Vector_Machines_And_Kernel_Methods#Chapter exam|04 — Support vector machines and kernel methods]]
+  - [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/05_Bayesian_Linear_Regression_And_Marginal_Likelihood#Chapter exam|05 — Bayesian linear regression and marginal likelihood]]
+
+### Hands-On Classical Machine Learning (Géron, Part I)
+
+- **Course index:** [[AI/01_Courses/Classical_ML_Hands_On/Classical_ML_Hands_On|Classical_ML_Hands_On]] · **Study plan:** [[AI/01_Courses/Classical_ML_Hands_On/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 6
+- **Chapter exams:**
+  - [[AI/01_Courses/Classical_ML_Hands_On/01_Pipelines_And_Supervised_Learning/01_End_To_End_ML_Pipelines_And_Feature_Engineering#Chapter exam|01 — End-to-end ML pipelines and feature engineering]]
+  - [[AI/01_Courses/Classical_ML_Hands_On/01_Pipelines_And_Supervised_Learning/02_Classification_PR_ROC_And_Probability_Calibration#Chapter exam|02 — Classification, PR/ROC, and probability calibration]]
+  - [[AI/01_Courses/Classical_ML_Hands_On/01_Pipelines_And_Supervised_Learning/03_Linear_Regularized_And_Logistic_Models#Chapter exam|03 — Linear, regularized, and logistic models]]
+  - [[AI/01_Courses/Classical_ML_Hands_On/02_Ensembles_Manifolds_And_Clustering/01_Decision_Trees_Random_Forests_And_Gradient_Boosting#Chapter exam|01 — Decision trees, random forests, and gradient boosting]]
+  - [[AI/01_Courses/Classical_ML_Hands_On/02_Ensembles_Manifolds_And_Clustering/02_Manifold_Learning_Kernel_PCA_tSNE_And_UMAP#Chapter exam|02 — Manifold learning, kernel PCA, t-SNE, and UMAP]]
+  - [[AI/01_Courses/Classical_ML_Hands_On/02_Ensembles_Manifolds_And_Clustering/03_Unsupervised_Clustering_KMeans_DBSCAN_And_Anomaly_Detection#Chapter exam|03 — Unsupervised clustering, K-Means, DBSCAN, and anomaly detection]]
+
 ### Understanding Deep Learning (Prince)
 
-- **Course index:** [[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning|Understanding_Deep_Learning]] · **Study plan:** [[AI/01_Courses/Understanding_Deep_Learning/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 12
+- **Course index:** [[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning|Understanding_Deep_Learning]] · **Study plan:** [[AI/01_Courses/Understanding_Deep_Learning/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 16
 - **Chapter exams:**
   - [[AI/01_Courses/Understanding_Deep_Learning/03_Generative_Models_RL_And_Theory/01_Generative_Models_GANs_And_Normalizing_Flows#Chapter exam|01 — Generative Models, GANs, and Normalizing Flows]]
   - [[AI/01_Courses/Understanding_Deep_Learning/03_Generative_Models_RL_And_Theory/02_Variational_Autoencoders_And_ELBO#Chapter exam|02 — Variational Autoencoders and the ELBO]]
@@ -107,9 +122,14 @@ The book-based courses below follow the same chapter-exam contract: each concept
   - [[AI/01_Courses/Understanding_Deep_Learning/01_Core_Architectures_And_Training/03_Fitting_Models_SGD_Momentum_And_Adam#Chapter exam|03 — Fitting models: SGD, momentum, and Adam]]
   - [[AI/01_Courses/Understanding_Deep_Learning/01_Core_Architectures_And_Training/04_Gradients_Backpropagation_And_Initialization#Chapter exam|04 — Gradients, backpropagation, and initialization]]
 
+  - [[AI/01_Courses/Understanding_Deep_Learning/02_Generalization_And_Modern_Architectures/05_Residual_Networks_BatchNorm_And_Modern_Normalization#Chapter exam|05 — Residual networks, BatchNorm, and modern normalization]]
+  - [[AI/01_Courses/Understanding_Deep_Learning/03_Generative_Models_RL_And_Theory/05_Normalizing_Flows_And_Invertible_Architectures#Chapter exam|05 — Normalizing flows and invertible architectures]]
+  - [[AI/01_Courses/Understanding_Deep_Learning/03_Generative_Models_RL_And_Theory/06_Deep_Reinforcement_Learning_DQN_Policy_Gradients_And_PPO#Chapter exam|06 — Deep reinforcement learning: DQN, policy gradients, and PPO]]
+  - [[AI/01_Courses/Understanding_Deep_Learning/03_Generative_Models_RL_And_Theory/07_Why_Deep_Learning_Works_Loss_Landscapes_And_AI_Ethics#Chapter exam|07 — Why deep learning works, loss landscapes, and AI ethics]]
+
 ### Build a Large Language Model (From Scratch) (Raschka)
 
-- **Course index:** [[AI/01_Courses/Build_LLM_From_Scratch/Build_LLM_From_Scratch|Build_LLM_From_Scratch]] · **Study plan:** [[AI/01_Courses/Build_LLM_From_Scratch/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 5
+- **Course index:** [[AI/01_Courses/Build_LLM_From_Scratch/Build_LLM_From_Scratch|Build_LLM_From_Scratch]] · **Study plan:** [[AI/01_Courses/Build_LLM_From_Scratch/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 8
 - **Chapter exams:**
   - [[AI/01_Courses/Build_LLM_From_Scratch/02_GPT_Pretraining_And_Finetuning/01_Implementing_GPT_From_Scratch#Chapter exam|01 — Implementing GPT from scratch]]
   - [[AI/01_Courses/Build_LLM_From_Scratch/02_GPT_Pretraining_And_Finetuning/02_Pretraining_Decoding_And_Weight_Loading#Chapter exam|02 — Pretraining, decoding, and weight loading]]
@@ -117,9 +137,13 @@ The book-based courses below follow the same chapter-exam contract: each concept
   - [[AI/01_Courses/Build_LLM_From_Scratch/01_Data_And_Attention/01_Understanding_LLMs_And_Text_Data_BPE#Chapter exam|01 — Understanding LLMs and text data with BPE]]
   - [[AI/01_Courses/Build_LLM_From_Scratch/01_Data_And_Attention/02_Coding_Attention_Mechanisms#Chapter exam|02 — Coding attention mechanisms]]
 
+  - [[AI/01_Courses/Build_LLM_From_Scratch/03_PEFT_And_Modern_LLM_Architectures/01_Instruction_Finetuning_Templates_And_Judge_Eval#Chapter exam|01 — Instruction finetuning templates and judge evaluation]]
+  - [[AI/01_Courses/Build_LLM_From_Scratch/03_PEFT_And_Modern_LLM_Architectures/02_LoRA_QLoRA_And_DoRA_From_Scratch#Chapter exam|02 — LoRA, QLoRA, and DoRA from scratch]]
+  - [[AI/01_Courses/Build_LLM_From_Scratch/03_PEFT_And_Modern_LLM_Architectures/03_Modern_LLM_Architecture_Evolution_Llama3_Qwen3_DeepSeek#Chapter exam|03 — Modern LLM architecture evolution: Llama 3, Qwen3, and DeepSeek]]
+
 ### Build a Reasoning Model (From Scratch) (Raschka)
 
-- **Course index:** [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/Build_Reasoning_Model_From_Scratch|Build_Reasoning_Model_From_Scratch]] · **Study plan:** [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 7
+- **Course index:** [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/Build_Reasoning_Model_From_Scratch|Build_Reasoning_Model_From_Scratch]] · **Study plan:** [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 9
 - **Chapter exams:**
   - [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/03_RLVR_GRPO_And_Distillation/01_Training_Reasoning_Models_With_RLVR_And_GRPO#Chapter exam|01 — Training reasoning models with RLVR and GRPO]]
   - [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/03_RLVR_GRPO_And_Distillation/02_Improving_GRPO_Clipping_KL_And_Format_Rewards#Chapter exam|02 — Improving GRPO: clipping, KL, and format rewards]]
@@ -128,6 +152,9 @@ The book-based courses below follow the same chapter-exam contract: each concept
   - [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/01_Foundations_And_Verifiers/02_Evaluating_Reasoning_With_Math_Verifiers#Chapter exam|02 — Evaluating reasoning with math verifiers]]
   - [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/02_Inference_Time_Scaling/01_CoT_Sampling_And_Self_Consistency#Chapter exam|01 — Chain-of-thought, sampling, and self-consistency]]
   - [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/02_Inference_Time_Scaling/02_Self_Refinement_And_Log_Probability_Scoring#Chapter exam|02 — Self-refinement and log-probability scoring]]
+
+  - [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/01_Foundations_And_Verifiers/03_Qwen3_Architecture_KV_Cache_And_Torch_Compile_Deep_Dive#Chapter exam|03 — Qwen3 architecture, KV cache, and torch.compile deep dive]]
+  - [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/03_RLVR_GRPO_And_Distillation/04_Frontier_Reasoning_DAPO_DrGRPO_Budget_Forcing_And_Search#Chapter exam|04 — Frontier reasoning: DAPO, Dr. GRPO, budget forcing, and search]]
 
 ### AI Engineering (Huyen)
 
@@ -164,22 +191,30 @@ The book-based courses below follow the same chapter-exam contract: each concept
 
 ### An Illustrated Guide to AI Agents (Grootendorst & Alammar)
 
-- **Course index:** [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents|Illustrated_Guide_To_AI_Agents]] · **Study plan:** [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 4
+- **Course index:** [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents|Illustrated_Guide_To_AI_Agents]] · **Study plan:** [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 7
 - **Chapter exams:**
   - [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/02_Agent_Systems_And_Frontier_Patterns/01_Single_And_Multi_Agent_Architectures#Chapter exam|03 — Single- and multi-agent architectures]]
   - [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/02_Agent_Systems_And_Frontier_Patterns/02_Multimodal_Coding_Finetuning_And_SLM_Agents#Chapter exam|04 — Multimodal, coding, fine-tuning, and SLM agents]]
   - [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/01_Core_Agent_Modules/01_Agent_Memory_Architectures_And_Context_Engineering#Chapter exam|01 — Agent memory architectures and context engineering]]
   - [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/01_Core_Agent_Modules/02_Tool_Usage_Tool_Learning_And_MCP#Chapter exam|02 — Tool usage, tool learning, and MCP]]
 
+  - [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/02_Agent_Systems_And_Frontier_Patterns/03_Multimodal_Understanding_And_Generation_Agents#Chapter exam|05 — Multimodal understanding and generation agents]]
+  - [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/02_Agent_Systems_And_Frontier_Patterns/04_The_Coding_LLM_Agent_And_Sandboxed_Execution#Chapter exam|06 — The coding LLM agent and sandboxed execution]]
+  - [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/02_Agent_Systems_And_Frontier_Patterns/05_Training_Finetuning_Agents_And_Small_Language_Models#Chapter exam|07 — Training, fine-tuning agents, and small language models]]
+
 ### AI Systems Performance Engineering (Fregly)
 
-- **Course index:** [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering|AI_Systems_Performance_Engineering]] · **Study plan:** [[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 5
+- **Course index:** [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering|AI_Systems_Performance_Engineering]] · **Study plan:** [[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan|00_Study_Plan]] · **Embedded chapter exams:** 8
 - **Chapter exams:**
   - [[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/01_GPU_Architecture_CUDA_Roofline_And_Memory_Patterns#Chapter exam|01 — GPU architecture, CUDA, Roofline, and memory patterns]]
   - [[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/02_Kernel_Fusion_Triton_PyTorch_Compiler_And_Parallelism#Chapter exam|02 — Kernel fusion, Triton, PyTorch compiler, and parallelism]]
   - [[AI/01_Courses/AI_Systems_Performance_Engineering/03_Inference_At_Scale/01_Disaggregated_Prefill_Decode_KV_Cache_And_Dynamic_Optimization#Chapter exam|01 — Disaggregated prefill-decode, KV cache, and dynamic optimization]]
   - [[AI/01_Courses/AI_Systems_Performance_Engineering/01_Hardware_Networking_And_Storage/01_AI_Superchips_OS_Kubernetes_And_Goodput#Chapter exam|01 — AI superchips, OS, Kubernetes, and goodput]]
   - [[AI/01_Courses/AI_Systems_Performance_Engineering/01_Hardware_Networking_And_Storage/02_Distributed_Networking_NCCL_RDMA_And_Storage_IO#Chapter exam|02 — Distributed networking, NCCL, RDMA, and storage I/O]]
+
+  - [[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/03_Intra_Kernel_Pipelining_Warp_Specialization_And_CUDA_Graphs#Chapter exam|03 — Intra-kernel pipelining, warp specialization, and CUDA Graphs]]
+  - [[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/04_Distributed_Training_3D_5D_Parallelism_And_FSDP#Chapter exam|04 — Distributed training, 3D/5D parallelism, and FSDP]]
+  - [[AI/01_Courses/AI_Systems_Performance_Engineering/03_Inference_At_Scale/02_Dynamic_Inference_MoE_Routing_AI_Kernels_And_Production_Checklist#Chapter exam|02 — Dynamic inference, MoE routing, AI kernels, and production checklist]]
 
 ### AI Platform Engineering
 

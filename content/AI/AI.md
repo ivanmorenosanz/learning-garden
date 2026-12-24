@@ -12,10 +12,12 @@ sources:
   - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly Media, 2026)"
   - "Maarten Grootendorst & Jay Alammar, An Illustrated Guide to AI Agents (O'Reilly Media, 2025/2026)"
   - "Chris Fregly, AI Systems Performance Engineering (O'Reilly Media, 2025)"
+  - "Aurélien Géron, Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow (3rd ed., O'Reilly Media, 2022)"
   - "AI Engineering from Scratch (20-phase track)"
   - "Model Context Protocol official documentation"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering — Master Map of Content (MOC)]]"
+  - "[[AI/01_Courses/Classical_ML_Hands_On/Classical_ML_Hands_On|Hands-On Classical Machine Learning (Aurélien Géron, Part I)]]"
   - "[[AI/99_Meta/AI_Glossary|AI Glossary]]"
   - "[[AI/99_Meta/CHANGELOG|CHANGELOG]]"
 aliases:
@@ -51,14 +53,15 @@ updated: 2026-12-24
 
 | Stage | Course | Entry note | Study plan |
 |---|---|---|---|
-| **1 — Math** | Mathematics for Machine Learning (Deisenroth, Faisal & Ong) | [[AI/01_Courses/Math_For_ML/Math_For_ML\|Math_For_ML]] | [[AI/01_Courses/Math_For_ML/00_Study_Plan\|10-day study plan]] |
-| **2 — Deep Learning** | Understanding Deep Learning (Simon J.D. Prince) | [[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning\|Understanding_Deep_Learning]] | [[AI/01_Courses/Understanding_Deep_Learning/00_Study_Plan\|12-day study plan]] |
-| **3A — Inside LLMs (1)** | Build a Large Language Model From Scratch (Sebastian Raschka) | [[AI/01_Courses/Build_LLM_From_Scratch/Build_LLM_From_Scratch\|Build_LLM_From_Scratch]] | [[AI/01_Courses/Build_LLM_From_Scratch/00_Study_Plan\|7-day study plan]] |
-| **3B — Inside LLMs (2)** | Build a Reasoning Model From Scratch (Sebastian Raschka) | [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/Build_Reasoning_Model_From_Scratch\|Build_Reasoning_Model_From_Scratch]] | [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/00_Study_Plan\|9-day study plan]] |
+| **1 — Math** | Mathematics for Machine Learning (Deisenroth, Faisal & Ong) | [[AI/01_Courses/Math_For_ML/Math_For_ML\|Math_For_ML]] | [[AI/01_Courses/Math_For_ML/00_Study_Plan\|12-day study plan]] |
+| **1B — Classical ML Bridge** | Hands-On Classical Machine Learning (Aurélien Géron, Part I) | [[AI/01_Courses/Classical_ML_Hands_On/Classical_ML_Hands_On\|Classical_ML_Hands_On]] | [[AI/01_Courses/Classical_ML_Hands_On/00_Study_Plan\|8-day study plan]] |
+| **2 — Deep Learning** | Understanding Deep Learning (Simon J.D. Prince) | [[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning\|Understanding_Deep_Learning]] | [[AI/01_Courses/Understanding_Deep_Learning/00_Study_Plan\|16-day study plan]] |
+| **3A — Inside LLMs (1)** | Build a Large Language Model From Scratch (Sebastian Raschka) | [[AI/01_Courses/Build_LLM_From_Scratch/Build_LLM_From_Scratch\|Build_LLM_From_Scratch]] | [[AI/01_Courses/Build_LLM_From_Scratch/00_Study_Plan\|10-day study plan]] |
+| **3B — Inside LLMs (2)** | Build a Reasoning Model From Scratch (Sebastian Raschka) | [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/Build_Reasoning_Model_From_Scratch\|Build_Reasoning_Model_From_Scratch]] | [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/00_Study_Plan\|11-day study plan]] |
 | **4 — AI Systems** | AI Engineering (Chip Huyen) | [[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering\|AI_Engineering]] | [[AI/01_Courses/AI_Engineering_Huyen/00_Study_Plan\|12-day study plan]] |
 | **5 — Evals** | Evals for AI Engineers / Agent Evaluation (Shankar & Husain) | [[AI/01_Courses/Agent_Evaluation/Agent_Evaluation\|Agent_Evaluation]] | [[AI/01_Courses/Agent_Evaluation/00_Study_Plan\|16-day study plan]] |
-| **6 — AI Agents** | An Illustrated Guide to AI Agents (Grootendorst & Alammar) | [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents\|Illustrated_Guide_To_AI_Agents]] | [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/00_Study_Plan\|6-day study plan]] |
-| **7 (Bonus) — Hardware & Serving** | AI Systems Performance Engineering (Chris Fregly) | [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering\|AI_Systems_Performance_Engineering]] | [[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan\|7-day study plan]] |
+| **6 — AI Agents** | An Illustrated Guide to AI Agents (Grootendorst & Alammar) | [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents\|Illustrated_Guide_To_AI_Agents]] | [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/00_Study_Plan\|9-day study plan]] |
+| **7 (Bonus) — Hardware & Serving** | AI Systems Performance Engineering (Chris Fregly) | [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering\|AI_Systems_Performance_Engineering]] | [[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan\|10-day study plan]] |
 
 ## Companion courses (`01_Courses/`)
 
@@ -69,20 +72,20 @@ updated: 2026-12-24
 | 3 | RAG Mastery | [[AI/01_Courses/RAG_Mastery/RAG\|RAG]] | [[AI/01_Courses/RAG_Mastery/00_Study_Plan\|6-day study plan]] |
 | 4 | Agents, MCP, and SDLC | [[AI/01_Courses/Agents_MCP_And_SDLC/Agents\|Agents]] | [[AI/01_Courses/Agents_MCP_And_SDLC/00_Study_Plan\|7-day study plan]] |
 
-## Atomic concept groups (`02_Atomic_Concepts/`) — 43 atoms
+## Atomic concept groups (`02_Atomic_Concepts/`) — 50 atoms
 
 | Group | Atoms | Anchor in the MOC |
 |---|---:|---|
-| 01 — Foundations and core models | 11 | [[AI/00_MOCs/MOC_AI#Group 01 — Foundations and core models (11 atoms)\|Group 01]] |
+| 01 — Foundations and core models | 15 | [[AI/00_MOCs/MOC_AI#Group 01 — Foundations and core models (15 atoms)\|Group 01]] |
 | 02 — LLM applications and RAG | 6 | [[AI/00_MOCs/MOC_AI#Group 02 — LLM applications and RAG (6 atoms)\|Group 02]] |
 | 03 — Prompting, agents, and protocols | 9 | [[AI/00_MOCs/MOC_AI#Group 03 — Prompting, agents, and protocols (9 atoms)\|Group 03]] |
 | 04 — Evaluation, observability, and alignment | 9 | [[AI/00_MOCs/MOC_AI#Group 04 — Evaluation, observability, and alignment (9 atoms)\|Group 04]] |
-| 05 — Production infrastructure and governance | 8 | [[AI/00_MOCs/MOC_AI#Group 05 — Production infrastructure and governance (8 atoms)\|Group 05]] |
-| **Total** | **43** | [[AI/00_MOCs/MOC_AI#Canonical atomic concepts — 43 single sources of truth\|All 43 canonical atoms]] |
+| 05 — Production infrastructure and governance | 11 | [[AI/00_MOCs/MOC_AI#Group 05 — Production infrastructure and governance (11 atoms)\|Group 05]] |
+| **Total** | **50** | [[AI/00_MOCs/MOC_AI#Canonical atomic concepts — 50 single sources of truth\|All 50 canonical atoms]] |
 
-*Table 1: The 43 canonical atomic concepts split across five groups; the five newest atoms cover probability/information theory, CNNs/ResNets/normalization/GNNs, deep-learning theory/double descent, reasoning models/RLVR/GRPO, and GPU/CUDA/Roofline.*
+*Table 1: The 50 canonical atomic concepts split across five groups; the seven newest atoms cover ensembles/gradient boosting/SHAP, MoE/MLA/long context, multimodal/world models, mechanistic interpretability, distributed 3D parallelism and FSDP/ZeRO, quantization/pruning/distillation, and synthetic data/corpora/scaling laws.*
 
-## Atomic concept index — 43 notes
+## Atomic concept index — 50 notes
 
 Every canonical atomic concept has one source-of-truth note under `02_Atomic_Concepts/`; the MOC adds the comparison table, learning routes, and architectural framing.
 
@@ -131,14 +134,21 @@ Every canonical atomic concept has one source-of-truth note under `02_Atomic_Con
 | 41 | [[AI/02_Atomic_Concepts/05_Production_And_Governance/AI_Alignment_Safety_And_Governance\|AI Alignment, Safety, and Governance]] | 05 — Production infrastructure and governance |
 | 42 | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Progressive_AI_Architecture_And_User_Feedback\|Progressive AI Architecture and User Feedback]] | 05 — Production infrastructure and governance |
 | 43 | [[AI/02_Atomic_Concepts/05_Production_And_Governance/GPU_Architecture_CUDA_Roofline_And_Distributed_Training\|GPU architecture, CUDA roofline, and distributed training]] | 05 — Production infrastructure and governance |
+| 44 | [[AI/02_Atomic_Concepts/01_Foundations/Ensemble_Methods_Gradient_Boosting_And_Feature_Engineering\|Ensemble Methods, Gradient Boosting, and Feature Engineering]] | 01 — Foundations |
+| 45 | [[AI/02_Atomic_Concepts/01_Foundations/Mixture_Of_Experts_MLA_And_Long_Context_Architectures\|Mixture of Experts, MLA, and Long-Context Architectures]] | 01 — Foundations |
+| 46 | [[AI/02_Atomic_Concepts/01_Foundations/Multimodal_Vision_Audio_And_World_Models\|Multimodal Vision, Audio, and World Models]] | 01 — Foundations |
+| 47 | [[AI/02_Atomic_Concepts/01_Foundations/Mechanistic_Interpretability_And_Representation_Engineering\|Mechanistic Interpretability and Representation Engineering]] | 01 — Foundations |
+| 48 | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Distributed_Training_3D_Parallelism_And_ZeRO_FSDP\|Distributed Training, 3D Parallelism, and ZeRO/FSDP]] | 05 — Production infrastructure and governance |
+| 49 | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Model_Quantization_Pruning_And_Distillation\|Model Quantization, Pruning, and Distillation]] | 05 — Production infrastructure and governance |
+| 50 | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Synthetic_Data_Pretraining_Corpora_And_Scaling_Laws\|Synthetic Data, Pretraining Corpora, and Scaling Laws]] | 05 — Production infrastructure and governance |
 
-*Table 2: All 43 canonical atomic concepts with exact resolving note paths.*
+*Table 2: All 50 canonical atomic concepts with exact resolving note paths.*
 
 ## Labs, cheat sheets, exams, and troubleshooting (`03_Labs_And_Practice/`)
 
 | Asset | Note |
 |---|---|
-| Labs | [[AI/03_Labs_And_Practice/Math_And_Deep_Learning/01_Math_And_Deep_Learning_6_Labs\|Math and Deep Learning — 6 Hands-On Labs]] · [[AI/03_Labs_And_Practice/LLMs_And_Reasoning/01_LLM_And_Reasoning_Model_6_Labs\|LLMs and Reasoning Models — 6 Hands-On Labs]] · [[AI/03_Labs_And_Practice/Agents_And_Systems_Perf/01_AI_Agents_And_Systems_Perf_5_Labs\|AI Agents and Systems Performance — 5 Hands-On Labs]] |
+| Labs | [[AI/03_Labs_And_Practice/Math_And_Deep_Learning/01_Math_And_Deep_Learning_6_Labs\|Math and Deep Learning — 6 Hands-On Labs]] · [[AI/03_Labs_And_Practice/LLMs_And_Reasoning/01_LLM_And_Reasoning_Model_6_Labs\|LLMs and Reasoning Models — 6 Hands-On Labs]] · [[AI/03_Labs_And_Practice/Agents_And_Systems_Perf/01_AI_Agents_And_Systems_Perf_5_Labs\|AI Agents and Systems Performance — 5 Hands-On Labs]] · [[AI/03_Labs_And_Practice/Classical_ML_And_Frontier/01_Classical_ML_And_Frontier_AI_6_Labs\|Classical ML & Frontier AI — 6 Hands-On Labs]] |
 | Labs | [[AI/03_Labs_And_Practice/Agent_Evaluation/01_Agent_Eval_7_Labs\|Agent Evaluation — 7 Hands-On Labs]] · [[AI/03_Labs_And_Practice/AI_Engineering/01_AI_Engineering_6_Labs\|AI Engineering — 6 Hands-On Labs]] · [[AI/03_Labs_And_Practice/AI_From_Scratch/01_Flagship_Projects_And_Capstones\|AI From Scratch — Flagship Projects and Capstones]] |
 | Cheat sheets | [[AI/03_Labs_And_Practice/Cheat_Sheets/Math_And_Deep_Learning_Cheat_Sheet\|Math and Deep Learning Cheat Sheet]] · [[AI/03_Labs_And_Practice/Cheat_Sheets/LLM_Reasoning_And_Systems_Perf_Cheat_Sheet\|LLM, Reasoning, and Systems Performance Cheat Sheet]] · [[AI/03_Labs_And_Practice/Cheat_Sheets/RAG_Cheat_Sheet\|RAG Cheat Sheet]] · [[AI/03_Labs_And_Practice/Cheat_Sheets/Agent_Evaluation_Cheat_Sheet\|Agent Evaluation Cheat Sheet]] · [[AI/03_Labs_And_Practice/Cheat_Sheets/AI_Engineering_Cheat_Sheet\|AI Engineering Cheat Sheet]] · [[AI/03_Labs_And_Practice/Cheat_Sheets/AI_From_Scratch_Reference\|AI From Scratch Reference]] |
 | Practice exams | [[AI/03_Labs_And_Practice/Practice_Exams/GOAT_AI_Comprehensive_Exam_40Q\|Comprehensive AI Mastery — 40-Question Exam]] · [[AI/03_Labs_And_Practice/Practice_Exams/Agent_Evaluation_Exam_35Q\|Agent Evaluation — 35-Question Exam]] · [[AI/03_Labs_And_Practice/Practice_Exams/AI_Engineering_Exam_30Q\|AI Engineering — 30-Question Exam]] · [[AI/03_Labs_And_Practice/Practice_Exams/AI_From_Scratch_Chapter_Exams_Index\|AI From Scratch — Chapter Exams Index]] |

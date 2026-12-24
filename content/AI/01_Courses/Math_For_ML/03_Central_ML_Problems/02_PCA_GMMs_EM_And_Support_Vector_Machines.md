@@ -14,6 +14,9 @@ related:
   - "[[AI/01_Courses/Math_For_ML/Math_For_ML|Mathematics for Machine Learning]]"
   - "[[AI/01_Courses/Math_For_ML/00_Study_Plan|00_Study_Plan]]"
   - "[[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/01_Models_Data_And_Linear_Regression|01 — Models, data, and linear regression]]"
+  - "[[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/03_Density_Estimation_With_GMMs_And_EM|03 — Density estimation, Gaussian mixture models, and EM]]"
+  - "[[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/04_Support_Vector_Machines_And_Kernel_Methods|04 — Support vector machines and kernel methods]]"
+  - "[[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/05_Bayesian_Linear_Regression_And_Marginal_Likelihood|05 — Bayesian linear regression and marginal likelihood]]"
   - "[[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning|Understanding Deep Learning (Stage 2)]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation|Classical ML and evaluation]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI|Mathematics for AI]]"
@@ -33,7 +36,7 @@ updated: 2026-12-24
 
 # 02 — PCA, GMMs, EM, and support vector machines
 
-> Up: [[AI/01_Courses/Math_For_ML/Math_For_ML|Mathematics for Machine Learning]] · Theme: [[AI/01_Courses/Math_For_ML/Math_For_ML|Theme 3 — Central ML problems]] · Prev: [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/01_Models_Data_And_Linear_Regression|01 — Models, data, and linear regression]] · Next: [[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning|Understanding Deep Learning (Stage 2)]]
+> Up: [[AI/01_Courses/Math_For_ML/Math_For_ML|Mathematics for Machine Learning]] · Theme: [[AI/01_Courses/Math_For_ML/Math_For_ML|Theme 3 — Central ML problems]] · Prev: [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/01_Models_Data_And_Linear_Regression|01 — Models, data, and linear regression]] · Next: [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/03_Density_Estimation_With_GMMs_And_EM|03 — Density estimation, Gaussian mixture models, and EM]]
 
 > [!abstract] Abstract
 > This chapter unifies four classic machine-learning problems through linear algebra, probability, and convex optimization. Principal component analysis (PCA) finds the subspace of maximal variance, which is simultaneously the subspace of minimal squared reconstruction error and the low-rank truncation of the data matrix's singular value decomposition [1][2][3]. Probabilistic PCA turns the same geometry into a latent-variable Gaussian model, and Gaussian mixture models extend single Gaussians into flexible multimodal densities whose maximum-likelihood parameters are found by the expectation–maximization (EM) algorithm, derived from Jensen's inequality and the evidence lower bound [1][4]. Support vector machines, in contrast, solve a convex maximum-margin classification problem whose dual depends only on inner products, unlocking the kernel trick for nonlinear boundaries [1][5]. These methods also form the conceptual bridge to variational autoencoders and modern deep generative and kernel models [6].
@@ -521,4 +524,4 @@ Explain why the dual SVM makes the kernel trick possible, and state one conditio
 [5] **Corinna Cortes, Vladimir Vapnik (1995).** *Support-Vector Networks.* Machine Learning, 20(3), 273–297. DOI: 10.1007/BF00994018. https://doi.org/10.1007/BF00994018 — Introduces the soft-margin support vector machine and its dual kernel formulation.
 [6] **Diederik P. Kingma, Max Welling (2013).** *Auto-Encoding Variational Bayes.* arXiv:1312.6114. https://arxiv.org/abs/1312.6114 — Introduces variational autoencoders, which combine latent-variable generative models with amortized variational inference and the ELBO.
 
-**Next chapter:** Continue to [[AI/01_Courses/Understanding_Deep_Learning/Understanding_Deep_Learning|Understanding Deep Learning (Stage 2)]], where linear latent codes become deep encoders, mixture responsibilities become variational posteriors, and convex margins give way to learned nonlinear features.
+**Next chapter:** Continue to [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/03_Density_Estimation_With_GMMs_And_EM|03 — Density estimation, Gaussian mixture models, and EM]], where the overview's GMM and ELBO formulas are derived in full detail with closed-form M-step proofs, numerical stability, and a runnable EM implementation.

@@ -4,7 +4,8 @@ domain: AI
 level: advanced
 status: consolidated
 sources:
-  - "Fregly, C. (2025). AI Systems Performance Engineering: Optimizing Hardware, Software, and Algorithms for AI. O'Reilly Media, chapters 15–20 and Appendix A."
+  - "Fregly, C. (2025). AI Systems Performance Engineering: Optimizing Hardware, Software, and Algorithms for AI. O'Reilly Media, chapters 15–18."
+  - "Zhong, Y., Liu, S., Chen, J., et al. (2024). DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving. arXiv:2401.09670."
   - "Kwon, W., Li, Z., Zhuang, S., et al. (2023). Efficient Memory Management for Large Language Model Serving with PagedAttention. arXiv:2309.06180."
   - "Zheng, L., Yin, L., Xie, Z., et al. (2023). SGLang: Efficient Execution of Structured Language Model Programs. arXiv:2312.07104."
   - "Leviathan, Y., Kalman, M., Matias, Y. (2022). Fast Inference from Transformers via Speculative Decoding. arXiv:2211.17192."
@@ -16,7 +17,8 @@ sources:
 related:
   - "[[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering|AI systems performance engineering — course index]]"
   - "[[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan|00 — Study plan]]"
-  - "[[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/02_Kernel_Fusion_Triton_PyTorch_Compiler_And_Parallelism|02 — Kernel fusion, Triton, PyTorch compiler, and parallelism]]"
+  - "[[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/04_Distributed_Training_3D_5D_Parallelism_And_FSDP|04 — Distributed training, 3D/5D parallelism, and FSDP]]"
+  - "[[AI/01_Courses/AI_Systems_Performance_Engineering/03_Inference_At_Scale/02_Dynamic_Inference_MoE_Routing_AI_Kernels_And_Production_Checklist|02 — Dynamic inference, MoE routing, AI kernels, and production checklist]]"
   - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Inference_Serving_And_Batching|Inference serving and batching]]"
   - "[[AI/02_Atomic_Concepts/01_Foundations/Transformers_Attention_And_KV_Cache|Transformers, attention, and KV cache]]"
   - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Caching_And_Model_Routing|Caching and model routing]]"
@@ -39,10 +41,10 @@ updated: 2026-12-24
 
 # 01 — Disaggregated prefill-decode, KV cache, and dynamic optimization
 
-> Up: [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering|AI systems performance engineering — course index]] · Theme: [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering#Theme 3 — Inference at scale|Theme 3 — Inference at scale]] · Prev: [[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/02_Kernel_Fusion_Triton_PyTorch_Compiler_And_Parallelism|02 — Kernel fusion, Triton, PyTorch compiler, and parallelism]] · Next: [[AI/00_MOCs/MOC_AI|AI Engineering Master MOC]]
+> Up: [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering|AI systems performance engineering — course index]] · Theme: [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering#Theme 3 — Inference at scale|Theme 3 — Inference at scale]] · Prev: [[AI/01_Courses/AI_Systems_Performance_Engineering/02_GPU_Kernels_And_Compilers/02_Kernel_Fusion_Triton_PyTorch_Compiler_And_Parallelism|02 — Kernel fusion, Triton, PyTorch compiler, and parallelism]] · Next: [[AI/01_Courses/AI_Systems_Performance_Engineering/03_Inference_At_Scale/02_Dynamic_Inference_MoE_Routing_AI_Kernels_And_Production_Checklist|02 — Dynamic inference, MoE routing, AI kernels, and production checklist]]
 
 > [!abstract] Abstract
-> Large language model inference splits into two phases with opposite hardware appetites: prefill processes the prompt in parallel and is compute-bound, while decode generates tokens one or a few at a time and is memory-bandwidth-bound on the KV cache [1]. This chapter explains why co-locating both phases on one GPU creates interference that makes strict time-to-first-token (TTFT) and time-per-output-token (TPOT) objectives hard to meet simultaneously, and how disaggregating prefill and decode onto separate worker pools resolves it [1]. It then develops the KV-cache machinery that makes disaggregated serving practical: pooled and reused KV blocks, PagedAttention block management [2], RadixAttention prefix sharing [3], zero-copy transfer, and FlashMLA-style decode kernels built on DeepSeek-V2's Multi-head Latent Attention [4]. It closes with speculative decoding [5], adaptive routing and admission control under SLOs, production observability, and a deployment checklist [1].
+> Large language model inference splits into two phases with opposite hardware appetites: prefill processes the prompt in parallel and is compute-bound, while decode generates tokens one or a few at a time and is memory-bandwidth-bound on the KV cache [1][9]. This chapter explains why co-locating both phases on one GPU creates interference that makes strict time-to-first-token (TTFT) and time-per-output-token (TPOT) objectives hard to meet simultaneously, and how disaggregating prefill and decode onto separate worker pools resolves it, as analyzed and measured by DistServe [1][9]. It then develops the KV-cache machinery that makes disaggregated serving practical: pooled and reused KV blocks, PagedAttention block management [2], RadixAttention prefix sharing [3], zero-copy transfer, and FlashMLA-style decode kernels built on DeepSeek-V2's Multi-head Latent Attention [4]. It closes with speculative decoding [5], adaptive routing and admission control under SLOs, production observability, and a deployment checklist [1].
 
 **In one sentence:** Serving at scale separates compute-heavy prefill from bandwidth-heavy decode, manages KV cache as a paged, shareable pool moved over fast interconnects, and admits requests so that latency objectives stay satisfied under load.
 
@@ -104,7 +106,7 @@ flowchart LR
 
 ## 2. Disaggregation economics: scaling each phase independently
 
-Disaggregation allows independent scaling: choose the ratio of prefill to decode GPUs to match the workload's prompt-to-output token ratio, and even use different hardware generations or precision for each phase (with the constraint that KV layout and dtype must match across prefill and decode [1]). Fregly notes that disaggregating eliminates prefill-decode interference and that the disaggregated approach, studied in systems such as DistServe (discussed in the book), demonstrated serving up to 7.4× more requests within strict latency SLOs than a non-disaggregated baseline [1].
+Disaggregation allows independent scaling: choose the ratio of prefill to decode GPUs to match the workload's prompt-to-output token ratio, and even use different hardware generations or precision for each phase (with the constraint that KV layout and dtype must match across prefill and decode [1]). Fregly notes that disaggregating eliminates prefill-decode interference, and DistServe formalizes the same idea for goodput-optimized serving: it separates prefill and decode onto dedicated GPU pools, optimizes per-phase parallelism, and reports serving up to 7.4× more requests within strict latency SLOs than a non-disaggregated baseline [1][9].
 
 Let $r_p$ and $r_d$ be the fractions of total GPU capacity assigned to prefill and decode, and let $\lambda$ be the arrival rate of requests with average prompt length $T_p$ and output length $T_d$. Capacity is balanced when the minimum of achievable prompt tokens per second in the prefill pool and achievable output tokens per second times average output length in the decode pool matches demand; the optimal ratio minimizes total GPUs subject to TTFT and TPOT SLOs. This is a constrained optimization:
 
@@ -357,4 +359,6 @@ You are asked to raise the sharing ratio of a multi-tenant assistant whose reque
 
 [8] Connor Holmes, Masahiro Tanaka, Michael Wyatt, Ammar Ahmad Awan, Jeff Rasley, Samyam Rajbhandari, Reza Yazdani Aminabadi, Heyang Qin, Arash Bakhtiari, Lev Kurilenko, Yuxiong He (2024). *DeepSpeed-FastGen: High-throughput Text Generation for LLMs via MII and DeepSpeed-Inference.* arXiv:2401.08671. https://arxiv.org/abs/2401.08671 — continuous batching and dynamic SplitFuse scheduling for high-throughput LLM serving.
 
-**Next chapter:** Return to the [[AI/00_MOCs/MOC_AI|AI Engineering Master MOC]] to continue across the AI curriculum.
+[9] Yinmin Zhong, Shengyu Liu, Junda Chen, et al. (2024). *DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving.* arXiv:2401.09670. https://arxiv.org/abs/2401.09670 — disaggregated prefill/decode serving with SLO-aware resource allocation and goodput maximization.
+
+**Next chapter:** Continue to [[AI/01_Courses/AI_Systems_Performance_Engineering/03_Inference_At_Scale/02_Dynamic_Inference_MoE_Routing_AI_Kernels_And_Production_Checklist|02 — Dynamic inference, MoE routing, AI kernels, and production checklist]] for runtime-adaptive serving and the production diagnostic checklist.

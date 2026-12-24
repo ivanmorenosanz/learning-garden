@@ -44,7 +44,7 @@ updated: 2026-12-24
 
 # 04 — Multimodal, coding, fine-tuning, and SLM agents
 
-> Up: [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents|An Illustrated Guide to AI Agents]] · Theme: [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents|02 — Agent Systems and Frontier Patterns]] · Prev: [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/02_Agent_Systems_And_Frontier_Patterns/01_Single_And_Multi_Agent_Architectures|03 — Single- and multi-agent architectures]] · Next: [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering|AI Systems Performance Engineering (Bonus Stage 7)]]
+> Up: [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents|An Illustrated Guide to AI Agents]] · Theme: [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents|02 — Agent Systems and Frontier Patterns]] · Prev: [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/02_Agent_Systems_And_Frontier_Patterns/01_Single_And_Multi_Agent_Architectures|03 — Single- and multi-agent architectures]] · Next: [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/02_Agent_Systems_And_Frontier_Patterns/03_Multimodal_Understanding_And_Generation_Agents|05 — Multimodal understanding and generation agents]]
 
 > [!abstract] Abstract
 > Book Chapters 9–13 extend the agent stack beyond text-only reasoning: perception and generation add vision and other modalities, coding agents specialize the loop around repository edits and executable tests, training methods move agent strategies from prompts into weights, and small language models make agentic components cheap and local [1]. Because these chapters are marked unavailable in the Early Release PDF, this companion blueprint chapter synthesizes the announced topics from verified primary research. It derives Vision Transformer patch tokenization [2] and CLIP contrastive grounding [3], the denoising diffusion [4], DDIM [5], and flow-matching [6] objectives for generation, and execution-based coding evaluation with SWE-bench [7] and the workflow-versus-agent trade-off of Agentless [8]. It then derives LoRA [9] and QLoRA [10] parameter-efficient fine-tuning, verifiable-reward reinforcement learning [11][12] and process reward models [13], and the latency–cost economics of routing between compact models such as Phi-3 [15] and Qwen3 [16] and larger models using learned routers [17].
@@ -552,10 +552,10 @@ Compare SFT with LoRA and RLVR for training a tool-calling support agent. Your a
 
 ### Question 6
 
-A service receives 100,000 requests per day. An always-strong policy costs $2.00 per 1,000 requests; a router sends 25% to the strong model and 75% to a weak model costing $0.20 per 1,000. Compute daily cost under both policies, savings, and the added cost if 3% of all requests are misrouted to the weak model and each misroute costs $0.80 in lost productivity. What quality metric should gate the decision?
+A service receives 100,000 requests per day. An always-strong policy costs USD 2.00 per 1,000 requests; a router sends 25% to the strong model and 75% to a weak model costing USD 0.20 per 1,000. Compute daily cost under both policies, savings, and the added cost if 3% of all requests are misrouted to the weak model and each misroute costs USD 0.80 in lost productivity. What quality metric should gate the decision?
 
 > [!success]- Show solution
-> **Answer:** Per 1,000 requests: always-strong $= 2.00$; routed $= 0.25(2.00) + 0.75(0.20) = 0.50 + 0.15 = 0.65$. For 100,000 requests (100 units of 1,000): always-strong $= \$200$; routed $= \$65$; savings $= \$135$ (67.5%). Misroute penalty: 3% of 100,000 $= 3{,}000$ requests $\times \$0.80 = \$2{,}400$, which dwarfs the savings; the router would be far worse economically unless misroute rate is tiny or cheap to escalate. Gate on task success / pass^k and calibrated misroute rate per request category, not average cost alone.
+> **Answer:** Per 1,000 requests: always-strong is 2.00 USD; routed is $0.25(2.00) + 0.75(0.20) = 0.50 + 0.15 = 0.65$ USD. For 100,000 requests (100 units of 1,000): always-strong is 200 USD; routed is 65 USD; savings are 135 USD (67.5%). Misroute penalty: 3% of 100,000 is 3,000 requests times 0.80 USD = 2,400 USD, which dwarfs the savings; the router would be far worse economically unless misroute rate is tiny or cheap to escalate. Gate on task success / pass^k and calibrated misroute rate per request category, not average cost alone.
 >
 > **Why:** Routing economics must price failures, not only token costs. A tiny misroute rate on high-volume traffic can erase the savings; calibrate the router and add a verification or escalation path [17].
 
@@ -606,4 +606,4 @@ Design an end-to-end agent for triaging bug-report screenshots and proposing cod
 
 [18] Tianbao Xie, Danyang Zhang, Jixuan Chen, et al. (2024). *OSWorld: Benchmarking Multimodal Agents for Open-Ended Tasks in Real Computer Environments.* arXiv:2404.07972. https://arxiv.org/abs/2404.07972 — real desktop environment benchmark for multimodal computer-use agents.
 
-**Next chapter:** [[AI/01_Courses/AI_Systems_Performance_Engineering/AI_Systems_Performance_Engineering|AI Systems Performance Engineering (Bonus Stage 7)]]
+**Next chapter:** [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/02_Agent_Systems_And_Frontier_Patterns/03_Multimodal_Understanding_And_Generation_Agents|05 — Multimodal understanding and generation agents]].

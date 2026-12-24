@@ -137,6 +137,83 @@ Run the correction on every reporting slice with the same care, and present the 
 
 Split 160 human-labeled traces into train (16–32), dev (64–72), and test (64–72), balanced by class. Compute TPR and TNR on the untouched test split; run the judge on a large unlabeled set to get `p_obs`; apply the Rogan-Gladen correction; bootstrap a 95% interval; and compare the interval to the shipping threshold. Common pitfalls: tuning the judge on test, ignoring class imbalance, trusting raw uncorrected judge scores, and skipping revalidation when the judge model, rubric, task mix, or traffic distribution changes.
 
+## 6. Runnable implementation: splits, confusion matrix, and bias-swap check
+
+Three small utilities make judge calibration reproducible: a class-balanced train/dev/test splitter, a TPR/TNR confusion-matrix calculator, and an order-swapped consistency check for pairwise verdicts.
+
+```mermaid
+flowchart TD
+    S["Labeled traces with human truth"] --> SPLIT["Stratified split: train 15%, dev 42.5%, test 42.5%"]
+    SPLIT --> PR["Judge prompt with train-only few-shot examples"]
+    PR --> CM["Confusion matrix on dev or frozen test"]
+    CM --> R["TPR, TNR, false-pass and false-fail counts"]
+    P["Pairwise pair A vs B"] --> J1["Judge order A/B"]
+    P --> J2["Judge order B/A"]
+    J1 --> SW{"Same winner?"}
+    J2 --> SW
+    SW -->|"Yes"| KEEP["Keep preference or verdict"]
+    SW -->|"No"| TIE["Treat as tie or escalate to third judge"]
+```
+
+*Figure 2: Judge calibration utilities. Stratified splitting keeps classes balanced across train, dev, and test, confusion-matrix counts yield directional error rates, and order swapping removes position bias from pairwise verdicts [1][2].*
+
+```python
+import random
+from collections import Counter
+
+def stratified_split(labels: list[str], seed: int = 7
+                     ) -> tuple[list[int], list[int], list[int]]:
+    rng = random.Random(seed)
+    by_class: dict[str, list[int]] = {}
+    for idx, y in enumerate(labels):
+        by_class.setdefault(y, []).append(idx)
+    train, dev, test = [], [], []
+    for y, idxs in by_class.items():
+        rng.shuffle(idxs)
+        n = len(idxs)
+        n_train = max(1, round(0.15 * n))
+        n_dev = round(0.425 * n)
+        train += idxs[:n_train]
+        dev += idxs[n_train:n_train + n_dev]
+        test += idxs[n_train + n_dev:]
+    return sorted(train), sorted(dev), sorted(test)
+
+def confusion_rates(truth: list[str], pred: list[str]) -> dict:
+    tp = sum(t == "P" and p == "P" for t, p in zip(truth, pred))
+    fn = sum(t == "P" and p == "F" for t, p in zip(truth, pred))
+    tn = sum(t == "F" and p == "F" for t, p in zip(truth, pred))
+    fp = sum(t == "F" and p == "P" for t, p in zip(truth, pred))
+    tpr = tp / (tp + fn) if (tp + fn) else 0.0
+    tnr = tn / (tn + fp) if (tn + fp) else 0.0
+    return {"tp": tp, "fn": fn, "tn": tn, "fp": fp,
+            "TPR": round(tpr, 3), "TNR": round(tnr, 3),
+            "accuracy": round((tp + tn) / len(truth), 3)}
+
+def swap_consistent_verdict(order_ab: str, order_ba: str) -> str:
+    # Each input is "A", "B", or "tie" for the displayed first/second slot.
+    winner_ab = {"A": "first", "B": "second", "tie": "tie"}[order_ab]
+    winner_ba = {"A": "second", "B": "first", "tie": "tie"}[order_ba]
+    return winner_ab if winner_ab == winner_ba else "tie"
+
+# Balanced validation labels: 50 human Pass, 50 human Fail
+truth = ["P"] * 50 + ["F"] * 50
+train, dev, test = stratified_split(truth)
+print(f"sizes train={len(train)} dev={len(dev)} test={len(test)}")
+# Judge on 100 traces: catches 45/50 Pass, 40/50 Fail
+pred = ["P"] * 45 + ["F"] * 5 + ["P"] * 10 + ["F"] * 40
+print(confusion_rates(truth, pred))
+# TPR=0.9 TNR=0.8 accuracy=0.85
+
+# Position-bias check on three pairs: consistent, flipped, consistent
+pairs = [("A", "B"), ("A", "A"), ("B", "A")]
+verdicts = [swap_consistent_verdict(a, b) for a, b in pairs]
+print("swap-consistent verdicts:", verdicts,
+      "tie_rate:", round(verdicts.count("tie") / len(verdicts), 2))
+# swap-consistent verdicts: ['first', 'tie', 'second'], tie_rate: 0.33
+```
+
+The confusion matrix reports TPR = 0.90 and TNR = 0.80 on the balanced set, matching the worked Rogan-Gladen example. A high tie rate under order swapping is direct evidence of position bias: those pairs should not become preference labels until a third judge or atrium-style tie-breaking resolves them [1][2].
+
 ## Key takeaways
 
 - Use model-based graders for nuance, open-ended synthesis, tone, empathy, and reasoning quality; use code for anything deterministic code can verify.

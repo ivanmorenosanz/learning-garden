@@ -13,6 +13,7 @@ sources:
   - "Shreya Shankar & Hamel Husain, Evals for AI Engineers (O'Reilly Media, 2026)"
   - "Maarten Grootendorst & Jay Alammar, An Illustrated Guide to AI Agents (O'Reilly Media, 2025/2026)"
   - "Chris Fregly, AI Systems Performance Engineering (O'Reilly Media, 2025)"
+  - "Aurélien Géron, Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow (3rd ed., O'Reilly Media, 2022)"
   - "Model Context Protocol official documentation"
 related:
   - "[[AI/00_MOCs/MOC_AI|AI Engineering MOC]]"
@@ -35,7 +36,7 @@ updated: 2026-12-24
 
 **In one sentence:** This log records the knowledge-base refactoring in dated waves so every structural decision, merge, and conflict resolution can be traced and reproduced.
 
-**If you remember only one thing:** The knowledge base now sits on one Zettelkasten structure with 43 canonical atomic concepts, twelve courses arranged across a seven-stage mastery curriculum, and shared labs, while preserving every unique technical detail from the source notes.
+**If you remember only one thing:** The knowledge base now sits on one Zettelkasten structure with 50 canonical atomic concepts, thirteen courses arranged across a seven-stage mastery curriculum (with a Stage 1B Classical ML bridge), seven hands-on lab packs, and shared labs, while preserving every unique technical detail from the source notes.
 
 ## Refactoring status
 
@@ -47,6 +48,7 @@ updated: 2026-12-24
 | Wave 3 — Practice assets and reference | Complete | 2026-12-22 | All six courses slimmed into `01_Courses/`, the Spanish MCP note translated to English `05_MCP_Client_Server_Wire_Protocol.md`, labs, cheat sheets, exams, and triage relocated to `03_Labs_And_Practice/`, unified `AI_Glossary.md` created, `AI.md` entry page created, and `MOC_AI.md` finalized. |
 | Wave 4 — Verification and publication | Queued | — | Update 27 external backlinks, remote-locked LiveSync batch push and legacy path removal, mirror refresh, `vault-graph` audit, and Learning Garden publish. |
 | Wave 5 — Academic paper overhaul and 7-stage book mastery expansion | Complete | 2026-12-24 | New book-based stage tracks (Mathematics for Machine Learning, Understanding Deep Learning, Build a Large Language Model From Scratch, Build a Reasoning Model From Scratch, An Illustrated Guide to AI Agents, and Bonus Stage 7 AI Systems Performance Engineering), full academic-paper redo of all existing courses and 43 atomic concepts, study plans for all twelve courses, new labs/cheat sheets, and the 40-question comprehensive mastery exam. |
+| Wave 6 — Iteration 2 perfection and frontier expansion | Complete | 2026-12-24 | Added Stage 1B Classical ML Hands-On (Géron Part I), expanded Stages 1–7 (+21 new deep chapters), added seven frontier atomic concepts (43 → 50), deepened runnable code in Evals, AI Engineering, and RAG Mastery, added the Classical ML & Frontier AI 6-Lab Pack, fixed 18/18 Quartz KaTeX strict-mode issues, and expanded to 156 live-verified scholarly sources. |
 
 ## Phase 1 — Audit completion (2026-12-22)
 
@@ -202,8 +204,76 @@ All 38 existing atomic concepts were redone in full academic-paper format (prese
 | Public-safety and format audit | Automated checks confirmed no private/internal references, no outside-`Learning/` wikilinks or embeds, no unescaped pipes in table wikilinks, valid frontmatter, and the required academic-paper + mastery structure on every note. |
 | LiveSync and Learning Garden publication | Staging content was promoted through the LiveSync CLI into CouchDB, the read-only mirror was refreshed, and the `Learning/` tree was published to GitHub Pages after the privacy gate passed. |
 
+## Wave 6 — Iteration 2 Perfection & Frontier Expansion (2026-12-24)
+
+Wave 6 completed the second academic and engineering pass over the entire AI knowledge base. It adds the Stage 1B **Hands-On Classical Machine Learning (Aurélien Géron, Part I)** bridge course, expands every stage with deeper chapters and runnable code, adds seven frontier atomic concepts bringing canonical coverage to 50/50, ships a seventh hands-on lab pack, and clears every Quartz KaTeX strict-mode warning.
+
+### Stage 1B — Hands-On Classical Machine Learning (Géron)
+
+| Course | Path | Study plan | Chapters | Scope |
+|---|---|---|---|---|
+| **Stage 1B — Classical ML Bridge** | [[AI/01_Courses/Classical_ML_Hands_On/Classical_ML_Hands_On\|Classical_ML_Hands_On]] | [[AI/01_Courses/Classical_ML_Hands_On/00_Study_Plan\|8-day study plan]] | 6 chapters | Leakage-free pipelines and feature engineering; classification metrics (PR/ROC), thresholds, OvR/OvO, Brier score, Platt scaling and isotonic calibration; linear, Ridge/Lasso/ElasticNet and logistic models with learning curves; CART, bagging/OOB, Random Forests, AdaBoost, GBDT, XGBoost, LightGBM, and SHAP; PCA/kernel PCA, LLE, t-SNE, and UMAP; K-Means, DBSCAN, hierarchical clustering, and GMM anomaly detection. |
+
+*Table 1: The new Stage 1B bridge course, its study plan, chapter count, and scope.*
+
+### Full expansion of Stages 1–7
+
+Stages 1–7 were expanded with 21 new deep chapters (plus the 6-chapter Classical ML bridge) so every course now has a study plan matched to its final chapter count.
+
+| Stage | Course | Final chapters | Study plan | New chapter coverage added in Wave 6 |
+|---|---|---:|---|---|
+| **1 — Math** | Mathematics for Machine Learning (Deisenroth, Faisal & Ong) | 11 | [[AI/01_Courses/Math_For_ML/00_Study_Plan\|12-day study plan]] | Density estimation with GMMs and EM; support vector machines and kernel methods; Bayesian linear regression and marginal likelihood. |
+| **1B — Classical ML** | Hands-On Classical Machine Learning (Aurélien Géron, Part I) | 6 | [[AI/01_Courses/Classical_ML_Hands_On/00_Study_Plan\|8-day study plan]] | Leakage-free pipelines; PR/ROC and calibration; regularized linear/logistic models; trees/forests/boosting/XGBoost/LightGBM/SHAP; PCA/t-SNE/UMAP; K-Means/DBSCAN/GMM anomalies. |
+| **2 — Deep Learning** | Understanding Deep Learning (Simon J.D. Prince) | 16 | [[AI/01_Courses/Understanding_Deep_Learning/00_Study_Plan\|16-day study plan]] | Residual networks, BatchNorm and modern normalization; normalizing flows and invertible architectures; deep RL (DQN, policy gradients, PPO); why deep learning works, loss landscapes, and AI ethics. |
+| **3A — Inside LLMs (1)** | Build a Large Language Model From Scratch (Sebastian Raschka) | 8 | [[AI/01_Courses/Build_LLM_From_Scratch/00_Study_Plan\|10-day study plan]] | Instruction finetuning templates and judge evaluation; LoRA/QLoRA/DoRA from scratch; modern LLM architecture evolution (Llama 3, Qwen3, DeepSeek). |
+| **3B — Inside LLMs (2)** | Build a Reasoning Model From Scratch (Sebastian Raschka) | 9 | [[AI/01_Courses/Build_Reasoning_Model_From_Scratch/00_Study_Plan\|11-day study plan]] | Qwen3 architecture, KV cache, and `torch.compile` deep dive; frontier reasoning with DAPO, Dr. GRPO, budget forcing, and search. |
+| **4 — AI Systems** | AI Engineering (Chip Huyen) | 10 | [[AI/01_Courses/AI_Engineering_Huyen/00_Study_Plan\|12-day study plan]] | Deepened runnable code, worked numerics, production checklists, and verification steps across all ten chapters. |
+| **5 — Evals** | Evals for AI Engineers / Agent Evaluation (Shankar & Husain) | 13 | [[AI/01_Courses/Agent_Evaluation/00_Study_Plan\|16-day study plan]] | Deepened runnable code and deterministic verification snippets for error analysis, judge calibration, statistics, harnesses, and improvement loops. |
+| **6 — AI Agents** | An Illustrated Guide to AI Agents (Grootendorst & Alammar) | 7 | [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/00_Study_Plan\|9-day study plan]] | Multimodal understanding and generation agents; the coding LLM agent and sandboxed execution; training, fine-tuning agents, and small language models. |
+| **7 — Systems Performance** | AI Systems Performance Engineering (Chris Fregly) | 8 | [[AI/01_Courses/AI_Systems_Performance_Engineering/00_Study_Plan\|10-day study plan]] | Intra-kernel pipelining, warp specialization, and CUDA Graphs; distributed training, 3D/5D parallelism, and FSDP; dynamic inference, MoE routing, AI kernels, and production checklist. |
+
+*Table 2: Final chapter and study-plan counts across Stages 1–7 plus Stage 1B, with the new chapter coverage added in Wave 6.*
+
+### Frontier atomic concepts — 43 → 50 canonical concepts
+
+Seven new canonical atomic concepts were added to cover frontier architectures, systems, and data practice, bringing total coverage to 50/50 single-source-of-truth atoms.
+
+| # | New atomic concept | Group | Core scope |
+|---:|---|---|---|
+| 44 | [[AI/02_Atomic_Concepts/01_Foundations/Ensemble_Methods_Gradient_Boosting_And_Feature_Engineering\|Ensemble Methods, Gradient Boosting, and Feature Engineering]] | 01 Foundations | Bagging, CART/random forests, gradient boosting, XGBoost second-order objective, LightGBM, SHAP, UMAP, and leakage-free preprocessing pipelines. |
+| 45 | [[AI/02_Atomic_Concepts/01_Foundations/Mixture_Of_Experts_MLA_And_Long_Context_Architectures\|Mixture of Experts, MLA, and Long-Context Architectures]] | 01 Foundations | Sparse MoE routing and load balancing, multi-head latent attention, multi-token prediction, RoPE scaling/YaRN, Ring Attention, and Mamba selective state spaces. |
+| 46 | [[AI/02_Atomic_Concepts/01_Foundations/Multimodal_Vision_Audio_And_World_Models\|Multimodal Vision, Audio, and World Models]] | 01 Foundations | Vision transformers, CLIP/SigLIP grounding, audio/speech encoders, vision-language models, and world models for embodied prediction. |
+| 47 | [[AI/02_Atomic_Concepts/01_Foundations/Mechanistic_Interpretability_And_Representation_Engineering\|Mechanistic Interpretability and Representation Engineering]] | 01 Foundations | Residual stream, induction heads, superposition, polysemanticity, sparse autoencoders, logit lens, activation patching, and steering. |
+| 48 | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Distributed_Training_3D_Parallelism_And_ZeRO_FSDP\|Distributed Training, 3D Parallelism, and ZeRO/FSDP]] | 05 Production | Data/tensor/pipeline/context/expert parallelism, ZeRO stages 1–3, FSDP, DualPipe, warp specialization, CUDA Graphs, and communication overlap. |
+| 49 | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Model_Quantization_Pruning_And_Distillation\|Model Quantization, Pruning, and Distillation]] | 05 Production | INT4/8 grids, GPTQ, AWQ, SmoothQuant, NF4/QLoRA, DoRA, pruning, structured sparsity, and knowledge distillation. |
+| 50 | [[AI/02_Atomic_Concepts/05_Production_And_Governance/Synthetic_Data_Pretraining_Corpora_And_Scaling_Laws\|Synthetic Data, Pretraining Corpora, and Scaling Laws]] | 05 Production | FineWeb-style curation, MinHash/LSH deduplication, data mixtures, synthetic-data filtering and model collapse, and compute-optimal scaling laws. |
+
+*Table 3: The seven frontier atomic concepts added in Wave 6, bringing canonical coverage from 43 to 50.*
+
+| Group | Canonical atoms | Status |
+|---|---:|---|
+| 01 — Foundations and core models | 15 | Complete |
+| 02 — LLM applications and RAG | 6 | Complete |
+| 03 — Prompting, agents, and protocols | 9 | Complete |
+| 04 — Evaluation, observability, and alignment | 9 | Complete |
+| 05 — Production infrastructure and governance | 11 | Complete |
+| **Total** | **50** | **50/50 consolidated** |
+
+### Deepened runnable code, new lab pack, KaTeX and sources
+
+| Asset or check | Outcome |
+|---|---|
+| Deepened runnable code | Evals, AI Engineering, and RAG Mastery chapters gained deeper copy-paste-ready Python snippets with deterministic expected outputs and verification assertions. |
+| Lab pack | [[AI/03_Labs_And_Practice/Classical_ML_And_Frontier/01_Classical_ML_And_Frontier_AI_6_Labs\|Classical ML & Frontier AI — 6 Hands-On Labs]] adds six NumPy labs covering leakage/PR-vs-ROC/GBDT+SHAP, sparse MoE routing and load balancing, INT4/AWQ/SmoothQuant quantization, 5D parallelism memory and communication, superposition and SAE recovery, and GRPO vs. Dr. GRPO vs. DAPO. |
+| Glossary | [[AI/99_Meta/AI_Glossary\|AI Glossary]] expanded from 351 to 400 deduplicated A–Z terms (49 new entries for atoms #44–#50), with zero duplicates and all 351 existing terms preserved verbatim. |
+| KaTeX strict mode | 18/18 Quartz KaTeX strict-mode issues fixed across the knowledge base; zero KaTeX warnings remain. |
+| Verified sources | Primary and secondary citation registry expanded to 156 live-verified scholarly sources (arXiv API, DOIs, and library records), with Géron's *Hands-On Machine Learning* added as the Stage 1B textbook. |
+| Public-safety and link audit | All new notes, diagrams, tables, and glossary entries verified 100% public-safe with escaped pipes, exact resolving wikilinks, and 13/13 courses carrying `00_Study_Plan.md`. |
+
 ## History
 
 **2026-12-22:** Phase 1 audit completed with 79 files inventoried, 28 overlap clusters, 8 conflict and rigor groups, 27 external inbound notes, and 34 verified cross-domain targets. Wave 1 pilot completed with 8 consolidated atomic concepts, the master map of content, this changelog, and three templates. Wave 2 completed the remaining 30 atomic concepts and slimmed the six courses (38/38 atoms consolidated). Wave 3 completed course placement in `01_Courses/`, translated the MCP wire-protocol note to English, relocated labs, cheat sheets, exams, and triage into `03_Labs_And_Practice/`, created the 298-term unified `AI_Glossary.md`, created the `AI.md` entry page, and finalized `MOC_AI.md`. Wave 4 remains queued for external backlink updates, remote-locked LiveSync batch push and legacy path removal, mirror refresh, `vault-graph` audit, and Learning Garden publication.
 
 **2026-12-24:** Wave 5 completed the academic paper overhaul and 7-stage book mastery expansion: added Mathematics for Machine Learning, Understanding Deep Learning, Build a Large Language Model From Scratch, Build a Reasoning Model From Scratch, An Illustrated Guide to AI Agents, and Bonus Stage 7 AI Systems Performance Engineering; redid all existing courses and all 43 atomic concepts (adding 5 new atoms) in the visual academic-paper format with verified live-arXiv references; added study plans for AI Platform Engineering, RAG Mastery, and Agents/MCP/SDLC; added 3 lab packs, 2 cheat sheets, and the 40-question comprehensive mastery exam; and prepared the LiveSync and Learning Garden publication.
+
+**2026-12-24:** Wave 6 completed Iteration 2 perfection and frontier expansion: added Stage 1B Hands-On Classical Machine Learning (Géron Part I, 6 chapters and 8-day study plan), expanded Stages 1–7 (+21 new deep chapters; final counts Math 11, UDL 16, Build LLM 8, Build Reasoning 9, Illustrated 7, Systems Performance 8), added seven frontier atomic concepts (43 → 50), deepened runnable code in Evals, AI Engineering, and RAG Mastery, added the Classical ML & Frontier AI 6-Lab Pack (7 lab packs total), expanded the glossary to 400 terms, fixed 18/18 Quartz KaTeX strict-mode issues, and verified 156 scholarly sources.

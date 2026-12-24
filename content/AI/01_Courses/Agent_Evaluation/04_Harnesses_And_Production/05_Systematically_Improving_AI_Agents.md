@@ -204,7 +204,7 @@ flowchart LR
 
 ## 5. Worked scenario: choosing the next intervention and cascade economics
 
-A delivery-support agent hallucinates refund policies on long histories. Tracing shows the failure comes from raw context volume, not model capability. The selection matrix points to context engineering (medium effort), validated on thousands of simulated driver conversations before production. Separately, a team wants to cut judge spend from $200/day (10,000 traces at $0.02). A $0.002 proxy handles 75% of queries; escalated queries also pass through the proxy, so cost per trace is $0.002 + 0.25 × $0.02 = $0.007 → **$70/day**, a **65% saving** while holding the 95% agreement target. Compare this with routing (no second chance on misroutes) and always gate both with your golden set and cost-per-resolved-task Pareto analysis [1][6].
+A delivery-support agent hallucinates refund policies on long histories. Tracing shows the failure comes from raw context volume, not model capability. The selection matrix points to context engineering (medium effort), validated on thousands of simulated driver conversations before production. Separately, a team wants to cut judge spend from USD 200/day (10,000 traces at USD 0.02). A USD 0.002 proxy handles 75% of queries; escalated queries also pass through the proxy, so cost per trace is USD 0.002 + 0.25 × USD 0.02 = USD 0.007 → **USD 70/day**, a **65% saving** while holding the 95% agreement target. Compare this with routing (no second chance on misroutes) and always gate both with your golden set and cost-per-resolved-task Pareto analysis [1][6].
 
 ```python
 def cascade_cost_per_trace(c_proxy: float, c_oracle: float,

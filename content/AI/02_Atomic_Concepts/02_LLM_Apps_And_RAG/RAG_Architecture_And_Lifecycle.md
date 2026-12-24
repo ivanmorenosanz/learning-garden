@@ -135,7 +135,7 @@ To size chunks, top-$K$ budgets, latency, and cost, you need to understand how L
 
 1. **"Lost in the Middle" and attention dilution [2]:** transformer self-attention over tens of thousands of tokens exhibits a U-shaped retrieval curve. Models recall facts at the beginning (primacy) and the end (recency) of the prompt reliably, but accuracy drops sharply when the needed fact is buried in the middle of 100,000 irrelevant tokens.
 2. **Latency (time-to-first-token):** prefilling 200,000 tokens computes attention across the entire sequence, adding seconds of latency to every turn compared with roughly 3,000 tokens of focused RAG context [4].
-3. **Cost:** even at roughly $1–$3 per million input tokens, sending 250,000 tokens on every query costs about $0.25–$0.75 per question — roughly 50× more expensive than sending 5,000 tokens of top-$K$ chunks (about $0.005–$0.015 per question).
+3. **Cost:** even at roughly USD 1–3 per million input tokens, sending 250,000 tokens on every query costs about USD 0.25–0.75 per question — roughly 50× more expensive than sending 5,000 tokens of top-$K$ chunks (about USD 0.005–0.015 per question).
 4. **Access control:** you cannot cache a single static 200K-token prompt across users if different users have different document permissions.
 
 **How prompt caching (KV-cache prefix matching) fits in.** LLM APIs cache the Key-Value attention tensors of the exact prompt prefix, cutting input token cost by 50–90% and prefill latency by up to 80% when the prefix matches byte-for-byte.

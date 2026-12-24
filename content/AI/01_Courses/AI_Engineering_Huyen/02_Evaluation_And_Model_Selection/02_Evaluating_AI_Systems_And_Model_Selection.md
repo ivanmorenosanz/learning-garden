@@ -161,7 +161,7 @@ flowchart TD
 
 ## 3. Navigating public benchmarks and data contamination
 
-With thousands of public benchmarks available (Google's BIG-bench alone bundles 214), **evaluation harnesses** like EleutherAI's `lm-evaluation-harness` (400+ benchmarks) and OpenAI `evals` help run standardized tests—though full runs are expensive (evaluating 30 models on HELM cost roughly **$80,000–$100,000**). For production-grade harness architecture, CI gates, and layered checks, see [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Eval_Harnesses_CI_CD_And_Swiss_Cheese|Eval Harnesses, CI/CD, and Swiss Cheese]].
+With thousands of public benchmarks available (Google's BIG-bench alone bundles 214), **evaluation harnesses** like EleutherAI's `lm-evaluation-harness` (400+ benchmarks) and OpenAI `evals` help run standardized tests—though full runs are expensive (evaluating 30 models on HELM cost roughly **USD 80,000–100,000**). For production-grade harness architecture, CI gates, and layered checks, see [[AI/02_Atomic_Concepts/04_Evaluation_And_Alignment/Eval_Harnesses_CI_CD_And_Swiss_Cheese|Eval Harnesses, CI/CD, and Swiss Cheese]].
 
 ### Public leaderboards and benchmark correlation
 

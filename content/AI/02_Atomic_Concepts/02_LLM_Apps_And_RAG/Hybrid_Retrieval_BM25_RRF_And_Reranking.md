@@ -104,7 +104,7 @@ where $f(q_i, D)$ is the term frequency of $q_i$ in document $D$, $|D|$ is the d
 Three built-in mechanisms make BM25 the gold standard for lexical retrieval:
 
 1. **Inverse document frequency ($\text{IDF}(q_i)$):** common words ("server", "the", "configuration") appear in almost every chunk and get an IDF near 0. Rare identifiers ("APP-SRV-01", "INC-3908", "0x80070005") appear in only one or two chunks across the corpus and get a **massive IDF multiplier**.
-2. **Term frequency saturation ($k_1 \approx 1.2\text{–}1.5$):** seeing a keyword 3 times is much stronger than once, but seeing it 30 times barely adds more score because the term asymptotes at $k_1 + 1$.
+2. **Term frequency saturation ($k_1 \approx 1.2\text{--}1.5$):** seeing a keyword 3 times is much stronger than once, but seeing it 30 times barely adds more score because the term asymptotes at $k_1 + 1$.
 3. **Document length normalization ($b \approx 0.75$):** penalizes long, rambling chunks ($|D| > \text{avgdl}$) that mention a word once by chance.
 
 **Worked saturation example.** Hold $|D| = \text{avgdl}$ and $k_1 = 1.5$, so the length factor is 1 and the term multiplier is $\frac{f \cdot 2.5}{f + 1.5}$. For $f = 1$ the multiplier is $2.5 / 2.5 = 1.00$; for $f = 3$ it is $7.5 / 4.5 = 1.67$; for $f = 30$ it is $75 / 31.5 = 2.38$, approaching the ceiling of $2.5$. A term repeated 30 times adds only about 1.43× the score of a term appearing 3 times, proving why BM25 resists keyword stuffing better than raw TF.

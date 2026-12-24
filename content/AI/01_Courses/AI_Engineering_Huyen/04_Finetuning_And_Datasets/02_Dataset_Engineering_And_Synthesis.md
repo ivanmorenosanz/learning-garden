@@ -12,9 +12,13 @@ sources:
   - "Chen et al. (2021) — Evaluating Large Language Models Trained on Code"
   - "Shankar et al. (2024) — Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences"
   - "Hoffmann et al. (2022) — Training Compute-Optimal Large Language Models"
+  - "Penedo et al. (2024) — The FineWeb Datasets: Decanting the Web for the Finest Text Data at Scale"
+  - "Zhou et al. (2023) — LIMA: Less Is More for Alignment"
+  - "Shumailov et al. (2023) — The Curse of Recursion: Training on Generated Data Makes Models Forget"
 related:
   - "[[AI/01_Courses/AI_Engineering_Huyen/AI_Engineering|AI Engineering (Chip Huyen)]]"
   - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Finetuning_Datasets_And_GPU_Memory|Finetuning, Datasets, and GPU Memory]]"
+  - "[[AI/02_Atomic_Concepts/05_Production_And_Governance/Synthetic_Data_Pretraining_Corpora_And_Scaling_Laws|Synthetic Data, Pretraining Corpora, and Scaling Laws]]"
 tags:
   - ai
   - ai-engineering
@@ -234,6 +238,99 @@ Notice also that finetuning prompts do not need the bulky instructions and few-s
 > [!question]- Think first: You scraped 50,000 product reviews from the web to finetune a summarizer, and noticed your training sequences are suspiciously long with poor summary quality. What are the first two processing steps you check?
 > **Solution:** (1) **Inspect raw examples** and strip extraneous **HTML/Markdown tokens** (which can bloat token counts by 60% and hurt accuracy). (2) **Deduplicate** exact and near-duplicate reviews (e.g., with MinHash or exact hashing) to eliminate repeated boilerplate and prevent train/test contamination.
 
+## 5. Scaling notation, deduplication math, and a runnable filter pipeline
+
+Dataset engineering decisions are scaling decisions: the corpus size that survives filtering determines whether a compute budget is spent compute-optimally. Let $N$ be total parameters and $D$ the number of unique training tokens. Chinchilla-style scaling sets $D^* \approx 20 N^*$ at the compute optimum, and deduplication changes the token count actually available to training [8]:
+
+$$
+D_{\text{eff}} = D_{\text{raw}}\,(1 - \rho_{\text{dup}}), \qquad
+\rho_{\text{dup}} = \frac{\lvert \mathcal{D}_{\text{raw}} \setminus \mathcal{D}_{\text{unique}} \rvert}{\lvert \mathcal{D}_{\text{raw}} \rvert}.
+$$
+
+| Symbol | Meaning | Typical target |
+| --- | --- | --- |
+| $D_{\text{raw}}$ | Total tokens before deduplication | measured from corpus |
+| $\rho_{\text{dup}}$ | Exact-plus-near duplicate fraction removed | minimized; reported per source |
+| $D_{\text{eff}}$ | Unique tokens that actually train the model | must cover $D^* \approx 20 N^*$ |
+| $\alpha$ | Synthetic share of the final mixture | bounded; keep real anchor $(1 - \alpha)$ |
+
+The synthetic mixture share $\alpha$ enters the same accounting: a corpus of unique tokens $D_{\text{eff}}$ mixed with fraction $\alpha$ synthetic text still has only $(1-\alpha)D_{\text{eff}}$ real anchor tokens, which is why recursive training on mostly synthetic generations causes tail loss and model collapse [11]. FineWeb shows that filtering and deduplication at web scale can outperform raw volume by a wide margin [9], while LIMA demonstrates that about 1,000 carefully curated examples can align a 65B model competitively [10]. The full concept map for corpus construction and scaling laws is in [[AI/02_Atomic_Concepts/05_Production_And_Governance/Synthetic_Data_Pretraining_Corpora_And_Scaling_Laws|Synthetic Data, Pretraining Corpora, and Scaling Laws]].
+
+```python
+import re
+from hashlib import blake2b
+
+def normalize(text: str) -> str:
+    return re.sub(r"\s+", " ", text.lower().strip())
+
+def exact_dedup(records: list[dict]) -> tuple[list[dict], int]:
+    seen, kept = set(), []
+    for rec in records:
+        key = blake2b(normalize(rec["text"]).encode(), digest_size=8).hexdigest()
+        if key not in seen:
+            seen.add(key)
+            kept.append(rec)
+    return kept, len(records) - len(kept)
+
+def shingles(text: str, k: int = 3) -> set[str]:
+    words = normalize(text).split()
+    return {" ".join(words[i:i + k]) for i in range(max(0, len(words) - k + 1))}
+
+def minhash_signature(text: str, num_hashes: int = 64, seed: int = 1) -> tuple[int, ...]:
+    sh = shingles(text)
+    sig = []
+    for h in range(num_hashes):
+        vals = [int.from_bytes(blake2b(f"{seed}:{h}:{s}".encode(),
+                                       digest_size=4).digest(), "big") for s in sh]
+        sig.append(min(vals) if vals else 2**32 - 1)
+    return tuple(sig)
+
+def jaccard_estimate(a: tuple[int, ...], b: tuple[int, ...]) -> float:
+    return sum(x == y for x, y in zip(a, b)) / len(a)
+
+def near_dedup(records: list[dict], threshold: float = 0.5) -> tuple[list[dict], int]:
+    kept, sigs, removed = [], [], 0
+    for rec in records:
+        sig = minhash_signature(rec["text"])
+        if any(jaccard_estimate(sig, prev) >= threshold for prev in sigs):
+            removed += 1
+            continue
+        kept.append(rec)
+        sigs.append(sig)
+    return kept, removed
+
+BENCHMARK = "what is the return policy for electronics"
+def contaminated(text: str, threshold: float = 0.85) -> bool:
+    a, b = shingles(text), shingles(BENCHMARK)
+    return bool(b) and len(a & b) / len(b) >= threshold
+
+def passes_quality(rec: dict, min_words: int = 5, max_words: int = 200) -> bool:
+    words = normalize(rec["text"]).split()
+    if not (min_words <= len(words) <= max_words):
+        return False
+    if "<div" in rec["text"] or "<br" in rec["text"]:
+        return False
+    return not contaminated(rec["text"])
+
+raw = [
+    {"id": 1, "text": "Explain how the return policy for electronics works."},
+    {"id": 2, "text": "Explain how the return policy for electronics works."},
+    {"id": 3, "text": "Explain how the return policy for electronics works today."},
+    {"id": 4, "text": "<div>short</div>"},
+    {"id": 5, "text": " ".join(f"word{i}" for i in range(10))},
+    {"id": 6, "text": "what is the return policy for electronics"},
+    {"id": 7, "text": "Summarize the quarterly report in three concise bullet points."},
+]
+kept_exact, dup_exact = exact_dedup(raw)
+kept_near, dup_near = near_dedup(kept_exact)
+kept_clean = [r for r in kept_near if passes_quality(r)]
+print(f"raw={len(raw)} exact_dups={dup_exact} near_dups={dup_near} "
+      f"kept={len(kept_clean)} ids={[r['id'] for r in kept_clean]}")
+# raw=7 exact_dups=1 near_dups=1 kept=3 ids=[1, 5, 7]
+```
+
+The pipeline order matters for cost: exact hash deduplication is $O(n)$ and removes identical boilerplate first; MinHash buckets near-duplicates in roughly linear time instead of the $O(n^2)$ pairwise comparison; the quality filter then cheaply rejects HTML, length outliers, and benchmark-contaminated rows; and only surviving examples reach expensive model-based verification or synthetic generation [1][9][10][11].
+
 ## Build and experiment task
 
 Build a tiny local **dataset quality & deduplication auditor** in Python on 20–50 sample JSONL `(instruction, response)` records:
@@ -350,5 +447,11 @@ Your finetuned model learned classification from training inputs formatted as `"
 [7] Shreya Shankar, J. D. Zamfirescu-Pereira, Björn Hartmann et al. (2024). *Who Validates the Validators? Aligning LLM-Assisted Evaluation of LLM Outputs with Human Preferences.* arXiv:2404.12272. https://arxiv.org/abs/2404.12272 — Studies how to align LLM judges and validators with human preferences, including reducing rater bias.
 
 [8] Jordan Hoffmann, Sebastian Borgeaud, Arthur Mensch et al. (2022). *Training Compute-Optimal Large Language Models.* arXiv:2203.15556. https://arxiv.org/abs/2203.15556 — Chinchilla scaling laws showing model size and training tokens should scale jointly for compute-optimal training.
+
+[9] Guilherme Penedo, Hynek Kydlíček, Loubna Ben allal et al. (2024). *The FineWeb Datasets: Decanting the Web for the Finest Text Data at Scale.* arXiv:2406.17557. https://arxiv.org/abs/2406.17557 — Shows that deduplication, filtering, and quality classification of web text determine pretraining quality at scale.
+
+[10] Chunting Zhou, Pengfei Liu, Puxin Xu et al. (2023). *LIMA: Less Is More for Alignment.* arXiv:2305.11206. https://arxiv.org/abs/2305.11206 — Demonstrates that a small, carefully curated instruction set can align a large base model competitively.
+
+[11] Ilia Shumailov, Zakhar Shumaylov, Yiren Zhao et al. (2023). *The Curse of Recursion: Training on Generated Data Makes Models Forget.* arXiv:2305.17493. https://arxiv.org/abs/2305.17493 — Analyzes model collapse when generative models are trained recursively on their own outputs without real-data anchors.
 
 **Next chapter:** Your model is finetuned on clean, verified data. Now let's make it fast and cheap to serve in production: [[AI/01_Courses/AI_Engineering_Huyen/05_Inference_Architecture_And_Feedback/01_Inference_Optimization|01 — Inference optimization]].

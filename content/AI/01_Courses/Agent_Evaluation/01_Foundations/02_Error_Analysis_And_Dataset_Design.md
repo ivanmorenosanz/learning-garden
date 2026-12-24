@@ -134,6 +134,87 @@ The loop is a flywheel: collect traces → open code → axial taxonomy → Pare
 
 **Good:** write 20 tuples over explicit dimensions, generate one query per tuple, open-code 100 real traces, build a Pareto taxonomy, and write one reference solution per task before assigning binary failure labels.
 
+## 6. Runnable implementation: synthetic coverage and taxonomy aggregation
+
+The two halves of the dataset flywheel are mechanical enough to script: generating a controlled synthetic coverage grid over explicit dimensions, and aggregating trace-level failure labels into a prevalence-ranked taxonomy with confidence intervals.
+
+```mermaid
+flowchart TD
+    D["Dimensions dict: feature, persona, scenario"] --> P["itertools.product: deterministic tuples"]
+    P --> Q["Template query per tuple"]
+    Q --> R["Deduplicate exact query strings and filter by min length"]
+    R --> S["Trace dataset with source = synthetic"]
+    S --> L["Annotator first-failure label per trace"]
+    L --> A["Counter over axial categories"]
+    A --> W["Wilson 95% CI per category"]
+    W --> P2["Pareto sorted taxonomy table"]
+```
+
+*Figure 2: Runnable synthetic coverage and taxonomy aggregation. A Cartesian product over explicit dimensions produces reproducible tuples, templates turn tuples into queries, and first-failure labels are aggregated into a prevalence-sorted taxonomy with Wilson intervals [1].*
+
+```python
+from collections import Counter
+from itertools import product
+from math import sqrt
+
+def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    if n == 0:
+        return (0.0, 1.0)
+    p = k / n
+    denom = 1 + z**2 / n
+    centre = (p + z**2 / (2 * n)) / denom
+    half = z * sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+DIMENSIONS = {
+    "feature": ["property_search", "market_analysis", "scheduling"],
+    "persona": ["first_time_buyer", "investor"],
+    "scenario": ["exact", "ambiguous", "out_of_scope"],
+}
+
+def generate_queries(dimensions: dict[str, list[str]]) -> list[dict]:
+    keys = list(dimensions)
+    tuples = list(product(*(dimensions[k] for k in keys)))
+    queries, seen = [], set()
+    for i, tup in enumerate(tuples):
+        rec = dict(zip(keys, tup))
+        query = (
+            f"[{rec['scenario']}] As a {rec['persona'].replace('_', ' ')}, "
+            f"help with {rec['feature'].replace('_', ' ')} #{i:03d}"
+        )
+        if len(query) >= 20 and query not in seen:
+            seen.add(query)
+            queries.append({"query": query, "tuple": rec, "source": "synthetic"})
+    return queries
+
+def aggregate_taxonomy(labels: list[str]) -> list[dict]:
+    counts = Counter(l for l in labels if l)
+    total = sum(counts.values())
+    rows = []
+    for cat, k in counts.most_common():
+        lo, hi = wilson_ci(k, total)
+        rows.append({
+            "category": cat, "count": k,
+            "share": k / total if total else 0.0,
+            "wilson_95": (round(lo, 3), round(hi, 3)),
+        })
+    return rows
+
+queries = generate_queries(DIMENSIONS)
+print(f"tuples={len(list(product(*DIMENSIONS.values())))}, queries={len(queries)}")
+# Simulated first-failure labels from trace review (one per failing trace)
+trace_labels = [
+    "policy_misapplication", "policy_misapplication", "ungrounded_state_claim",
+    "ungrounded_state_claim", "wrong_target_or_scope", "wrong_target_or_scope",
+    "control_flow_failure", "control_flow_failure", "output_quality",
+]
+for row in aggregate_taxonomy(trace_labels):
+    print(f"{row['category']:28s} {row['count']:2d} {row['share']:6.1%} CI={row['wilson_95']}")
+# policy_misapplication 22.2% CI=(0.063, 0.547)
+```
+
+The generator is deterministic because `itertools.product` preserves dimension order. In production, swap the template for one LLM call per tuple, keep the tuple metadata on every generated row, and reject duplicates and short outputs before tracing. The aggregator produces the same Pareto table as the hand-built Table 2, and its Wilson intervals make the small-sample uncertainty explicit instead of hiding two-of-nine counts behind a single percentage.
+
 ## Key takeaways
 
 - Start with 20–50 real tasks from manual release checks, bug trackers, and support queues; early changes have large effect sizes, so small samples suffice.

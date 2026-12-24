@@ -173,6 +173,93 @@ flowchart TD
 
 *Figure 1: Reporting decision tree from product promise to metric, uncertainty interval, paired test, and cost/latency reporting [1][3].*
 
+## 7. Runnable implementation: pass metrics, intervals, and paired tests
+
+A single standard-library module implements the five estimators used across this chapter: unbiased `pass@k`, unbiased `pass^k`, Wilson score interval, McNemar's exact and continuity-corrected tests, and a joint bootstrap Rogan-Gladen correction.
+
+```mermaid
+flowchart LR
+    TR["Per-task trial outcomes: n, c"] --> PM["Unbiased pass@k and pass^k"]
+    TR --> W["Task-level pass rate and Wilson CI"]
+    AR["Paired task table A vs B"] --> M["Discordant counts b, c"]
+    M --> MN["McNemar chi-square and exact binomial p"]
+    JL["Human-labeled judge confusion counts"] --> RG["Rogan-Gladen point estimate"]
+    UL["Unlabeled judge verdicts p_obs"] --> RG
+    RG --> BS["Joint bootstrap 2.5th-97.5th percentile CI"]
+    PM --> REP["Report with n, k, CI, effect size, cost"]
+    W --> REP
+    MN --> REP
+    BS --> REP
+```
+
+*Figure 2: The statistical reporting pipeline from raw trial outcomes to pass metrics, confidence intervals, paired significance tests, and bias-corrected judge prevalence [1][2][3][4][5].*
+
+```python
+import random
+from math import comb, sqrt
+
+def pass_at_k(n: int, c: int, k: int) -> float:
+    if k > n:
+        return 0.0
+    return 1.0 - comb(n - c, k) / comb(n, k) if n - c >= k else 1.0
+
+def pass_pow_k(n: int, c: int, k: int) -> float:
+    return comb(c, k) / comb(n, k) if c >= k else 0.0
+
+def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    p = k / n
+    denom = 1 + z**2 / n
+    centre = (p + z**2 / (2 * n)) / denom
+    half = z * sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+def mcnemar(b: int, c: int) -> dict:
+    # b = A passes, B fails; c = A fails, B passes
+    n = b + c
+    stat = (abs(b - c) - 1) ** 2 / n if n else 0.0
+    # exact two-sided binomial p-value under p=0.5
+    k = min(b, c)
+    p_exact = min(1.0, 2 * sum(comb(n, i) for i in range(k + 1)) / 2**n) if n else 1.0
+    return {"chi2_cc": round(stat, 3), "p_exact": round(p_exact, 4)}
+
+def rogan_gladen(p_obs: float, tpr: float, tnr: float) -> float:
+    j = tpr + tnr - 1
+    if j < 0.05:
+        raise ValueError("Youden J below 0.05: judge near chance")
+    return min(1.0, max(0.0, (p_obs - (1 - tnr)) / j))
+
+def bootstrap_rg(tp: int, fn: int, tn: int, fp: int,
+                 unlabeled_pass: int, unlabeled_n: int,
+                 draws: int = 2000, seed: int = 7) -> tuple[float, float]:
+    rng = random.Random(seed)
+    pos_total, neg_total = tp + fn, tn + fp
+    out = []
+    for _ in range(draws):
+        tpr_b = sum(rng.random() < (tp / pos_total) for _ in range(pos_total)) / pos_total
+        tnr_b = sum(rng.random() < (tn / neg_total) for _ in range(neg_total)) / neg_total
+        p_obs_b = sum(rng.random() < (unlabeled_pass / unlabeled_n)
+                      for _ in range(unlabeled_n)) / unlabeled_n
+        try:
+            out.append(rogan_gladen(p_obs_b, tpr_b, tnr_b))
+        except ValueError:
+            continue
+    out.sort()
+    return out[int(0.025 * len(out))], out[int(0.975 * len(out))]
+
+print("pass@2=%.4f pass^2=%.4f" % (pass_at_k(10, 6, 2), pass_pow_k(10, 6, 2)))
+print("wilson(42/50)=%s" % (tuple(round(x, 3) for x in wilson_ci(42, 50)),))
+print("mcnemar(b=12,c=2)=%s" % mcnemar(12, 2,))
+print("rg_point=%.3f" % rogan_gladen(0.27, 0.90, 0.80))
+print("rg_bootstrap_ci=%s" % (tuple(round(x, 3) for x in bootstrap_rg(
+    45, 5, 40, 10, unlabeled_pass=270, unlabeled_n=1000
+)),))
+# pass@2=0.8667 pass^2=0.3333; wilson(42/50)=(0.715, 0.917)
+# mcnemar(b=12,c=2)={'chi2_cc': 5.786, 'p_exact': 0.0129}
+# rg_point=0.100; rg_bootstrap_ci ~ (0.00, 0.22) with clipping
+```
+
+The outputs match the worked examples: unbiased `pass@2` = 0.8667 and `pass^2` = 0.3333 for ten trials with six successes, Wilson 95% interval [0.715, 0.917] for 42 of 50 tasks, McNemar continuity-corrected chi-square 5.786 with exact p = 0.0129 for 12 versus 2 discordant tasks, and a Rogan-Gladen point estimate of 0.100 from observed 0.27 with TPR 0.90 and TNR 0.80. The bootstrap draws TPR, TNR, and the unlabeled observed rate jointly from their source data so the interval reflects uncertainty in every input, not only in the unlabeled sample [1][2][3][4][5].
+
 ## Key takeaways
 
 - Non-determinism comes from sampling, numerical and hardware variance, expert routing, external tool jitter, and branching multi-turn trajectories; a single trial hides all of it.

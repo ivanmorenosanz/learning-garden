@@ -34,7 +34,7 @@ updated: 2026-12-24
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Related: [[AI/02_Atomic_Concepts/01_Foundations/Mathematics_For_AI|Mathematics for AI]] · [[AI/02_Atomic_Concepts/01_Foundations/Deep_Learning_And_Autograd|Deep Learning and Autograd]] · [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation|Classical ML and Evaluation]]
 
 > [!abstract] Abstract
-> This course is a chapter-by-chapter mathematical spine for machine learning built on Deisenroth, Faisal & Ong's *Mathematics for Machine Learning* (2020) [1]. It covers the three mathematical foundations of learning systems: linear algebra and geometry (Chapters 2–4), vector calculus, probability, and continuous optimization (Chapters 5–7), and four canonical machine learning problems that apply those tools—linear regression, principal component analysis, Gaussian mixture models, and support vector machines (Chapters 8–12) [1]. Each chapter pairs formal definitions and proofs with worked numbers, runnable NumPy verification, and explicit links to modern model-building practice such as attention scaling, rotary position embeddings, and low-rank adaptation [2][3][4]. The expected outcome is the ability to derive, implement, and debug the linear-algebraic and probabilistic primitives behind modern AI systems without relying on black-box libraries.
+> This course is a chapter-by-chapter mathematical spine for machine learning built on Deisenroth, Faisal & Ong's *Mathematics for Machine Learning* (2020) [1]. It covers the three mathematical foundations of learning systems: linear algebra and geometry (Chapters 2–4), vector calculus, probability, and continuous optimization (Chapters 5–7), and five dedicated central machine-learning chapters that apply those tools—linear regression, PCA, Gaussian mixture models and EM, support vector machines and kernels, and Bayesian linear regression with marginal likelihood (Chapters 8–12) [1]. Each chapter pairs formal definitions and proofs with worked numbers, runnable NumPy verification, and explicit links to modern model-building practice such as attention scaling, rotary position embeddings, and low-rank adaptation [2][3][4]. The expected outcome is the ability to derive, implement, and debug the linear-algebraic and probabilistic primitives behind modern AI systems without relying on black-box libraries.
 
 **In one sentence:** This course turns the mathematics of Deisenroth, Faisal & Ong into a working toolset—vectors, geometry, decompositions, calculus, probability, and optimization—and applies it to regression, PCA, Gaussian mixtures, and SVMs.
 
@@ -42,7 +42,8 @@ updated: 2026-12-24
 
 ## Start here
 
-- [[AI/01_Courses/Math_For_ML/00_Study_Plan|00 — Study plan (10-day mastery ladder)]] — **start here**; the day-by-day skill ladder, cold drills, topic AI tutor prompts, setup checklist, and spaced-review tracker.
+- [[AI/01_Courses/Math_For_ML/00_Study_Plan|00 — Study plan (12-day mastery ladder)]] — **start here**; the day-by-day skill ladder covering all 11 chapters, cold drills, topic AI tutor prompts, setup checklist, and spaced-review tracker.
+- [[AI/01_Courses/Classical_ML_Hands_On/Classical_ML_Hands_On|Stage 1B — Classical ML Hands-On]] — optional hands-on bridge; apply the mathematics from this course in scikit-learn-style pipelines, classification metrics, calibration, ensembles, clustering, and manifold workflows.
 - [[AI/01_Courses/Math_For_ML/01_Linear_Algebra_And_Geometry/01_Linear_Algebra_Vectors_And_Mappings|01 — Linear algebra: vectors, spaces, and linear mappings]] — Chapter 1; systems of linear equations, Gaussian elimination, vector spaces, independence, basis, and change of basis.
 - [[AI/01_Courses/Math_For_ML/01_Linear_Algebra_And_Geometry/02_Analytic_Geometry_Inner_Products_And_Projections|02 — Analytic geometry: inner products and projections]] — Chapter 2; norms, inner products, SPD matrices, Mahalanobis distance, Gram-Schmidt, and orthogonal projections.
 - [[AI/01_Courses/Math_For_ML/01_Linear_Algebra_And_Geometry/03_Matrix_Decompositions_Eigen_SVD_And_Cholesky|03 — Matrix decompositions: eigen, SVD, and Cholesky]] — Chapter 3; determinants, trace, eigenvalues, spectral theorem, Cholesky, SVD, low-rank approximation, and the pseudoinverse.
@@ -56,16 +57,17 @@ flowchart TB
     LA["Theme 1 — Linear Algebra & Geometry: vectors, bases, norms, projections, eigen/SVD"] --> VC["Theme 2 — Calculus: Jacobians, chain rule, backpropagation"]
     LA --> PR["Theme 2 — Probability: distributions, change of variables, likelihood"]
     LA --> OP["Theme 2 — Optimization: gradients, Lagrange, convexity"]
-    VC --> ML["Theme 3 — Central ML Problems: regression, PCA, GMM/EM, SVM"]
+    VC --> ML["Theme 3 — Central ML Problems: regression, PCA, GMM/EM, SVM, Bayesian regression"]
     PR --> ML
     OP --> ML
-    ML --> REG["Linear regression & model selection"]
-    ML --> PCA["PCA & low-rank approximation"]
-    ML --> GMM["Gaussian mixture models & EM"]
-    ML --> SVM["Support vector machines & kernels"]
+    ML --> REG["01 Linear regression & model selection"]
+    ML --> PCA["02 PCA & low-rank approximation"]
+    ML --> GMM["03 Gaussian mixture models & EM"]
+    ML --> SVM["04 Support vector machines & kernels"]
+    ML --> BLR["05 Bayesian linear regression & marginal likelihood"]
 ```
 
-*Figure 1: Dependency map of the three themes. Theme 1 supplies the geometry and decompositions consumed by Themes 2 and 3; Theme 2 supplies the calculus, probability, and optimization machinery; Theme 3 combines all of them into the four pillars of machine learning [1].*
+*Figure 1: Dependency map of the three themes. Theme 1 supplies the geometry and decompositions consumed by Themes 2 and 3; Theme 2 supplies the calculus, probability, and optimization machinery; Theme 3 combines all of them into five chapters covering regression, PCA, GMM/EM, SVM/kernels, and Bayesian linear regression [1].*
 
 ## Theme 1 — Linear Algebra and Geometry
 
@@ -89,12 +91,15 @@ flowchart TB
 
 ## Theme 3 — Central Machine Learning Problems
 
-*Chapters 8–12 of the book: the four pillars of machine learning—regression, dimensionality reduction, density estimation, and classification—are rebuilt from the mathematics of Themes 1 and 2.*
+*Chapters 8–12 of the book decomposed into five dedicated chapters: regression, PCA, Gaussian mixtures and EM, support vector machines and kernels, and Bayesian linear regression with marginal likelihood are rebuilt from the mathematics of Themes 1 and 2.*
 
 | Chapter | Core question | Key objects | Canonical link |
 | --- | --- | --- | --- |
-| [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/01_Models_Data_And_Linear_Regression\|01 — Models, data, and linear regression]] | How do we fit a linear model to data and avoid fooling ourselves? | Empirical risk, maximum likelihood, least squares, normal equations, ridge, Bayesian linear regression | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
-| [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/02_PCA_GMMs_EM_And_Support_Vector_Machines\|02 — PCA, GMMs, EM, and support vector machines]] | How do we compress data, model its density, and separate classes? | PCA, Gaussian mixtures, EM algorithm, margin maximization, kernels, dual formulation | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
+| [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/01_Models_Data_And_Linear_Regression\|01 — Models, data, and linear regression]] | How do we fit a linear model to data and avoid fooling ourselves? | Empirical risk, maximum likelihood, least squares, normal equations, ridge, model selection | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
+| [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/02_PCA_GMMs_EM_And_Support_Vector_Machines\|02 — PCA, GMMs, EM, and support vector machines]] | How do we compress data, model its density, and separate classes? | PCA, PPCA, SVD truncation, Gaussian mixtures, EM overview, margin maximization, kernels, dual formulation | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
+| [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/03_Density_Estimation_With_GMMs_And_EM\|03 — Density estimation, Gaussian mixture models, and EM]] | How do we fit a multimodal density when the log-likelihood has no closed form? | GMM density, responsibilities, Jensen and ELBO, closed-form M-step updates, monotone EM proof, log-sum-exp, singularity collapse, VAE link | [[AI/02_Atomic_Concepts/01_Foundations/Probability_Distributions_Bayesian_Inference_And_Information_Theory\|Probability, Bayesian inference, and information theory]] |
+| [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/04_Support_Vector_Machines_And_Kernel_Methods\|04 — Support vector machines and kernel methods]] | How do we maximize the margin and turn inner products into nonlinear boundaries? | Hard and soft margin, hinge loss, Lagrangian dual, KKT and support vectors, Mercer's theorem, polynomial and RBF kernels, NTK connection | [[AI/02_Atomic_Concepts/01_Foundations/Classical_ML_And_Evaluation\|Classical ML and Evaluation]] |
+| [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/05_Bayesian_Linear_Regression_And_Marginal_Likelihood\|05 — Bayesian linear regression and marginal likelihood]] | How do we represent parameter uncertainty, extrapolate safely, and compare models by evidence? | Conjugate Gaussian posterior, posterior predictive variance, marginal likelihood and Occam factor, Laplace approximation, bias–variance proof, double descent | [[AI/02_Atomic_Concepts/01_Foundations/Probability_Distributions_Bayesian_Inference_And_Information_Theory\|Probability, Bayesian inference, and information theory]] |
 
 ## Canonical atomic concepts
 
@@ -118,7 +123,11 @@ The course is the mathematical layer beneath model-building courses. The geometr
 | VAEs, normalizing flows, likelihood models | Change of variables, Jacobian determinant, SPD matrices | [[AI/01_Courses/Math_For_ML/02_Calculus_Probability_And_Optimization/02_Probability_Distributions_And_Change_Of_Variables\|02 — Probability distributions]] |
 | Gradient descent, Adam, constrained training | Optimization, Lagrange multipliers, convexity | [[AI/01_Courses/Math_For_ML/02_Calculus_Probability_And_Optimization/03_Continuous_Optimization_Lagrange_And_Convexity\|03 — Continuous optimization]] |
 | Linear and logistic models, bias–variance | Model fitting, MLE, regularization, model selection | [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/01_Models_Data_And_Linear_Regression\|01 — Models, data, and regression]] |
-| PCA, clustering, SVM classification | Eigen-decomposition, EM, kernels | [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/01_Models_Data_And_Linear_Regression\|01 — Models, data, and regression]] |
+| PCA, clustering, SVM classification | Eigen-decomposition, EM, kernels | [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/02_PCA_GMMs_EM_And_Support_Vector_Machines\|02 — PCA, GMMs, EM, and SVM]] |
+| Mixture density estimation, variational inference, MoE routing | GMM, responsibilities, ELBO, EM monotonicity | [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/03_Density_Estimation_With_GMMs_And_EM\|03 — Density estimation, GMMs, and EM]] |
+| Margin classifiers, kernel methods, NTK theory | Hard/soft margin, hinge loss, dual KKT, Mercer kernels | [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/04_Support_Vector_Machines_And_Kernel_Methods\|04 — Support vector machines and kernel methods]] |
+| Bayesian inference, uncertainty quantification, model evidence | Conjugate posterior, predictive variance, evidence, Laplace approximation | [[AI/01_Courses/Math_For_ML/03_Central_ML_Problems/05_Bayesian_Linear_Regression_And_Marginal_Likelihood\|05 — Bayesian linear regression and marginal likelihood]] |
+| Hands-on classical ML workflows and metrics | Applied pipelines, classification metrics, calibration, ensembles | [[AI/01_Courses/Classical_ML_Hands_On/Classical_ML_Hands_On\|Stage 1B — Classical ML Hands-On]] |
 
 ## References
 
