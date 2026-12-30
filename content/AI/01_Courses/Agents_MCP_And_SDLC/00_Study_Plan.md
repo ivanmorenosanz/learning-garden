@@ -23,6 +23,7 @@ related:
   - "[[AI/01_Courses/Agents_MCP_And_SDLC/05_MCP_Client_Server_Wire_Protocol|05 MCP Client-Server Wire Protocol]]"
   - "[[AI/01_Courses/Agents_MCP_And_SDLC/06_Code_Mode|06 Code Mode]]"
   - "[[AI/01_Courses/Agents_MCP_And_SDLC/07_Code_Mode_vs_MCP|07 Code Mode vs MCP]]"
+  - "[[AI/01_Courses/Agents_MCP_And_SDLC/08_Multi_Agent_Specialist_Architecture_And_Optimization|08 Multi-Agent Specialist Architecture and Optimization]]"
   - "[[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents|Illustrated Guide to AI Agents]]"
   - "[[AI/99_Meta/AI_Glossary|AI Glossary]]"
 tags:
@@ -34,10 +35,10 @@ tags:
   - study-plan
   - course
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-30
 ---
 
-# 00 — Agents, MCP, and the Agentic SDLC study plan (7 daily skills)
+# 00 — Agents, MCP, and the Agentic SDLC study plan (8 daily skills)
 
 > Up: [[AI/01_Courses/Agents_MCP_And_SDLC/Agents|Agents, MCP, and the Agentic SDLC]] · Companion: [[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents|Illustrated Guide to AI Agents]] · Glossary: [[AI/99_Meta/AI_Glossary|AI Glossary]]
 
@@ -75,6 +76,7 @@ updated: 2026-12-24
 | Day 5 | Trace a full MCP JSON-RPC exchange across both protocol eras | [[AI/01_Courses/Agents_MCP_And_SDLC/05_MCP_Client_Server_Wire_Protocol\|05 — MCP Client-Server Wire Protocol]] | By hand, write the JSON-RPC request and successful response for `tools/call` of `list_tasks` with argument `view = "Not completed"`. Then write a protocol `error` for an unknown method and an `isError: true` result for an invalid date format. Label which HTTP headers a modern `2026-07-28` request carries and which are legacy `2025-03-26`. | You name the four actors and who opens sockets, place OAuth 2.1 discovery on `/.well-known/oauth-protected-resource` (RFC 9728), contrast `server/discover` with `initialize` and `Mcp-Session-Id`, explain SSE streaming headers, and explain why `stdio` logs must go to `stderr`. |
 | Day 6 | Compute Code Mode savings and model a durable approval replay | [[AI/01_Courses/Agents_MCP_And_SDLC/06_Code_Mode\|06 — Code Mode]] | Compare a 2,594-tool MCP catalog at about 1.17M schema tokens against two core tools at about 1,100 tokens on a 200K window; compute both ratios. Then draw the two-pass approval trace for a read followed by a `requiresApproval` write, marking which calls replay and which execute. | You name both token savings, describe Dynamic Worker isolation (fresh V8 isolate, no filesystem/env/Node, blocked egress, explicit bindings), explain why replay requires sequential calls and `codemode.step()`, and explain why rollback is compensation, not ACID. |
 | Day 7 | Choose direct MCP vs Code Mode and design a hybrid architecture | [[AI/01_Courses/Agents_MCP_And_SDLC/07_Code_Mode_vs_MCP\|07 — Code Mode vs MCP]] | Classify three tasks — a single record lookup, a 30-zone DNS audit, and a destructive cleanup — as direct MCP, Code Mode in a read-only sandbox, or direct MCP with explicit confirmation. For each, state where the approval gate sits, what the model sees after the call, and which audit record proves what ran. | You separate MCP ownership (connection, discovery, auth, transport) from Code Mode ownership (program output, sequencing, sandbox, approvals), explain why server-side Code Mode works with an unmodified client, and explain why Code Mode does not make MCP secure. |
+| Day 8 | Design and benchmark a cost-tiered specialist multi-agent swarm | [[AI/01_Courses/Agents_MCP_And_SDLC/08_Multi_Agent_Specialist_Architecture_And_Optimization\|08 — Multi-Agent Specialist Architecture and Optimization]] | Given a 25-turn session with a 4,200-token always-on rule and three recurring workloads (code audit, Markdown draft, CSS audit), compute the token savings of trimming the rule to 1,500 tokens, sketch a `bots.json` routing ladder with pool concurrency caps (`k ≤ 6`, depth `≤ 2`), and compute Amdahl speedup $S(k)$ for $p = 0.8$ and $c(k) = 0.02(k-1)$ at $k = 1, 4, 8, 12$. | You derive both the recurring prompt-tax formula and bounded parallel speedup, name all six optimization patterns (compression, micro-contract, slice/stdout cap, tiered effort + quality floor, fast path, batched I/O + `429` throttle), and explain why routine structured prose stays above `none` reasoning. |
 
 ## Topic AI tutor prompts
 
@@ -154,6 +156,7 @@ You are an Engineering Director reviewing my plan to roll out coding agents acro
 | ☐ | Day 5 — JSON-RPC wire trace, protocol eras, SSE, error channels | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
 | ☐ | Day 6 — Code Mode token math, sandboxes, durable approvals and replay | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
 | ☐ | Day 7 — MCP vs Code Mode ownership, decision tree, hybrid architecture | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
+| ☐ | Day 8 — Specialist routing, prompt tax, Amdahl speedup, 6 optimization patterns | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | |
 
 The Solo pass column is the one that counts; Confidence is a self-report only.
 

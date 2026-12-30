@@ -12,6 +12,11 @@ sources:
   - "Liu et al. (2023), Lost in the Middle: How Language Models Use Long Contexts, arXiv:2307.03172"
   - "Jimenez et al. (2023), SWE-bench: Can Language Models Resolve Real-World GitHub Issues?, arXiv:2310.06770"
   - "Guo et al. (2024), Large Language Model based Multi-Agents: A Survey of Progress and Challenges, arXiv:2402.01680"
+  - "Chen, Zaharia & Zou (2023/TMLR), FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance, arXiv:2305.05176"
+  - "Ong et al. (2025/ICLR), RouteLLM: Learning to Route LLMs with Preference Data, arXiv:2406.18665"
+  - "Hong et al. (2024/ICLR), MetaGPT: Meta Programming for a Multi-Agent Collaborative Framework, arXiv:2308.00352"
+  - "Wu et al. (2024), AutoGen: Enabling Next-Gen LLM Applications via Multi-Agent Conversation, arXiv:2308.08155"
+  - "Amdahl (1967/AFIPS), Validity of the Single Processor Approach to Achieving Large Scale Computing Capabilities"
   - "Anthropic Engineering, Building Effective Agents and Effective Context Engineering for AI Agents"
   - "Model Context Protocol Specification 2026-07-28 and 2025-03-26 legacy lifecycle"
   - "Cloudflare, Code Mode documentation and engineering blog posts"
@@ -26,6 +31,7 @@ related:
   - "[[AI/01_Courses/Agents_MCP_And_SDLC/05_MCP_Client_Server_Wire_Protocol|05 MCP Wire Protocol]]"
   - "[[AI/01_Courses/Agents_MCP_And_SDLC/06_Code_Mode|06 Code Mode]]"
   - "[[AI/01_Courses/Agents_MCP_And_SDLC/07_Code_Mode_vs_MCP|07 Code Mode vs MCP]]"
+  - "[[AI/01_Courses/Agents_MCP_And_SDLC/08_Multi_Agent_Specialist_Architecture_And_Optimization|08 Multi-Agent Specialist Architecture and Optimization]]"
   - "[[AI/01_Courses/Illustrated_Guide_To_AI_Agents/Illustrated_Guide_To_AI_Agents|Illustrated Guide to AI Agents]]"
   - "[[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering|Prompt Caching and Context Engineering]]"
   - "[[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Loops_Planning_And_ACI|Agent Loops, Planning, and ACI]]"
@@ -45,7 +51,7 @@ tags:
   - sdlc
   - course
 created: 2026-12-22
-updated: 2026-12-24
+updated: 2026-12-30
 ---
 
 # Agents, MCP, and the Agentic SDLC
@@ -53,15 +59,15 @@ updated: 2026-12-24
 > Up: [[AI/00_MOCs/MOC_AI|AI Engineering MOC]] · Reference layer: [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agent_Loops_Planning_And_ACI|Agent Loops, Planning, and ACI]]
 
 > [!abstract] Abstract
-> Coding agents shift the scarce engineering resource from writing code to verifying it, so retrofitting autonomous agents onto a human pull-request process caps throughput at human review speed; the agent-native software lifecycle instead moves judgment into constraints, verification harnesses, and closed feedback loops, a shift quantified on real GitHub issues by SWE-bench [7]. Reliable agent behavior depends equally on what enters the finite context window: because models are stateless across turns, early tool outputs are re-billed every turn and long prompts degrade position-sensitively [5], while external memory and structured repo maps restore exact recall without stuffing the window [3][4]. Tool-using agents reach live systems through the Model Context Protocol, a JSON-RPC 2.0 contract with tools, resources, prompts, and OAuth 2.1 authorization, and increasingly through Code Mode, where the model writes a typed program that executes in a sandbox and returns only its final result [1][2]. This seven-chapter course connects that protocol and execution layer to the agent loops, verification evidence, and cost controls needed to operate tool-using agents in production.
+> Coding agents shift the scarce engineering resource from writing code to verifying it, so retrofitting autonomous agents onto a human pull-request process caps throughput at human review speed; the agent-native software lifecycle instead moves judgment into constraints, verification harnesses, and closed feedback loops, a shift quantified on real GitHub issues by SWE-bench [7]. Reliable agent behavior depends equally on what enters the finite context window: because models are stateless across turns, early tool outputs are re-billed every turn and long prompts degrade position-sensitively [5], while external memory and structured repo maps restore exact recall without stuffing the window [3][4]. Tool-using agents reach live systems through the Model Context Protocol, a JSON-RPC 2.0 contract with tools, resources, prompts, and OAuth 2.1 authorization, and increasingly through Code Mode, where the model writes a typed program that executes in a sandbox and returns only its final result [1][2]. This eight-chapter course connects that protocol and execution layer to the agent loops, verification evidence, multi-agent routing, and cost controls needed to operate tool-using agents in production.
 
-**In one sentence:** This seven-chapter course walks from agent-native software delivery through context budgeting, persistent memory, the MCP wire protocol, and Code Mode, so you can design and operate tool-using agents whose cost, context, and verification stay under control.
+**In one sentence:** This eight-chapter course walks from agent-native software delivery through context budgeting, persistent memory, the MCP wire protocol, Code Mode, and multi-agent specialist optimization, so you can design and operate tool-using agents whose cost, context, and verification stay under control.
 
 **If you remember only one thing:** An agent is a model inside a constrained loop — its reliability comes from the environment, verification harness, and retrieval architecture you build around it, not from the model alone.
 
 ## Start here
 
-- [[AI/01_Courses/Agents_MCP_And_SDLC/00_Study_Plan|00 — Study plan (7-day mastery ladder)]] — **start here**; the day-by-day skill ladder, cold drills, solo pass checks, AI tutor prompts, and spaced-review tracker.
+- [[AI/01_Courses/Agents_MCP_And_SDLC/00_Study_Plan|00 — Study plan (8-day mastery ladder)]] — **start here**; the day-by-day skill ladder, cold drills, solo pass checks, AI tutor prompts, and spaced-review tracker.
 - [[AI/01_Courses/Agents_MCP_And_SDLC/01_Agentic_SDLC|01 — Agentic SDLC]] — if you own or review engineering delivery, begin with the five-pillar lifecycle.
 - [[AI/01_Courses/Agents_MCP_And_SDLC/04_MCP|04 — MCP]] and [[AI/01_Courses/Agents_MCP_And_SDLC/05_MCP_Client_Server_Wire_Protocol|05 — MCP Client-Server Wire Protocol]] — jump here if you are integrating a tool server.
 - [[AI/01_Courses/Agents_MCP_And_SDLC/07_Code_Mode_vs_MCP|07 — Code Mode vs MCP]] — the decision guide once you understand both patterns.
@@ -79,12 +85,13 @@ flowchart TB
     CTX --> MEM["03 Persistent Memory and Repo Maps<br/>FTS5, AST map, graph"]
     LOOP --> PROTO["04-05 MCP and Wire Protocol<br/>JSON-RPC and OAuth 2.1"]
     PROTO --> EXEC["06-07 Code Mode and Decision Guide<br/>sandboxed tool programs"]
+    EXEC --> MULTI["08 Specialist Multi-Agent Swarm<br/>routing, caps, and benchmarks"]
     MEM --> LOOP
-    EXEC --> VERIFY["Verification and evidence"]
+    MULTI --> VERIFY["Verification and evidence"]
     VERIFY --> SDLC
 ```
 
-*Figure 1: The architecture of the Agentic SDLC course. Delivery constraints (Ch. 1) shape the agent loop, which is fed by context budgeting (Ch. 2) and external memory (Ch. 3), connected to live tools through MCP (Ch. 4–5), and scaled with Code Mode (Ch. 6–7) before verification evidence closes the loop back to the lifecycle [2][3][7].*
+*Figure 1: The architecture of the Agentic SDLC course. Delivery constraints (Ch. 1) shape the agent loop, which is fed by context budgeting (Ch. 2) and external memory (Ch. 3), connected to live tools through MCP (Ch. 4–5), scaled with Code Mode (Ch. 6–7), and orchestrated across cost-tiered specialists (Ch. 8) before verification evidence closes the loop back to the lifecycle [2][3][7].*
 
 ## Course objective
 
@@ -136,6 +143,16 @@ By the end of this course you will be able to:
 
 *Table 3: Chapters in Theme 3 — Code Mode and tool-use architecture.*
 
+## Theme 4 — Multi-agent orchestration and economics
+
+*How to scale beyond one agent using cost-tiered specialist routing, context hygiene, bounded parallelism, and empirical benchmarks.*
+
+| # | Chapter | Focus | Canonical atom |
+|---:|---|---|---|
+| 8 | [[AI/01_Courses/Agents_MCP_And_SDLC/08_Multi_Agent_Specialist_Architecture_And_Optimization\|08 Multi-Agent Specialist Architecture and Optimization]] | Lean orchestrator, heterogeneous specialist pools, routing math, bounded Amdahl speedup, 6 empirical optimization patterns, and stack-agnostic blueprint | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Multi_Agent_Systems_And_Autonomy\|Multi-Agent Systems and Autonomy]] · [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Prompt_Caching_And_Context_Engineering\|Prompt Caching and Context Engineering]] |
+
+*Table 4: Chapters in Theme 4 — multi-agent orchestration and economics.*
+
 ## Canonical atoms referenced by this course
 
 The course chapters are guided narratives; the single source of truth for deep mechanics lives in the canonical atomic concepts.
@@ -151,7 +168,7 @@ The course chapters are guided narratives; the single source of truth for deep m
 | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Multi_Agent_Systems_And_Autonomy\|Multi-Agent Systems and Autonomy]] | Reliability, coordination, and control limits when scaling beyond one agent [8]. |
 | [[AI/02_Atomic_Concepts/03_Prompting_Agents_And_Protocols/Agentic_SDLC_And_Verification\|Agentic SDLC and Verification]] | Complete five-pillar framework, formal verification catalog, and ROI analysis for chapter 1. |
 
-*Table 4: Canonical atomic concepts and their role in the course.*
+*Table 5: Canonical atomic concepts and their role in the course.*
 
 ## How this course connects to the rest of Learning/AI
 
@@ -178,4 +195,4 @@ The course chapters are guided narratives; the single source of truth for deep m
 
 [8] Taicheng Guo, Xiuying Chen, Yaqi Wang et al. (2024). *Large Language Model based Multi-Agents: A Survey of Progress and Challenges.* arXiv:2402.01680. https://arxiv.org/abs/2402.01680 — Surveys multi-agent coordination, roles, and failure modes.
 
-**Next chapter:** Start with [[AI/01_Courses/Agents_MCP_And_SDLC/00_Study_Plan|00 — Study plan]] for the 7-day ladder, then open [[AI/01_Courses/Agents_MCP_And_SDLC/01_Agentic_SDLC|01 — Agentic SDLC]].
+**Next chapter:** Start with [[AI/01_Courses/Agents_MCP_And_SDLC/00_Study_Plan|00 — Study plan]] for the 8-day ladder, then open [[AI/01_Courses/Agents_MCP_And_SDLC/01_Agentic_SDLC|01 — Agentic SDLC]].
